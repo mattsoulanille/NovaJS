@@ -1,0 +1,548 @@
+{
+ "name": "ts_bug_capture_self_destruct",
+ "_doc": "A bug of TS that Rust copies: it is to be fixed in both, and then this scene changes. A pilot who has begun to self-destruct (key in tick 20) and moves over into a prize (captureShip) before the hull goes up lives on: x2 to x5, 1 to 40 ticks after the key. The hull left behind stays as an escort with no armor, disabled, and never goes up. For comparison: x0 moves over the tick before the key and dies in the new hull; x1 moves over in the key's tick, and the key does nothing; x6 has died and come back, and then takes the prize; x7 has too, and takes it as an escort.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 240,
+ "inputSeed": 5,
+ "rngSeed": 9,
+ "patches": {
+  "Outfit": {
+   "nova:156": {
+    "marines": 400000
+   },
+   "nova:153": {
+    "persistent": true
+   },
+   "nova:135": {
+    "persistent": true
+   }
+  }
+ },
+ "ships": [],
+ "players": [
+  {
+   "uuid": "x0",
+   "peerId": "p-x0",
+   "shipId": "nova:129",
+   "x": -3000,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "selfDestruct",
+     20,
+     21
+    ]
+   ],
+   "inputs": [
+    [
+     19,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "X0"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "px0",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "x1",
+   "peerId": "p-x1",
+   "shipId": "nova:129",
+   "x": -3400,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "selfDestruct",
+     20,
+     21
+    ]
+   ],
+   "inputs": [
+    [
+     20,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "X1"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "px1",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "x2",
+   "peerId": "p-x2",
+   "shipId": "nova:129",
+   "x": -3800,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "selfDestruct",
+     20,
+     21
+    ]
+   ],
+   "inputs": [
+    [
+     21,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "X2"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "px2",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "x3",
+   "peerId": "p-x3",
+   "shipId": "nova:129",
+   "x": -4200,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "selfDestruct",
+     20,
+     21
+    ]
+   ],
+   "inputs": [
+    [
+     22,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "X3"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "px3",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "x4",
+   "peerId": "p-x4",
+   "shipId": "nova:129",
+   "x": -4600,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "selfDestruct",
+     20,
+     21
+    ]
+   ],
+   "inputs": [
+    [
+     30,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "X4"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "px4",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "x5",
+   "peerId": "p-x5",
+   "shipId": "nova:129",
+   "x": -5000,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "selfDestruct",
+     20,
+     21
+    ]
+   ],
+   "inputs": [
+    [
+     60,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "X5"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "px5",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "x6",
+   "peerId": "p-x6",
+   "shipId": "nova:129",
+   "x": -5400,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "selfDestruct",
+     20,
+     21
+    ]
+   ],
+   "inputs": [
+    [
+     100,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "X6"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "px6",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "x7",
+   "peerId": "p-x7",
+   "shipId": "nova:129",
+   "x": -5800,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "selfDestruct",
+     20,
+     21
+    ]
+   ],
+   "inputs": [
+    [
+     140,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "X7",
+       "escort": true
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "px7",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "px0",
+   "shipId": "nova:130",
+   "x": -2980,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "px1",
+   "shipId": "nova:130",
+   "x": -3380,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "px2",
+   "shipId": "nova:130",
+   "x": -3780,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "px3",
+   "shipId": "nova:130",
+   "x": -4180,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "px4",
+   "shipId": "nova:130",
+   "x": -4580,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "px5",
+   "shipId": "nova:130",
+   "x": -4980,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "px6",
+   "shipId": "nova:130",
+   "x": -5380,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "px7",
+   "shipId": "nova:130",
+   "x": -5780,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  }
+ ]
+}

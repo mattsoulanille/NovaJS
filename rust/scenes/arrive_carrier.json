@@ -1,0 +1,150 @@
+{
+ "name": "arrive_carrier",
+ "_doc": "Missions stage: ships with bays that nothing in the room had when it was made. ann flies in with a Ghost Bay (no hull has one from stock) and launches from it at a raider; the mission she takes brings a Warden, whose Skiff Bay launches at another.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1800,
+ "inputSeed": 5,
+ "rngSeed": 4,
+ "ships": [],
+ "players": [],
+ "npcs": [
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1300,
+   "y": -300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "arrivals": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:130",
+   "x": 200,
+   "y": 300,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "tick": 20,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:150",
+     1
+    ],
+    [
+     "nova:151",
+     2
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": []
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     30,
+     33
+    ],
+    [
+     "fireSecondary",
+     60,
+     900
+    ],
+    [
+     "firePrimary",
+     100,
+     1500
+    ],
+    [
+     "pointTo",
+     60,
+     1500
+    ],
+    [
+     "nearestTarget",
+     500,
+     503
+    ]
+   ],
+   "inputs": [
+    [
+     40,
+     {
+      "kind": "setTarget",
+      "target": "r0"
+     }
+    ],
+    [
+     200,
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:128",
+       "mission": {
+        "id": "nova:128",
+        "shipObjective": {
+         "goal": 3,
+         "total": 1
+        }
+       },
+       "ships": [
+        {
+         "uuid": "ann-m0",
+         "shipId": "nova:130",
+         "aiType": 3,
+         "govt": "nova:128",
+         "x": 700,
+         "y": 0,
+         "rotation": 0.4,
+         "vx": 0,
+         "vy": 0,
+         "missionShip": {
+          "mission": "nova:128",
+          "owner": "ann"
+         },
+         "hold": "missionGoal"
+        }
+       ]
+      }
+     }
+    ]
+   ]
+  }
+ ]
+}

@@ -1,0 +1,368 @@
+{
+ "name": "real_sub_nearest",
+ "_doc": "Escorts stage, wëap Flags2 0x0010 (nearestValidSubTarget): bursts launched at the nearest ship the firer would call hostile, or the parent shot's own target, and locked onto it: guided and rocket children, on expiry and on a hit, from NPCs, a puppet, escorts in a flock and an armed stellar; cloaked, untargetable, disabled and friendly ships are passed over.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 2400,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": -500,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "a0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -500,
+   "y": 0,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "a1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -560,
+   "y": 60,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "a0",
+    "slot": 0
+   },
+   "firingGroup": "a0",
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "a2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -560,
+   "y": -60,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "a0",
+    "slot": 1
+   },
+   "firingGroup": "a0",
+   "outfits": [
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ],
+   "command": {
+    "command": "attack"
+   }
+  },
+  {
+   "uuid": "n0",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": -200,
+   "y": 100,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "n1",
+   "shipId": "nova:130",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": -100,
+   "y": -200,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "c0",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -250,
+   "y": 150,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "cloaked": true,
+   "outfits": [
+    [
+     "nova:134",
+     1
+    ],
+    [
+     "nova:135",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "u0",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -150,
+   "y": -100,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:135",
+     3
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "h0",
+   "shipId": "nova:132",
+   "aiType": 2,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 150,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "armor": 1
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 0,
+   "rotation": 4.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 560,
+   "y": 200,
+   "rotation": 4.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "r2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": -200,
+   "rotation": 4.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:133": {
+    "untargetable": true
+   }
+  },
+  "Planet": {
+   "nova:128": {
+    "weapon": {
+     "id": "nova:139",
+     "firesOnlyWhenProvoked": false
+    },
+    "govt": "nova:128"
+   }
+  },
+  "Weapon": {
+   "nova:140": {
+    "reload": 700,
+    "submunitions": [
+     {
+      "id": "nova:129",
+      "count": 2,
+      "theta": 30,
+      "limit": 0,
+      "fireAtNearest": true,
+      "subIfExpire": true
+     },
+     {
+      "id": "nova:142",
+      "count": 2,
+      "theta": -20,
+      "limit": 0,
+      "fireAtNearest": true,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:131": {
+    "proxRadius": 20,
+    "submunitions": [
+     {
+      "id": "nova:142",
+      "count": 1,
+      "theta": 0,
+      "limit": 0,
+      "fireAtNearest": true,
+      "subIfExpire": false
+     }
+    ]
+   },
+   "nova:139": {
+    "shotDuration": 1500,
+    "submunitions": [
+     {
+      "id": "nova:129",
+      "count": 1,
+      "theta": 10,
+      "limit": 0,
+      "fireAtNearest": true,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:142": {
+    "guidance": "rocket",
+    "physics": {
+     "speed": 300
+    },
+    "shotSpeed": 300,
+    "shotDuration": 900
+   }
+  }
+ }
+}

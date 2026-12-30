@@ -1,0 +1,131 @@
+{
+ "name": "hulk_rescued",
+ "_doc": "Missions stage. The ship of a rescue mission comes disabled for good (a hulk) and its pilot boards it: it gets up, is no hulk any more, and the next time raiders disable it it repairs itself.",
+ "slice": "missions",
+ "system": "nova:128",
+ "ticks": 1800,
+ "inputSeed": 5,
+ "rngSeed": 9,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1300,
+   "y": -1500,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1300,
+   "y": -1300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ]
+   ]
+  }
+ ],
+ "players": [
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:128",
+   "x": -600,
+   "y": -1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    }
+   },
+   "missions": [],
+   "keys": [
+    [
+     "board",
+     120,
+     123
+    ]
+   ],
+   "inputs": [
+    [
+     10,
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:131",
+       "mission": {
+        "id": "nova:131",
+        "autoAbortOnBoard": true,
+        "shipObjective": {
+         "goal": 5,
+         "total": 1
+        }
+       },
+       "ships": [
+        {
+         "uuid": "cy-m0",
+         "shipId": "nova:129",
+         "aiType": 1,
+         "govt": "nova:130",
+         "x": -598,
+         "y": -1500,
+         "rotation": 0.5,
+         "vx": 0,
+         "vy": 0,
+         "missionShip": {
+          "mission": "nova:131",
+          "owner": "cy"
+         },
+         "hold": "rescue",
+         "hulk": true
+        }
+       ]
+      }
+     }
+    ],
+    [
+     100,
+     {
+      "kind": "setTarget",
+      "target": "cy-m0"
+     }
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:129": {
+    "disableArmorFraction": 0.9
+   }
+  },
+  "Weapon": {
+   "nova:128": {
+    "damage": {
+     "shield": 8,
+     "armor": 1
+    }
+   }
+  }
+ }
+}

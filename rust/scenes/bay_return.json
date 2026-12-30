@@ -1,0 +1,151 @@
+{
+  "name": "bay_return",
+  "_doc": "Escorts stage. Carriers whose fighters are sent out and called home several times, under the launch kick (shotSpeed 60: launch coast and brake; 400: above the hull's own speed, no brake): raiders come in one after another, the wing attacks each and forms up between them, and is called home when nothing is left (steerHome leads the moving carrier; docked fighters launch again for the next). One carrier leaves on its departAt with its fighters on the way back: orphans while returning, which keep their home hull and collide with nobody.",
+  "system": "nova:128",
+  "slice": "escorts",
+  "ticks": 3600,
+  "inputSeed": 45,
+  "patches": {
+    "Weapon": {
+      "nova:133": {
+        "shotSpeed": 60
+      },
+      "nova:141": {
+        "shotSpeed": 400
+      }
+    }
+  },
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:130",
+      "x": 1200,
+      "y": -1200,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          4
+        ]
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "carrier",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -300,
+      "y": 0,
+      "rotation": 1.4,
+      "vx": 60,
+      "vy": 20,
+      "departAt": 25000,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:133",
+          1
+        ],
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ]
+      ]
+    },
+    {
+      "uuid": "ghosts",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:130",
+      "x": -900,
+      "y": 500,
+      "rotation": 1.4,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:150",
+          2
+        ],
+        [
+          "nova:151",
+          4
+        ]
+      ]
+    },
+    {
+      "uuid": "raid0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 500,
+      "y": 0,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "raid1",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 700,
+      "y": 300,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "raid2",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 7600,
+      "y": 300,
+      "rotation": -1.5,
+      "vx": -150,
+      "vy": 0
+    },
+    {
+      "uuid": "raid3",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 7900,
+      "y": 300,
+      "rotation": -1.5,
+      "vx": -150,
+      "vy": 0
+    },
+    {
+      "uuid": "raid4",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 9000,
+      "y": 300,
+      "rotation": -1.5,
+      "vx": -150,
+      "vy": 0
+    }
+  ]
+}

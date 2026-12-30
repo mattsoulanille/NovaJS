@@ -1,0 +1,403 @@
+{
+ "name": "ai_types",
+ "_doc": "AI types that TS's AI has no case for (300, 0, -2, 5, 7, 32767 and -32768), of genesis, of the spawner's düdes and by the hull's own `inherentAI`. Such a ship decides nothing, calls for no help, hunts no hulk, cloaks for no flight and mines nothing, but is hit, provoked, joined by its allies, plundered or finished like others. `a` and `b` fight, `p` shoots at whoever is near.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1800,
+ "inputSeed": 11,
+ "rngSeed": 4,
+ "patches": {
+  "Ship": {
+   "nova:129": {
+    "inherentAI": 300
+   },
+   "nova:130": {
+    "inherentAI": 0,
+    "aiFlags": {
+     "destroysAsteroids": true,
+     "runsAwayWhenOutOfAmmo": true
+    }
+   },
+   "nova:131": {
+    "inherentAI": -2,
+    "aiFlags": {
+     "cloak": {
+      "whenFlyingAround": true,
+      "onBurstReload": true,
+      "whenRunningAway": true
+     }
+    }
+   }
+  },
+  "Govt": {
+   "nova:128": {
+    "scanMask": 3
+   },
+   "nova:130": {
+    "flags": {
+     "plundersBeforeDestroying": true
+    }
+   }
+  }
+ },
+ "ships": [],
+ "players": [
+  {
+   "uuid": "p",
+   "peerId": "p-p",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nearestTarget",
+     5,
+     6
+    ],
+    [
+     "firePrimary",
+     10,
+     1700
+    ],
+    [
+     "fireSecondary",
+     10,
+     1700
+    ],
+    [
+     "pointTo",
+     10,
+     1700
+    ],
+    [
+     "accelerate",
+     300,
+     420
+    ],
+    [
+     "nextTarget",
+     600,
+     601
+    ],
+    [
+     "nextTarget",
+     900,
+     901
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "z0"
+     }
+    ],
+    [
+     250,
+     {
+      "kind": "setTarget",
+      "target": "z5"
+     }
+    ],
+    [
+     800,
+     {
+      "kind": "setTarget",
+      "target": "z7"
+     }
+    ],
+    [
+     400,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "z5"
+      }
+     }
+    ],
+    [
+     405,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "bribe",
+       "target": "z300"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:135",
+     30
+    ],
+    [
+     "nova:129",
+     1
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "z0",
+   "shipId": "nova:130",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 300,
+   "y": 120,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "z300",
+   "shipId": "nova:129",
+   "aiType": 300,
+   "govt": "nova:129",
+   "x": -350,
+   "y": 200,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "zn",
+   "shipId": "nova:131",
+   "aiType": -2,
+   "govt": "nova:130",
+   "x": 200,
+   "y": -420,
+   "rotation": 2.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "mode": "depart"
+   }
+  },
+  {
+   "uuid": "z5",
+   "shipId": "nova:131",
+   "aiType": 5,
+   "govt": "nova:128",
+   "x": -250,
+   "y": -300,
+   "rotation": 2.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "mode": "patrol"
+   }
+  },
+  {
+   "uuid": "z7",
+   "shipId": "nova:130",
+   "aiType": 7,
+   "govt": "nova:129",
+   "x": 700,
+   "y": 300,
+   "rotation": 4.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "zmax",
+   "shipId": "nova:131",
+   "aiType": 32767,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 100,
+   "rotation": 4.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "mode": "travel"
+   }
+  },
+  {
+   "uuid": "zmin",
+   "shipId": "nova:129",
+   "aiType": -32768,
+   "govt": null,
+   "x": 900,
+   "y": -300,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "hulk",
+   "shipId": "nova:129",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 150,
+   "y": 900,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "shield": 0
+  },
+  {
+   "uuid": "hulk7",
+   "shipId": "nova:130",
+   "aiType": 7,
+   "govt": "nova:128",
+   "x": -500,
+   "y": 800,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "shield": 0
+  },
+  {
+   "uuid": "hulk1",
+   "shipId": "nova:130",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -560,
+   "y": 840,
+   "rotation": 4.0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "shield": 0
+  },
+  {
+   "uuid": "a",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 500,
+   "rotation": 4.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "a4",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:129",
+   "x": -420,
+   "y": 420,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "b",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": 700,
+   "rotation": 4.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "b7",
+   "shipId": "nova:129",
+   "aiType": 7,
+   "govt": "nova:130",
+   "x": -100,
+   "y": 760,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "spawner": {
+  "targetCount": 18,
+  "nextSpawn": 60,
+  "entries": [
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 7,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:131",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 0,
+     "govt": "nova:129",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      },
+      {
+       "id": "nova:130",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": -1,
+     "govt": "nova:130",
+     "ships": [
+      {
+       "id": "nova:131",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

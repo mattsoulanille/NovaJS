@@ -1,0 +1,31 @@
+[package]
+name = "sim_wasm"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sim = { path = "../sim" }
+novaparse = { path = "../novaparse", optional = true }
+scene_hulls = { path = "../scene_hulls", optional = true }
+bridge = { path = "../bridge", optional = true }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[features]
+tiny_lists = ["sim/tiny_lists"] # (rust/tiny.sh only)
+near_check = ["sim/near_check"] # (ts_harness/near_check.mjs only)
+# add_data_file / load_bundle_derive_hulls (bundle-free hulls; parity.sh
+# HULLS=rust). Off by default: it links the parser in (wasm 0.66 -> 1.2 MB),
+# and the benchmark artifact stays as it was.
+derive_hulls = ["dep:novaparse", "dep:scene_hulls"]
+# raw_steps / step_raw, a step without a way back: for the benchmarks, which
+# measure the bare step. Never in a build a room runs on.
+raw_step = []
+# bridge_encode & co. (the display bridge prototype, bench/bridge). Off by
+# default: the benchmark artifact stays as it was.
+bridge = ["dep:bridge"]

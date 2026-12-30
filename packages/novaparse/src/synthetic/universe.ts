@@ -42,6 +42,11 @@ export const WEAP = {
     skiffBay: 133, arcTurret: 134, needleBeam: 135, wideLance: 136, bowChaser: 137,
     flankTurret: 138, narrowTurret: 139, stubGun: 140, ghostBay: 141,
     scatterRocket: 142, flashpoint: 143, tetheredFlashpoint: 144,
+    // The ship-state weapons (rust-core ship track): fuel-fed, and an
+    // ammunition whose rounds weigh on the hull's handling.
+    sparkCaster: 160, anchorTorpedo: 161,
+    // The volley weapons (rust-core, #479): every mount fires at once.
+    hailRack: 162, fanLance: 163,
 } as const;
 export const OUTF = {
     blaster: 128, launcher: 129, missileAmmo: 130, beam: 131, turret: 132,
@@ -51,6 +56,12 @@ export const OUTF = {
     wideLance: 145, bowChaser: 146, flankTurret: 147, narrowTurret: 148, stubGun: 149,
     ghostBay: 150, ghostFighter: 151, warrantSeal: 152, charter: 153, bondedCharter: 154,
     wardenRefit: 155, dockVoucher: 156,
+    // The ship-state outfits (rust-core ship track): handling, repair,
+    // fuel, armour, sensors, and the two weapons above with their rounds.
+    vectorThrusters: 170, patchDrones: 171, fuelScoop: 172, hullPlating: 173,
+    surveySuite: 174, sparkCaster: 175, anchorLauncher: 176, anchorTorpedo: 177,
+    // The volley weapons' mounts, and the Hail Rack's rounds.
+    hailRack: 178, hailShell: 179, fanLance: 180,
 } as const;
 export const DUDE = { traders: 128, patrol: 129, raiders: 130, variants: 131, gatedOnly: 132 } as const;
 export const FLET = { raiderWing: 128 } as const;
@@ -69,6 +80,8 @@ export const PERS = {
     donor: 134,
 } as const;
 export const JUNK = { resin: 128, alloy: 129 } as const;
+export const CRON = { archive: 128 } as const;
+export const OOPS = { glut: 128, shortage: 129 } as const;
 export const NEBU = { haze: 128, veil: 129 } as const;
 export const CHAR = { courier: 128 } as const;
 export const BOOM = { burst: 128 } as const;
@@ -94,6 +107,8 @@ export const STRN = {
     persCommQuotes: 7100, persHailQuotes: 7101,
     /** Ship titles a set string's Txxx picks from ('*' = the old name). */
     shipTitles: 7102,
+    /** The crön's independent news, and its news for the Meridian. */
+    cronNews: 7200, cronMeridianNews: 7201,
 } as const;
 /** Control bits the missions set; the scenario's own numbering. */
 export const BITS = {
@@ -204,6 +219,8 @@ export const SYNTHETIC = {
     ranks: globalIds(RANK),
     persons: globalIds(PERS),
     junk: globalIds(JUNK),
+    crons: globalIds(CRON),
+    oopses: globalIds(OOPS),
     nebulae: globalIds(NEBU),
     playerStart: sid(CHAR.courier),
     explosion: sid(BOOM.burst),
@@ -636,7 +653,10 @@ export interface WeapDef {
 
 /** wëap Flags bits this scenario uses. */
 export const WEAP_FLAGS = {
-    secondary: 0x0002, notVulnerableToPD: 0x0080, missesFiringShip: 0x0100,
+    secondary: 0x0002,
+    /** "This weapon fires simultaneously": all mounts in one volley. */
+    firesSimultaneously: 0x0040,
+    notVulnerableToPD: 0x0080, missesFiringShip: 0x0100,
     /** Turret blind spots (ignored on a fixed mount). */
     blindSides: 0x2000, blindRear: 0x4000,
     /** "Shot detonates at the end of its lifespan" (flak). */
@@ -802,6 +822,50 @@ export const WEAPS: WeapDef[] = [
             | WEAP_FLAGS.missesFiringShip,
         exitType: 0, turnRate: 0, maxAmmo: -1, durability: 0,
     },
+    // --- The ship-state weapons (rust-core ship track's scenes).
+    {
+        // A fixed gun that burns fuel instead of ammunition: AmmoType
+        // -1050 is 5 units of fuel a shot.
+        id: WEAP.sparkCaster, name: "Spark Caster", reload: 15, duration: 25,
+        armorDamage: 5, shieldDamage: 9, guidance: GUIDANCE.unguided, speed: 1100,
+        ammoType: -1050, graphic: 0, accuracy: 2, impact: 4, explosion: 0,
+        proxRadius: 0, blastRadius: 0, flags: WEAP_FLAGS.missesFiringShip,
+        exitType: 0, turnRate: 0, maxAmmo: -1, durability: 0,
+    },
+    {
+        // A slow guided torpedo; its rounds (oütf 177) are heavy enough to
+        // dull the hull's acceleration and turning while they are aboard.
+        id: WEAP.anchorTorpedo, name: "Anchor Torpedo", reload: 90, duration: 300,
+        armorDamage: 50, shieldDamage: 35, guidance: GUIDANCE.guided, speed: 500,
+        ammoType: WEAP.anchorTorpedo - 128, graphic: 1, accuracy: 0, impact: 10,
+        explosion: 0, proxRadius: 10, blastRadius: 0,
+        flags: WEAP_FLAGS.secondary | WEAP_FLAGS.missesFiringShip, exitType: 2,
+        turnRate: 20, maxAmmo: 12, durability: 0,
+    },
+    // --- The volley weapons (rust-core #479 scene): long-lived shots, so
+    // a few volleys fill the original engine limits' shot and beam tables.
+    {
+        // Every rack a ship mounts throws one slow, twelve-second shell a
+        // second, all of them at once, each costing a round (oütf 179).
+        id: WEAP.hailRack, name: "Hail Rack", reload: 30, duration: 360,
+        armorDamage: 1, shieldDamage: 2, guidance: GUIDANCE.unguided, speed: 60,
+        ammoType: WEAP.hailRack - 128, graphic: 0, accuracy: 20, impact: 0,
+        explosion: 0, proxRadius: 0, blastRadius: 0,
+        flags: WEAP_FLAGS.secondary | WEAP_FLAGS.firesSimultaneously
+            | WEAP_FLAGS.missesFiringShip,
+        exitType: 0, turnRate: 0, maxAmmo: 100, durability: 0,
+    },
+    {
+        // A fan of beams that burn for over four seconds, 5 units of fuel each (AmmoType
+        // -1050).
+        id: WEAP.fanLance, name: "Fan Lance", reload: 30, duration: 240,
+        armorDamage: 1, shieldDamage: 2, guidance: GUIDANCE.beam, speed: 0,
+        ammoType: -1050, graphic: -1, accuracy: 30, impact: 0, explosion: -1,
+        proxRadius: 0, blastRadius: 0,
+        flags: WEAP_FLAGS.firesSimultaneously | WEAP_FLAGS.missesFiringShip,
+        beam: { length: 160, width: 1, falloff: 4, color: 0x00ffb040, coronaColor: 0x00ffd090 },
+        exitType: 3, turnRate: 0, maxAmmo: -1, durability: 0,
+    },
 ];
 
 export interface OutfDef {
@@ -842,6 +906,8 @@ export const OUTF_FLAGS = {
 export const MOD = {
     weapon: 1, freeCargo: 2, ammunition: 3, shield: 4, energy: 12, cloak: 17,
     irJamming: 33, radarJamming: 34,
+    shieldRecharge: 5, armor: 6, acceleration: 7, speed: 8, turnRate: 9, iff: 14,
+    fuelScoop: 18, armorRecharge: 29, cloakScanner: 30, repairSystem: 49,
 } as const;
 /**
  * The cloak's ModVal bitfield (novadatainterface/cloak_data): fuel 2/s
@@ -1071,6 +1137,87 @@ export const OUTFS: OutfDef[] = [
         flags: OUTF_FLAGS.removeAfterPurchase, cost: 100, availableRandom: 0,
         lcName: "dock voucher", lcPlural: "dock vouchers",
         desc: "A voucher no outfitter ever has in stock.",
+    },
+    // --- The ship-state outfits (rust-core ship track's scenes). Never
+    // stocked (BuyRandom 0), so no outfitter lists them.
+    {
+        id: OUTF.vectorThrusters, name: "Vector Thrusters", displayWeight: 25, mass: 9,
+        techLevel: 3, mods: [[MOD.acceleration, 60], [MOD.speed, 40], [MOD.turnRate, 5]],
+        max: 2, flags: 0, cost: 14000, availableRandom: 0,
+        lcName: "vector thrusters", lcPlural: "vector thrusters",
+        desc: "Gimballed side thrusters: quicker off the mark, faster and nimbler.",
+    },
+    {
+        id: OUTF.patchDrones, name: "Patch Drones", displayWeight: 24, mass: 4,
+        techLevel: 4, mods: [[MOD.repairSystem, 0]], max: 1, flags: 0,
+        cost: 20000, availableRandom: 0,
+        lcName: "patch drones", lcPlural: "patch drones",
+        desc: "A swarm of hull drones that sometimes gets a disabled ship moving again.",
+    },
+    {
+        id: OUTF.fuelScoop, name: "Fuel Scoop", displayWeight: 23, mass: 5,
+        techLevel: 3, mods: [[MOD.fuelScoop, 20]], max: 2, flags: 0,
+        cost: 9000, availableRandom: 0,
+        lcName: "fuel scoop", lcPlural: "fuel scoops",
+        desc: "Skims fuel from the interstellar medium: one unit every twenty frames.",
+    },
+    {
+        id: OUTF.hullPlating, name: "Hull Plating", displayWeight: 22, mass: 10,
+        techLevel: 2, mods: [[MOD.armor, 40], [MOD.armorRecharge, 50], [MOD.shieldRecharge, 200]],
+        max: 3, flags: 0, cost: 7000, availableRandom: 0,
+        lcName: "hull plating", lcPlural: "hull platings",
+        desc: "Forty more points of armour that slowly knits itself back together.",
+    },
+    {
+        id: OUTF.surveySuite, name: "Survey Suite", displayWeight: 21, mass: 2,
+        techLevel: 4, mods: [[MOD.iff, 0], [MOD.cloakScanner, 0x0003]], max: 1, flags: 0,
+        cost: 11000, availableRandom: 0,
+        lcName: "survey suite", lcPlural: "survey suites",
+        desc: "Friend-or-foe colouring and a scanner that shows cloaked hulls.",
+    },
+    {
+        id: OUTF.sparkCaster, name: "Spark Caster", displayWeight: 86, mass: 6,
+        techLevel: 3, mods: [[MOD.weapon, WEAP.sparkCaster]], max: 2,
+        flags: OUTF_FLAGS.fixedGun, cost: 9000, availableRandom: 0,
+        lcName: "spark caster", lcPlural: "spark casters",
+        desc: "A fixed gun that draws five units of fuel a shot.",
+    },
+    {
+        id: OUTF.anchorLauncher, name: "Anchor Launcher", displayWeight: 78, mass: 14,
+        techLevel: 4, mods: [[MOD.weapon, WEAP.anchorTorpedo]], max: 1, flags: 0,
+        cost: 16000, availableRandom: 0,
+        lcName: "anchor launcher", lcPlural: "anchor launchers",
+        desc: "Fires Anchor torpedoes, sold separately.",
+    },
+    {
+        id: OUTF.anchorTorpedo, name: "Anchor Torpedo", displayWeight: 77, mass: 3,
+        techLevel: 4, mods: [[MOD.ammunition, WEAP.anchorTorpedo], [MOD.acceleration, -6],
+            [MOD.turnRate, -1]],
+        max: 12, flags: 0, cost: 900, availableRandom: 0,
+        lcName: "anchor torpedo", lcPlural: "anchor torpedoes",
+        desc: "One heavy torpedo; a full rack slows the ship that carries it.",
+    },
+    // --- The volley weapons' outfits (rust-core #479 scene). Never stocked.
+    {
+        id: OUTF.hailRack, name: "Hail Rack", displayWeight: 76, mass: 5,
+        techLevel: 4, mods: [[MOD.weapon, WEAP.hailRack]], max: 4, flags: 0,
+        cost: 6000, availableRandom: 0,
+        lcName: "hail rack", lcPlural: "hail racks",
+        desc: "Throws slow shells that hang about. Several racks fire as one.",
+    },
+    {
+        id: OUTF.hailShell, name: "Hail Shell", displayWeight: 75, mass: 0,
+        techLevel: 4, mods: [[MOD.ammunition, WEAP.hailRack]], max: 100, flags: 0,
+        cost: 20, availableRandom: 0,
+        lcName: "hail shell", lcPlural: "hail shells",
+        desc: "One slow shell for a Hail Rack.",
+    },
+    {
+        id: OUTF.fanLance, name: "Fan Lance", displayWeight: 74, mass: 8,
+        techLevel: 5, mods: [[MOD.weapon, WEAP.fanLance]], max: 4,
+        flags: OUTF_FLAGS.fixedGun, cost: 18000, availableRandom: 0,
+        lcName: "fan lance", lcPlural: "fan lances",
+        desc: "A spread of long-burning beams, five units of fuel apiece.",
     },
 ];
 
@@ -2074,6 +2221,77 @@ export const JUNKS: JunkDef[] = [
 ];
 
 // ---------------------------------------------------------------------
+// Crön and öops
+// ---------------------------------------------------------------------
+
+export interface CronDef {
+    id: number;
+    name: string;
+    /** First/Last Day, Month, Year (0/-1 wildcards). */
+    first: [day: number, month: number, year: number];
+    last: [day: number, month: number, year: number];
+    random: number;
+    duration: number;
+    preHoldoff: number;
+    postHoldoff: number;
+    /** IndNews: the STR# of independent news, -1 for none. */
+    indNewsStr: number;
+    flags: number;
+    enableOn: string;
+    onStart: string;
+    onEnd: string;
+    contribute: bigint;
+    require: bigint;
+    govtNews: Array<{ govt: number, newsStr: number }>;
+}
+
+/** crön Flags bits. */
+export const CRON_FLAGS = { loopOnStart: 0x0001, loopOnEnd: 0x0002 } as const;
+
+export const CRONS: CronDef[] = [
+    {
+        // A dated event that ended long before the scenario starts (1101),
+        // so it never runs: it is here for the parsers, not the story.
+        // Its Raiders news names a STR# that does not exist (left out).
+        id: CRON.archive, name: "Archive Festival",
+        first: [1, 4, 1050], last: [30, 4, 1051],
+        random: 50, duration: 3, preHoldoff: 1, postHoldoff: 10,
+        indNewsStr: STRN.cronNews, flags: CRON_FLAGS.loopOnStart,
+        enableOn: `b${BITS.surveyAccepted}`, onStart: `b${BITS.courierDone}`,
+        onEnd: "", contribute: 1n << BigInt(BITS.warrantHolder), require: 0n,
+        govtNews: [
+            { govt: GOVT.meridian, newsStr: STRN.cronMeridianNews },
+            { govt: GOVT.raiders, newsStr: 7299 },
+        ],
+    },
+];
+
+export interface OopsDef {
+    id: number;
+    name: string;
+    /** A spöb id, -1 any stellar, -2 none. */
+    stellar: number;
+    commodity: number;
+    priceDelta: number;
+    duration: number;
+    /** Percent chance per day; 0 here, so neither ever starts. */
+    freq: number;
+    activateOn: string;
+}
+
+export const OOPSES: OopsDef[] = [
+    {
+        id: OOPS.glut, name: "Resin glut", stellar: SPOB.port, commodity: 0,
+        priceDelta: -40, duration: 5, freq: 0, activateOn: "",
+    },
+    {
+        id: OOPS.shortage, name: "Luxury shortage", stellar: -1, commodity: 3,
+        priceDelta: 120, duration: 2, freq: 0,
+        activateOn: `b${BITS.courierAccepted}`,
+    },
+];
+
+// ---------------------------------------------------------------------
 // Nebulae
 // ---------------------------------------------------------------------
 
@@ -2220,6 +2438,15 @@ export const STRING_TABLES: Array<{ id: number, name: string, strings: string[] 
     {
         id: STRN.cargoPrices, name: "Cargo prices",
         strings: ["75", "350", "750", "900", "200", "550"],
+    },
+    {
+        id: STRN.cronNews, name: "Archive Festival news",
+        strings: ["The archive halls open their doors for the festival.", "  ",
+            "Scholars crowd the Thessaly lanes."],
+    },
+    {
+        id: STRN.cronMeridianNews, name: "Archive Festival Meridian news",
+        strings: ["The Meridian sends its record-keepers to the festival."],
     },
     ...GOVTS.map(govt => ({
         id: govtGreetings(govt.id), name: `${govt.name} greetings`,

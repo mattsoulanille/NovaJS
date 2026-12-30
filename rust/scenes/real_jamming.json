@@ -1,0 +1,406 @@
+{
+ "name": "real_jamming",
+ "_doc": "Escorts stage, combat/jamming_plugin.ts in an asteroid field with sensor interference 50: homing missiles of four kinds (jammed ones fly straight; turn away; go for their parent; are drawn to rocks) at targets with jammers, confused ones circle for life, and a missile that asteroids decoy locks onto a rock ahead of it. A disabled target's jammers are off.",
+ "system": "nova:130",
+ "slice": "escorts",
+ "ticks": 2400,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": -600,
+   "y": -300,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:129",
+     2
+    ],
+    [
+     "nova:130",
+     60
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "ship1",
+   "shipId": "nova:131",
+   "x": 500,
+   "y": 300,
+   "rotation": 4.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:140",
+     1
+    ],
+    [
+     "nova:141",
+     1
+    ],
+    [
+     "nova:142",
+     1
+    ],
+    [
+     "nova:149",
+     1
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "m0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -700,
+   "y": 0,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:129",
+     2
+    ],
+    [
+     "nova:130",
+     80
+    ],
+    [
+     "nova:135",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "m1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -650,
+   "y": 200,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:149",
+     3
+    ],
+    [
+     "nova:135",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "m2",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -750,
+   "y": -200,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:146",
+     3
+    ],
+    [
+     "nova:135",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "m3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -800,
+   "y": 400,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:147",
+     3
+    ],
+    [
+     "nova:135",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 0,
+   "rotation": 4.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:141",
+     2
+    ],
+    [
+     "nova:142",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     5
+    ]
+   ]
+  },
+  {
+   "uuid": "t1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 550,
+   "y": 200,
+   "rotation": 4.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:141",
+     1
+    ],
+    [
+     "nova:129",
+     2
+    ],
+    [
+     "nova:130",
+     80
+    ],
+    [
+     "nova:135",
+     5
+    ]
+   ]
+  },
+  {
+   "uuid": "t2",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": -200,
+   "rotation": 4.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:142",
+     1
+    ],
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:135",
+     5
+    ]
+   ]
+  },
+  {
+   "uuid": "t3",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": -400,
+   "rotation": 4.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:142",
+     2
+    ],
+    [
+     "nova:147",
+     1
+    ],
+    [
+     "nova:135",
+     5
+    ]
+   ]
+  },
+  {
+   "uuid": "hulk",
+   "shipId": "nova:132",
+   "aiType": 2,
+   "govt": "nova:129",
+   "x": 100,
+   "y": 100,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "armor": 1
+  }
+ ],
+ "patches": {
+  "System": {
+   "nova:130": {
+    "asteroids": 16
+   }
+  },
+  "Outfit": {
+   "nova:141": {
+    "jamming": [
+     45,
+     0,
+     0,
+     0
+    ]
+   },
+   "nova:142": {
+    "jamming": [
+     0,
+     55,
+     30,
+     0
+    ]
+   }
+  },
+  "Weapon": {
+   "nova:129": {
+    "jamVulnerabilities": [
+     70,
+     60,
+     0,
+     0
+    ],
+    "seeker": {
+     "decoyedByAsteroids": true
+    },
+    "reload": 900
+   },
+   "nova:140": {
+    "guidance": "guided",
+    "shotDuration": 6000,
+    "reload": 900,
+    "physics": {
+     "speed": 240,
+     "turnRate": 1.5
+    },
+    "shotSpeed": 240,
+    "jamVulnerabilities": [
+     80,
+     80,
+     80,
+     0
+    ],
+    "seeker": {
+     "turnsAwayIfJammed": true,
+     "confusedByInterference": true
+    }
+   },
+   "nova:137": {
+    "guidance": "guided",
+    "shotDuration": 6000,
+    "reload": 900,
+    "physics": {
+     "speed": 240,
+     "turnRate": 1.5
+    },
+    "shotSpeed": 240,
+    "jamVulnerabilities": [
+     100,
+     100,
+     100,
+     0
+    ],
+    "seeker": {
+     "attackParentIfJammed": true,
+     "decoyedByAsteroids": true,
+     "turnsAwayIfJammed": true
+    }
+   },
+   "nova:138": {
+    "guidance": "guided",
+    "shotDuration": 6000,
+    "reload": 600,
+    "physics": {
+     "speed": 240,
+     "turnRate": 1.5
+    },
+    "shotSpeed": 240,
+    "jamVulnerabilities": [
+     100,
+     100,
+     100,
+     0
+    ],
+    "seeker": {
+     "attackParentIfJammed": true,
+     "passOverAsteroids": true
+    }
+   }
+  }
+ }
+}

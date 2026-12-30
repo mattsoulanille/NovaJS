@@ -1,0 +1,186 @@
+{
+  "name": "escort_formation",
+  "_doc": "Escorts stage. Two NPC fleets (FiringGroup and Formation as the fleet spawner sets them): a corsair lead with four escorts of mixed hulls patrols (FormationSystem stations, the RCS trim, the carry), a Verge Raider lead with two; they meet, break formation to fight, take up a hit leader's fight (provokeLeaderFleet) and form up again. A puppet leads two more, so the leader turns and burns at random; one of those has a follower of its own.",
+  "system": "nova:128",
+  "slice": "escorts",
+  "ticks": 3000,
+  "inputSeed": 41,
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:129",
+      "x": -900,
+      "y": 900,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "lead0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -1600,
+      "y": -200,
+      "rotation": 1.4,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead0"
+    },
+    {
+      "uuid": "wing0",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -1700,
+      "y": -150,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead0",
+      "formation": {
+        "leader": "lead0",
+        "slot": 0
+      }
+    },
+    {
+      "uuid": "wing1",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -1760,
+      "y": -60,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead0",
+      "formation": {
+        "leader": "lead0",
+        "slot": 1
+      }
+    },
+    {
+      "uuid": "wing2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -1820,
+      "y": 30,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead0",
+      "formation": {
+        "leader": "lead0",
+        "slot": 2
+      }
+    },
+    {
+      "uuid": "wing3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -1880,
+      "y": 120,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead0",
+      "formation": {
+        "leader": "lead0",
+        "slot": 3
+      }
+    },
+    {
+      "uuid": "raid0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 1500,
+      "y": -100,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "raid0"
+    },
+    {
+      "uuid": "raid1",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 1560,
+      "y": 0,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "raid0",
+      "formation": {
+        "leader": "raid0",
+        "slot": 0
+      }
+    },
+    {
+      "uuid": "raid2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 1600,
+      "y": -200,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "raid0",
+      "formation": {
+        "leader": "raid0",
+        "slot": 1
+      }
+    },
+    {
+      "uuid": "pal0",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -1000,
+      "y": 1000,
+      "rotation": 0.5,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "ship0",
+        "slot": 0
+      }
+    },
+    {
+      "uuid": "pal1",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -800,
+      "y": 1100,
+      "rotation": 0.5,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "ship0",
+        "slot": 3
+      }
+    },
+    {
+      "uuid": "pal2",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -700,
+      "y": 1200,
+      "rotation": 0.5,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "pal0",
+        "slot": 0
+      }
+    }
+  ]
+}

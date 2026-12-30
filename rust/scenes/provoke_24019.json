@@ -1,0 +1,874 @@
+{
+ "name": "provoke_24019",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 400,
+ "inputSeed": 24019,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "f0_0",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -141.9171693874523,
+   "y": -237.7970454003662,
+   "rotation": 1.0045553217921406,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "target": "f6_0",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f3_2",
+    "aggressorSince": 0,
+    "nextDecision": 539
+   }
+  },
+  {
+   "uuid": "f0_1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -169.9424822954461,
+   "y": -263.19149318151176,
+   "rotation": 6.102082986095921,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:133",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "formation": {
+    "leader": "f0_0",
+    "slot": 0
+   },
+   "firingGroup": "f0_0",
+   "target": "f6_2",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f6_2",
+    "aggressorSince": 0,
+    "nextDecision": 463
+   }
+  },
+  {
+   "uuid": "f0_2",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -78.0628616316244,
+   "y": -246.63146155886352,
+   "rotation": 0.8207856089156121,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "formation": {
+    "leader": "f0_0",
+    "slot": 1
+   },
+   "firingGroup": "f0_0",
+   "target": "f6_2",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f6_2",
+    "aggressorSince": 0,
+    "nextDecision": 190
+   }
+  },
+  {
+   "uuid": "f0_3",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -98.31703446339816,
+   "y": -162.88603673689067,
+   "rotation": 5.09234295040369,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "formation": {
+    "leader": "f0_0",
+    "slot": 2
+   },
+   "firingGroup": "f0_0",
+   "target": "f2_0",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f3_1",
+    "aggressorSince": 0,
+    "nextDecision": 437
+   }
+  },
+  {
+   "uuid": "f1_0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -238.41043450403959,
+   "y": 178.9016312500462,
+   "rotation": 3.754127317927778,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:133",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ],
+    [
+     "nova:143",
+     1
+    ]
+   ],
+   "target": "f0_0",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f0_2",
+    "aggressorSince": 0,
+    "nextDecision": 805
+   }
+  },
+  {
+   "uuid": "f1_1",
+   "shipId": "nova:130",
+   "aiType": 4,
+   "govt": "nova:129",
+   "x": -379.11529411096126,
+   "y": 232.12800686713308,
+   "rotation": 0.6105758068617434,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ],
+    [
+     "nova:143",
+     1
+    ]
+   ],
+   "formation": {
+    "leader": "f1_0",
+    "slot": 0
+   },
+   "firingGroup": "f1_0",
+   "target": "f6_2",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f6_2",
+    "aggressorSince": 0,
+    "nextDecision": 563
+   }
+  },
+  {
+   "uuid": "f2_0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 292.63692733831704,
+   "y": 112.12930023204535,
+   "rotation": 3.6179330920800568,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ],
+    [
+     "nova:143",
+     1
+    ]
+   ],
+   "target": "f4_0",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f4_0",
+    "aggressorSince": 0,
+    "nextDecision": 482
+   }
+  },
+  {
+   "uuid": "f3_0",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": -10.136519726365805,
+   "y": 108.38725722860545,
+   "rotation": 2.682419412638992,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "target": "f5_2",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f5_2",
+    "aggressorSince": 0,
+    "nextDecision": 211
+   }
+  },
+  {
+   "uuid": "f3_1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": 36.500820238143206,
+   "y": -10.707085100002587,
+   "rotation": 5.932675977991894,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "formation": {
+    "leader": "f3_0",
+    "slot": 0
+   },
+   "firingGroup": "f3_0",
+   "target": "f1_1",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f1_1",
+    "aggressorSince": 0,
+    "nextDecision": 574
+   }
+  },
+  {
+   "uuid": "f3_2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": 22.514189090579748,
+   "y": -14.28318437654525,
+   "rotation": 4.367204722985625,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:133",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "formation": {
+    "leader": "f3_0",
+    "slot": 1
+   },
+   "firingGroup": "f3_0",
+   "target": "f2_0",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f0_1",
+    "aggressorSince": 0,
+    "nextDecision": 851
+   }
+  },
+  {
+   "uuid": "f3_3",
+   "shipId": "nova:133",
+   "aiType": 4,
+   "govt": "nova:131",
+   "x": 62.12952898815274,
+   "y": 43.44822573941201,
+   "rotation": 0.647738110460341,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ],
+    [
+     "nova:143",
+     1
+    ]
+   ],
+   "formation": {
+    "leader": "f3_0",
+    "slot": 2
+   },
+   "firingGroup": "f3_0",
+   "target": "f0_0",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f0_0",
+    "aggressorSince": 0,
+    "nextDecision": 170
+   }
+  },
+  {
+   "uuid": "f4_0",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 33.183016553521156,
+   "y": 38.22046438232064,
+   "rotation": 1.642735835518688,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "target": "f1_1",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f1_1",
+    "aggressorSince": 0,
+    "nextDecision": 919
+   }
+  },
+  {
+   "uuid": "f4_1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 106.16204377263784,
+   "y": 46.26358171924949,
+   "rotation": 2.186857767207548,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:133",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "formation": {
+    "leader": "f4_0",
+    "slot": 0
+   },
+   "firingGroup": "f4_0",
+   "target": "f5_2",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f5_2",
+    "aggressorSince": 0,
+    "nextDecision": 644
+   }
+  },
+  {
+   "uuid": "f5_0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:129",
+   "x": 133.35993036162108,
+   "y": 264.2127569485456,
+   "rotation": 3.710925646601245,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:133",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ],
+    [
+     "nova:143",
+     1
+    ]
+   ],
+   "target": "f0_2",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f0_2",
+    "aggressorSince": 0,
+    "nextDecision": 645
+   }
+  },
+  {
+   "uuid": "f5_1",
+   "shipId": "nova:133",
+   "aiType": 4,
+   "govt": "nova:129",
+   "x": 259.994911137037,
+   "y": 245.36316928453743,
+   "rotation": 1.5087508676201107,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:133",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ],
+    [
+     "nova:143",
+     1
+    ]
+   ],
+   "formation": {
+    "leader": "f5_0",
+    "slot": 0
+   },
+   "firingGroup": "f5_0",
+   "target": "f3_0",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f3_0",
+    "aggressorSince": 0,
+    "nextDecision": 798
+   }
+  },
+  {
+   "uuid": "f5_2",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 279.8627595184371,
+   "y": 296.07482456602156,
+   "rotation": 4.906650491589681,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:133",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "formation": {
+    "leader": "f5_0",
+    "slot": 1
+   },
+   "firingGroup": "f5_0",
+   "target": "f3_1",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f3_1",
+    "aggressorSince": 0,
+    "nextDecision": 874
+   }
+  },
+  {
+   "uuid": "f6_0",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": 139.3558604735881,
+   "y": 370.2241202676669,
+   "rotation": 2.8340281437989328,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "target": "f0_0",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f0_0",
+    "aggressorSince": 0,
+    "nextDecision": 345
+   }
+  },
+  {
+   "uuid": "f6_1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 106.02100313641131,
+   "y": 363.3983255783096,
+   "rotation": 2.6127840535435825,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:133",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "formation": {
+    "leader": "f6_0",
+    "slot": 0
+   },
+   "firingGroup": "f6_0",
+   "target": "f0_3",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f0_3",
+    "aggressorSince": 0,
+    "nextDecision": 835
+   }
+  },
+  {
+   "uuid": "f6_2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 201.94617082364857,
+   "y": 361.3857641303912,
+   "rotation": 4.98750289047137,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:133",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ],
+    [
+     "nova:143",
+     1
+    ]
+   ],
+   "formation": {
+    "leader": "f6_0",
+    "slot": 1
+   },
+   "firingGroup": "f6_0",
+   "target": "f0_3",
+   "npcState": {
+    "mode": "attack",
+    "aggressor": "f0_3",
+    "aggressorSince": 0,
+    "nextDecision": 115
+   }
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:128": {
+    "classes": [
+     1
+    ],
+    "allies": [],
+    "enemies": [],
+    "maxOdds": 100000,
+    "flags": {
+     "xenophobic": false,
+     "alwaysAttacksPlayer": false,
+     "warshipsRetreatAt25": false
+    }
+   },
+   "nova:129": {
+    "classes": [
+     2
+    ],
+    "allies": [],
+    "enemies": [],
+    "maxOdds": 100000,
+    "flags": {
+     "xenophobic": false,
+     "alwaysAttacksPlayer": false,
+     "warshipsRetreatAt25": false
+    }
+   },
+   "nova:130": {
+    "classes": [
+     3
+    ],
+    "allies": [
+     4
+    ],
+    "enemies": [],
+    "maxOdds": 100000,
+    "flags": {
+     "xenophobic": false,
+     "alwaysAttacksPlayer": false,
+     "warshipsRetreatAt25": false
+    }
+   },
+   "nova:131": {
+    "classes": [
+     4
+    ],
+    "allies": [],
+    "enemies": [],
+    "maxOdds": 100000,
+    "flags": {
+     "xenophobic": false,
+     "alwaysAttacksPlayer": false,
+     "warshipsRetreatAt25": false
+    }
+   }
+  },
+  "Ship": {
+   "nova:128": {
+    "vulnerableTo": [
+     "normal",
+     "pointDefense"
+    ],
+    "physics": {
+     "shield": 400,
+     "armor": 400
+    }
+   },
+   "nova:129": {
+    "vulnerableTo": [
+     "normal",
+     "pointDefense"
+    ],
+    "physics": {
+     "shield": 400,
+     "armor": 400
+    }
+   },
+   "nova:130": {
+    "vulnerableTo": [
+     "normal",
+     "pointDefense"
+    ],
+    "physics": {
+     "shield": 400,
+     "armor": 400
+    }
+   },
+   "nova:133": {
+    "vulnerableTo": [
+     "normal",
+     "pointDefense"
+    ],
+    "physics": {
+     "shield": 400,
+     "armor": 400
+    }
+   }
+  },
+  "Weapon": {
+   "nova:140": {
+    "reload": 300,
+    "submunitions": []
+   },
+   "nova:131": {
+    "reload": 200,
+    "submunitions": []
+   },
+   "nova:142": {
+    "submunitions": []
+   }
+  }
+ }
+}

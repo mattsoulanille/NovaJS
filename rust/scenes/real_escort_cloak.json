@@ -1,0 +1,495 @@
+{
+ "name": "real_escort_cloak",
+ "_doc": "Escorts stage, npc/escort_cloak.ts and the follower branches of updateNpcCloak: followers with a device cloak with their leader (held: the drain stops at its floor), an area cloak hides deviceless fleet escorts outright and only shimmers on ships under an escort order, hulls that cloak while flying around do so as escorts, and a flock keeps its lock on a cloaked member.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 3600,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": -1200,
+   "y": -1200,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "l0",
+   "shipId": "nova:131",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 60,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "a0",
+   "shipId": "nova:129",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -960,
+   "y": 30,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l0",
+    "slot": 0
+   },
+   "firingGroup": "l0"
+  },
+  {
+   "uuid": "a1",
+   "shipId": "nova:129",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -960,
+   "y": -30,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l0",
+    "slot": 1
+   },
+   "firingGroup": "l0",
+   "command": {
+    "command": "formation"
+   }
+  },
+  {
+   "uuid": "a2",
+   "shipId": "nova:129",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -1000,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l0",
+    "slot": 2
+   },
+   "firingGroup": "l0",
+   "command": {
+    "command": "holdPosition"
+   }
+  },
+  {
+   "uuid": "a3",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -1000,
+   "y": 60,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l0",
+    "slot": 3
+   },
+   "firingGroup": "l0",
+   "command": {
+    "command": "formation"
+   }
+  },
+  {
+   "uuid": "a4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1300,
+   "y": 60,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l0",
+    "slot": 4
+   },
+   "firingGroup": "l0",
+   "target": "l0"
+  },
+  {
+   "uuid": "l1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 900,
+   "y": 1500,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "cloaked": true,
+   "outfits": [
+    [
+     "nova:134",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": "nova:130",
+   "x": 840,
+   "y": 1530,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l1",
+    "slot": 0
+   },
+   "firingGroup": "l1"
+  },
+  {
+   "uuid": "b1",
+   "shipId": "nova:133",
+   "aiType": 0,
+   "govt": "nova:130",
+   "x": 840,
+   "y": 1470,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l1",
+    "slot": 1
+   },
+   "firingGroup": "l1"
+  },
+  {
+   "uuid": "b2",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": "nova:130",
+   "x": 1250,
+   "y": 1500,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l1",
+    "slot": 2
+   },
+   "firingGroup": "l1"
+  },
+  {
+   "uuid": "b3",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": "nova:130",
+   "x": 860,
+   "y": 1400,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l1",
+    "slot": 3
+   },
+   "firingGroup": "l1",
+   "command": {
+    "command": "formation"
+   }
+  },
+  {
+   "uuid": "b4",
+   "shipId": "nova:133",
+   "aiType": 0,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": 1700,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l1",
+    "slot": 4
+   },
+   "firingGroup": "l1"
+  },
+  {
+   "uuid": "l2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 2500,
+   "y": -900,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "c0",
+   "shipId": "nova:131",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 2440,
+   "y": -930,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l2",
+    "slot": 0
+   },
+   "firingGroup": "l2"
+  },
+  {
+   "uuid": "c1",
+   "shipId": "nova:131",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 2440,
+   "y": -870,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l2",
+    "slot": 1
+   },
+   "firingGroup": "l2",
+   "command": {
+    "command": "attack"
+   }
+  },
+  {
+   "uuid": "c2",
+   "shipId": "nova:131",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 2400,
+   "y": -900,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l2",
+    "slot": 2
+   },
+   "firingGroup": "l2",
+   "command": {
+    "command": "attack",
+    "target": "r0"
+   }
+  },
+  {
+   "uuid": "l3",
+   "shipId": "nova:131",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": -2500,
+   "y": 900,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d0",
+   "shipId": "nova:129",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -2560,
+   "y": 930,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l3",
+    "slot": 0
+   },
+   "firingGroup": "l3"
+  },
+  {
+   "uuid": "d1",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -2560,
+   "y": 870,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l3",
+    "slot": 1
+   },
+   "firingGroup": "l3"
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 3400,
+   "y": -900,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1700,
+   "y": 0,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "r2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1700,
+   "y": 1500,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:131": {
+    "aiFlags": {
+     "cloak": {
+      "whenFlyingAround": true
+     }
+    }
+   },
+   "nova:129": {
+    "outfits": {
+     "nova:134": 1
+    }
+   }
+  },
+  "Outfit": {
+   "nova:140": {
+    "cloak": {
+     "shieldPerSecond": 1,
+     "areaCloak": true
+    }
+   },
+   "nova:134": {
+    "cloak": {
+     "fuelPerSecond": 20,
+     "shieldPerSecond": 3,
+     "dropsShieldsOnActivate": true,
+     "areaCloak": true
+    }
+   }
+  }
+ }
+}

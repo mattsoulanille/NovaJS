@@ -1,0 +1,278 @@
+{
+ "name": "ai2_hulls",
+ "_doc": "Ai2 stage, hull AI flags: a stand-off hull (sh\u00efp 128), a swarming stand-off hull (131), a hull that leaves when it is out of ammo (129, two missiles) and one with the AI afterburner (133), against raiders.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 2700,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "stand0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1500,
+   "y": 0,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     40
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 192
+   }
+  },
+  {
+   "uuid": "stand1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -300,
+   "y": 900,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:142",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 192
+   }
+  },
+  {
+   "uuid": "stand2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -3500,
+   "y": 900,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 192
+   }
+  },
+  {
+   "uuid": "swarm0",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1400,
+   "y": -500,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 192
+   }
+  },
+  {
+   "uuid": "swarm1",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 200,
+   "y": -1200,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     40
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 192
+   }
+  },
+  {
+   "uuid": "dry0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -600,
+   "y": -300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     3
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "burn0",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 185
+   }
+  },
+  {
+   "uuid": "burn1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1200,
+   "y": 300,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 185
+   }
+  },
+  {
+   "uuid": "foe0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 100,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "foe1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 700,
+   "y": -300,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "foe2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 600,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "foe3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1500,
+   "y": -700,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  }
+ ],
+ "patches": {
+  "Weapon": {
+   "nova:128": {
+    "shotDuration": 2600
+   }
+  },
+  "Ship": {
+   "nova:128": {
+    "aiFlags": {
+     "prefersStandoff": true
+    }
+   },
+   "nova:131": {
+    "aiFlags": {
+     "prefersStandoff": true,
+     "swarms": true
+    }
+   },
+   "nova:129": {
+    "aiFlags": {
+     "runsAwayWhenOutOfAmmo": true
+    }
+   },
+   "nova:133": {
+    "aiFlags": {
+     "alwaysHasAfterburner": true,
+     "afterburnerAtAdvancedRating": true
+    }
+   }
+  }
+ }
+}

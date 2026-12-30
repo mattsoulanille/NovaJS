@@ -1,0 +1,337 @@
+{
+ "name": "mission_board",
+ "_doc": "Missions stage: boardings of mission ships by their owner, settled the tick after each jumps in with its boarded record: the board goal with its cargo (room, none until some is there, weightless), the rescue and its deferred auto-abort (pay, percent of the credits, fuel), another boarder, the hold a settled goal lifts.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1500,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "boss",
+   "shipId": "nova:132",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 30,
+   "vy": 0,
+   "credits": 1501,
+   "fuel": 150,
+   "cargo": [
+    [
+     "nova:0",
+     3
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "cargoType": 3,
+     "cargoQty": 2,
+     "pickupOnBoard": true,
+     "shipObjective": {
+      "goal": 2,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:129",
+     "cargoType": 3,
+     "cargoQty": 5000,
+     "pickupOnBoard": true,
+     "shipObjective": {
+      "goal": 2,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:130",
+     "cargoType": 3,
+     "cargoQty": 0,
+     "pickupOnBoard": true,
+     "shipObjective": {
+      "goal": 2,
+      "total": 2
+     }
+    },
+    {
+     "id": "nova:131",
+     "autoAbortOnBoard": true,
+     "autoAbortPay": 2000,
+     "autoAbortFuel": 100,
+     "shipObjective": {
+      "goal": 5,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:132",
+     "autoAbortOnBoard": true,
+     "autoAbortTakePercent": 33,
+     "shipObjective": {
+      "goal": 5,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:133",
+     "autoAbortOnBoard": true,
+     "autoAbortPending": true,
+     "autoAbortPay": 5000,
+     "shipObjective": {
+      "goal": 5,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:134",
+     "cargoType": -1,
+     "pickupOnBoard": true,
+     "shipObjective": {
+      "goal": 2,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:135",
+     "shipObjective": {
+      "goal": 3,
+      "total": 1
+     }
+    }
+   ]
+  },
+  {
+   "uuid": "poor",
+   "shipId": "nova:128",
+   "x": -900,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "fuel": 40,
+   "missions": [
+    {
+     "id": "nova:131",
+     "autoAbortOnBoard": true,
+     "autoAbortPay": 70,
+     "autoAbortFuel": 100,
+     "shipObjective": {
+      "goal": 5,
+      "total": 1
+     }
+    }
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "b0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 600,
+   "y": -500,
+   "rotation": 0.0,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 300,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss"
+   },
+   "boarded": {
+    "boarder": "boss",
+    "plundered": true
+   }
+  },
+  {
+   "uuid": "b1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 680,
+   "y": -380,
+   "rotation": 0.3,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 700,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "boss"
+   },
+   "boarded": {
+    "boarder": "boss",
+    "plundered": true
+   }
+  },
+  {
+   "uuid": "b2",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 760,
+   "y": -260,
+   "rotation": 0.6,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 1100,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "boss"
+   },
+   "boarded": {
+    "boarder": "boss",
+    "plundered": true
+   }
+  },
+  {
+   "uuid": "b3",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": 840,
+   "y": -140,
+   "rotation": 0.8999999999999999,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 1500,
+   "hold": "rescue",
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "boss"
+   },
+   "boarded": {
+    "boarder": "boss",
+    "plundered": true
+   }
+  },
+  {
+   "uuid": "b4",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": 920,
+   "y": -20,
+   "rotation": 1.2,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 1900,
+   "hold": "rescue",
+   "missionShip": {
+    "mission": "nova:132",
+    "owner": "boss"
+   },
+   "boarded": {
+    "boarder": "boss",
+    "plundered": true
+   }
+  },
+  {
+   "uuid": "b5",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": 1000,
+   "y": 100,
+   "rotation": 1.5,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 2300,
+   "hold": "rescue",
+   "missionShip": {
+    "mission": "nova:133",
+    "owner": "boss"
+   },
+   "boarded": {
+    "boarder": "boss",
+    "plundered": true
+   }
+  },
+  {
+   "uuid": "b6",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 1080,
+   "y": 220,
+   "rotation": 1.7999999999999998,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 2700,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:134",
+    "owner": "boss"
+   },
+   "boarded": {
+    "boarder": "poor",
+    "plundered": true
+   }
+  },
+  {
+   "uuid": "b7",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 1160,
+   "y": 340,
+   "rotation": 2.1,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 3100,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:135",
+    "owner": "boss"
+   },
+   "boarded": {
+    "boarder": "boss",
+    "plundered": true
+   }
+  },
+  {
+   "uuid": "b8",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": 1240,
+   "y": 460,
+   "rotation": 2.4,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 3500,
+   "hold": "rescue",
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "poor"
+   },
+   "boarded": {
+    "boarder": "poor",
+    "plundered": true
+   }
+  },
+  {
+   "uuid": "b9",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 1320,
+   "y": 580,
+   "rotation": 2.6999999999999997,
+   "vx": -900,
+   "vy": 0,
+   "jumpIn": 3900,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "boss"
+   },
+   "boarded": {
+    "boarder": "boss"
+   }
+  }
+ ]
+}

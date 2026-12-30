@@ -1,0 +1,152 @@
+{
+  "name": "pd_fighters",
+  "_doc": "Escorts stage. Flak Point Defense against fighters: the raiders' and the carrier's turrets shoot the other side's PD-vulnerable hulls (isPointDefenseEnemy, at 1.5 times their missile reach), never a flock mate, a neutral or a disabled hull, and prefer an incoming missile. A puppet with flak sits in the middle: only what attacks it is its enemy.",
+  "system": "nova:128",
+  "slice": "escorts",
+  "ticks": 2400,
+  "inputSeed": 48,
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:130",
+      "x": 0,
+      "y": -250,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:133",
+          2
+        ]
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "carrier",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -300,
+      "y": 0,
+      "rotation": 1.4,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:133",
+          2
+        ],
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ]
+      ]
+    },
+    {
+      "uuid": "raid0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 250,
+      "y": 0,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:133",
+          2
+        ]
+      ]
+    },
+    {
+      "uuid": "raid1",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 350,
+      "y": 150,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:133",
+          2
+        ],
+        [
+          "nova:138",
+          1
+        ],
+        [
+          "nova:139",
+          3
+        ]
+      ]
+    },
+    {
+      "uuid": "neutral",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:130",
+      "x": 0,
+      "y": 200,
+      "rotation": 0.3,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:133",
+          2
+        ]
+      ]
+    },
+    {
+      "uuid": "miss",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -200,
+      "y": 250,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:129",
+          1
+        ],
+        [
+          "nova:130",
+          8
+        ],
+        [
+          "nova:133",
+          1
+        ]
+      ]
+    }
+  ]
+}

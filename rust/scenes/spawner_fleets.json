@@ -1,0 +1,173 @@
+{
+ "name": "spawner_fleets",
+ "_doc": "encounters stage. The npc spawner's flets (lead alone: each escort group draws 0), jumping in and, in this system with a working hypergate, staged as flet gate arrivals; a gated table with latched spawn bits (b7 set): appearOn on an entry and on a dude's ships, roaming shares, avgShips; an immune-to-player dude.",
+ "system": "nova:129",
+ "slice": "encounters",
+ "ticks": 5400,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1000
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 300,
+   "y": -200,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 2500
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": -400,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 4000
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": -600,
+   "rotation": 0.8999999999999999,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 5500
+  },
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1200,
+   "y": -800,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 7000
+  },
+  {
+   "uuid": "npc5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1500,
+   "y": -1000,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 8500
+  }
+ ],
+ "spawner": {
+  "targetCount": 9,
+  "avgShips": 6,
+  "spawnBits": [
+   7
+  ],
+  "entries": [
+   {
+    "weight": 30,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:129",
+     "escorts": [
+      {
+       "id": "nova:129",
+       "min": 0,
+       "max": 0
+      }
+     ]
+    }
+   },
+   {
+    "weight": 15,
+    "roamingShare": true,
+    "appearOn": "b7",
+    "fleet": {
+     "leadShip": "nova:131",
+     "govt": null,
+     "escorts": [
+      {
+       "id": "nova:129",
+       "min": 0,
+       "max": 0
+      }
+     ]
+    }
+   },
+   {
+    "weight": 15,
+    "roamingShare": true,
+    "appearOn": "!b7",
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:129",
+     "escorts": [
+      {
+       "id": "nova:129",
+       "min": 0,
+       "max": 0
+      }
+     ]
+    }
+   },
+   {
+    "weight": 15,
+    "roamingShare": true,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:128",
+     "escorts": [
+      {
+       "id": "nova:129",
+       "min": 0,
+       "max": 0
+      }
+     ]
+    }
+   },
+   {
+    "weight": 25,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:129",
+     "immuneToPlayer": true,
+     "booty": 67,
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      },
+      {
+       "id": "nova:131",
+       "weight": 3,
+       "appearOn": "!b7"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

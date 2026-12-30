@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/detmath", "crates/sim", "crates/bridge", "crates/sim_wasm", "crates/cli", "crates/resource_fork", "crates/novaparse", "crates/novaparse_wasm", "crates/scene_hulls", "bench/native"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[profile.dev]
+opt-level = 1

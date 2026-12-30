@@ -1,0 +1,109 @@
+{
+ "name": "ai2_derelict",
+ "_doc": "Ai2 stage, a g\u00f6vt whose ships start disabled (Flags 0x0800): plunderers board the derelicts and never capture them.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 1800,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "p0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -300,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 400,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d1",
+   "shipId": "nova:132",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 600,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -900,
+   "y": 500,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 9000,
+   "y": 9000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true
+    }
+   },
+   "nova:130": {
+    "flags": {
+     "startsDisabled": true
+    }
+   }
+  }
+ }
+}

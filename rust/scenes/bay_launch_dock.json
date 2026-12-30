@@ -1,0 +1,94 @@
+{
+  "name": "bay_launch_dock",
+  "_doc": "Escorts stage. A Warden carrier NPC with two skiff bays meets a raider: it launches its fighters one reload apart (BayWeaponEntry.fire), they take its target (NpcWingCommandSystem), and when the raiders are dead they form up, are called home as the carrier patrols, dock (BayDockRangeSystem) and hand their round back (refundFighterToBay), so the second pair of raiders meets a full bay. A puppet carrier launches skiffs and ghosts from its triggers, and they keep formation on it.",
+  "system": "nova:128",
+  "slice": "escorts",
+  "ticks": 3600,
+  "inputSeed": 44,
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:130",
+      "x": -1500,
+      "y": 1500,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:138",
+          1
+        ],
+        [
+          "nova:139",
+          3
+        ],
+        [
+          "nova:150",
+          1
+        ],
+        [
+          "nova:151",
+          2
+        ]
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "carrier",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -300,
+      "y": 0,
+      "rotation": 1.4,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:133",
+          1
+        ],
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ]
+      ]
+    },
+    {
+      "uuid": "raid0",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 500,
+      "y": 0,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "raid1",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 2300,
+      "y": 1500,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

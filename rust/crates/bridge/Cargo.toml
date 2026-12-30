@@ -1,0 +1,20 @@
+[package]
+name = "bridge"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+sim = { path = "../sim" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[[bin]]
+name = "bridge_bench"
+path = "src/bench.rs"
+
+[[bin]]
+name = "bridge_told"
+path = "src/told.rs"
+
+[dev-dependencies]
+detmath = { path = "../detmath" }

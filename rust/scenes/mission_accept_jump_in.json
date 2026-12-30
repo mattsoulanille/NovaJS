@@ -1,0 +1,169 @@
+{
+ "name": "mission_accept_jump_in",
+ "_doc": "Missions stage: mission ships accepted in flight that are still in hyperspace: one that arrives later and one that does not arrive in the scene. Two pilots shoot across the origin all the while, where neither is hit, as they have no hull until they arrive; the one that arrives then flies in and can be.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1500,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "o1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 1300,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "shipOffer"
+  },
+  {
+   "uuid": "o2",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 1000,
+   "y": 1300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "shipOffer"
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:132",
+   "x": 1200,
+   "y": 1100,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "missions": [],
+   "inputs": [
+    [
+     30,
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:128",
+       "mission": {
+        "id": "nova:128",
+        "shipObjective": {
+         "goal": 0,
+         "total": 1
+        }
+       },
+       "offeredBy": "o1",
+       "offeredByFate": "leave",
+       "ships": [
+        {
+         "uuid": "ann-j0",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:129",
+         "x": 500,
+         "y": -400,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "target": "ann",
+         "npcState": {
+          "aggressor": "ann"
+         },
+         "missionShip": {
+          "mission": "nova:128",
+          "owner": "ann",
+          "attacksOwner": true
+         },
+         "jumpIn": 9000
+        }
+       ]
+      }
+     }
+    ],
+    [
+     40,
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:129",
+       "mission": {
+        "id": "nova:129",
+        "shipObjective": {
+         "goal": 0,
+         "total": 1
+        }
+       },
+       "offeredBy": "o2",
+       "offeredByFate": "leave",
+       "ships": [
+        {
+         "uuid": "ann-j1",
+         "shipId": "nova:128",
+         "aiType": 3,
+         "govt": "nova:129",
+         "x": -500,
+         "y": 400,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "target": "ann",
+         "npcState": {
+          "aggressor": "ann"
+         },
+         "missionShip": {
+          "mission": "nova:129",
+          "owner": "ann",
+          "attacksOwner": true
+         },
+         "jumpIn": 60000
+        }
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 250,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "keys": [
+    [
+     "firePrimary",
+     20,
+     1400
+    ]
+   ]
+  },
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:129",
+   "x": -260,
+   "y": 0,
+   "rotation": 1.5707963,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "keys": [
+    [
+     "firePrimary",
+     20,
+     1400
+    ]
+   ]
+  }
+ ]
+}

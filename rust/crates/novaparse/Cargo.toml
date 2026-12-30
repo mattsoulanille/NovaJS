@@ -1,0 +1,9 @@
+[package]
+name = "novaparse"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+resource_fork = { path = "../resource_fork" }
+detmath = { path = "../detmath" }

@@ -1,0 +1,141 @@
+{
+ "name": "ship_repair",
+ "_doc": "ship stage. Repair systems (Patch Drones, oütf 171). Puppets that start below their disable threshold are disabled on the genesis tick: ship0 has Patch Drones (rollRepairTime drew its repair time) and repairs itself 10-30 s in (armor to disable fraction + 1%, then Hull Plating's armor recharge), ship1 has none (repairAt null: stays disabled). Far off, Patch-Drone skiffs fight blaster corsairs: each disable mid-run draws a repair time.",
+ "system": "nova:128",
+ "slice": "ship",
+ "ticks": 2400,
+ "inputSeed": 9,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": -200,
+   "y": 1800,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:171",
+     1
+    ],
+    [
+     "nova:173",
+     1
+    ]
+   ],
+   "shield": 0,
+   "armor": 20
+  },
+  {
+   "uuid": "ship1",
+   "shipId": "nova:129",
+   "x": 200,
+   "y": 1800,
+   "rotation": 2.5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "shield": 0,
+   "armor": 20
+  },
+  {
+   "uuid": "ship2",
+   "shipId": "nova:128",
+   "x": 0,
+   "y": 2000,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:171",
+     1
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -450,
+   "y": -80,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:171",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -500,
+   "y": 120,
+   "rotation": 1.6,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:171",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 450,
+   "y": -50,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 480,
+   "y": 180,
+   "rotation": -1.9,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ],
+    [
+     "nova:171",
+     1
+    ]
+   ]
+  }
+ ]
+}

@@ -1,0 +1,220 @@
+{
+ "name": "ai2_holds",
+ "_doc": "Ai2 stage, held and helping ships: SystemHold keeps traders between stellars and warships from leaving, a rescued ship waits where it is, a mission-goal hold ends when out of ammo; ships that agreed to help (AssistingComponent) fly to a client and refuel or repair it.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 3000,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "h0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": -600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "missionGoal",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 600,
+   "y": -600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "shipOffer",
+   "departAt": 3000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 900,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 90,
+   "vy": 0,
+   "hold": "rescue",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -600,
+   "y": 900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "missionGoal",
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h4",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 1200,
+   "y": 1200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "a0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -300,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "assisting": {
+    "client": "d0"
+   },
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "a1",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": -300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "assisting": {
+    "client": "f0",
+    "fuelTo": 90
+   },
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "a2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1500,
+   "y": -300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "assisting": {
+    "client": "nobody"
+   },
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "a3",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1700,
+   "y": -300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "assisting": {
+    "client": "h0"
+   },
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": 700,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "f0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1000,
+   "y": -900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "fuel": 5,
+   "hold": "reinforcement",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 3200,
+   "y": 900,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:129": {
+    "aiFlags": {
+     "runsAwayWhenOutOfAmmo": true
+    }
+   }
+  }
+ }
+}

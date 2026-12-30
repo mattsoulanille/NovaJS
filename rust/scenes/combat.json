@@ -1,0 +1,213 @@
+{
+  "name": "combat",
+  "_doc": "Combat stage. Ships 0-5: a random melee (corsairs, a skiff, motes) where shields and armour drop, missiles hit and blast, and ships explode and are removed. Duel east: corsair ship6 fires its blasters at a passive skiff ship7 until tick 400; ship7 is disabled (~356) and drifts disabled until a stray missile destroys it. Splash west: corsair ship8 fires one Harrier at passive corsair ship10 during ticks 200-210 (missile reload 2000 ms forbids earlier); the blast ignores the struck ship and splashes the bystander mote ship9, which dies.",
+  "system": "nova:128",
+  "slice": "combat",
+  "ticks": 1600,
+  "inputSeed": 21,
+  "inputProfile": {
+    "primary": 0.8,
+    "secondary": 0.7,
+    "thrust": 0.3,
+    "target": 0.9
+  },
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:129",
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "ship1",
+      "shipId": "nova:129",
+      "x": 140,
+      "y": -60,
+      "rotation": 2.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "ship2",
+      "shipId": "nova:129",
+      "x": -100,
+      "y": 90,
+      "rotation": -1.25,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "ship3",
+      "shipId": "nova:128",
+      "x": 60,
+      "y": 160,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "ship4",
+      "shipId": "nova:133",
+      "x": -150,
+      "y": -80,
+      "rotation": 0.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "ship5",
+      "shipId": "nova:133",
+      "x": 30,
+      "y": -170,
+      "rotation": 3.0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "ship6",
+      "shipId": "nova:129",
+      "x": 1500,
+      "y": 0,
+      "rotation": 1.5707963267948966,
+      "vx": 0,
+      "vy": 0,
+      "script": [
+        {
+          "from": 0,
+          "to": 400,
+          "input": [
+            0,
+            0,
+            1,
+            0,
+            7
+          ]
+        },
+        {
+          "from": 400,
+          "to": 1000000,
+          "input": [
+            0,
+            0,
+            0,
+            0,
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "uuid": "ship7",
+      "shipId": "nova:128",
+      "x": 1650,
+      "y": 0,
+      "rotation": -1.5707963267948966,
+      "vx": 0,
+      "vy": 0,
+      "script": [
+        {
+          "from": 0,
+          "to": 1000000,
+          "input": [
+            0,
+            0,
+            0,
+            0,
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "uuid": "ship8",
+      "shipId": "nova:129",
+      "x": -1500,
+      "y": 0,
+      "rotation": 1.5707963267948966,
+      "vx": 0,
+      "vy": 0,
+      "script": [
+        {
+          "from": 0,
+          "to": 200,
+          "input": [
+            0,
+            0,
+            0,
+            0,
+            -1
+          ]
+        },
+        {
+          "from": 200,
+          "to": 210,
+          "input": [
+            0,
+            0,
+            0,
+            1,
+            10
+          ]
+        },
+        {
+          "from": 210,
+          "to": 1000000,
+          "input": [
+            0,
+            0,
+            0,
+            0,
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "uuid": "ship9",
+      "shipId": "nova:133",
+      "x": -1362,
+      "y": 20.0,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "script": [
+        {
+          "from": 0,
+          "to": 1000000,
+          "input": [
+            0,
+            0,
+            0,
+            0,
+            -1
+          ]
+        }
+      ]
+    },
+    {
+      "uuid": "ship10",
+      "shipId": "nova:129",
+      "x": -1350,
+      "y": 0,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "script": [
+        {
+          "from": 0,
+          "to": 1000000,
+          "input": [
+            0,
+            0,
+            0,
+            0,
+            -1
+          ]
+        }
+      ]
+    }
+  ]
+}

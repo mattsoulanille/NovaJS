@@ -1,0 +1,91 @@
+{
+  "name": "travel_gravity",
+  "_doc": "Travel stage. Gravity (GravitySystem): two planets get PlanetData.gravity (the synthetic sp\u00f6bs have none): Port Amberline 2, Ossian Giant 6 (a well of 180 px/s\u00b2 near it). Puppets coast and thrust through the wells under random inputs (one far out, past the falloff radius); three NPC warships patrol and fight across them; EffectiveMovementPhysics bleeds the overspeed gravity adds.",
+  "system": "nova:128",
+  "slice": "travel",
+  "ticks": 1800,
+  "inputSeed": 17,
+  "inputProfile": {
+    "primary": 0.2,
+    "secondary": 0.1,
+    "thrust": 0.35,
+    "target": 0.5
+  },
+  "gravity": {
+    "planet nova:128": 2,
+    "planet nova:134": 6
+  },
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:129",
+      "x": 300,
+      "y": 250,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "ship1",
+      "shipId": "nova:128",
+      "x": -200,
+      "y": -150,
+      "rotation": 1.0,
+      "vx": 40,
+      "vy": 0
+    },
+    {
+      "uuid": "ship2",
+      "shipId": "nova:133",
+      "x": 700,
+      "y": -300,
+      "rotation": 2.0,
+      "vx": 0,
+      "vy": 30
+    },
+    {
+      "uuid": "ship3",
+      "shipId": "nova:129",
+      "x": 2200,
+      "y": 1500,
+      "rotation": -1.0,
+      "vx": 0,
+      "vy": 0
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -500,
+      "y": 100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 500,
+      "y": 400,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 450,
+      "y": 0,
+      "rotation": 2.0,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

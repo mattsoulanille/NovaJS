@@ -1,0 +1,85 @@
+{
+  "name": "travel_respawn",
+  "_doc": "Travel stage, a long run. The npc spawner (targetCount 6) tops the traffic up: shortfalls (departures by jump, ships destroyed in the fights) draw a respawn delay, then NpcRespawnSystem spawns a d\u00fcde ship jumping in at the edge (jumpInState) under the arrival brake. Entries: the Verge Raiders d\u00fcde (nova:130) and an inline Concord warship d\u00fcde (corsair or skiff).",
+  "system": "nova:128",
+  "slice": "travel",
+  "ticks": 3600,
+  "inputSeed": 5,
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -400,
+      "y": 100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 3000
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -450,
+      "y": -200,
+      "rotation": 0.2,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 6000
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 500,
+      "y": 0,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 12000
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 900,
+      "y": 800,
+      "rotation": 2.4,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 1000
+    }
+  ],
+  "spawner": {
+    "targetCount": 6,
+    "entries": [
+      {
+        "weight": 2,
+        "dude": "nova:130"
+      },
+      {
+        "weight": 1,
+        "dude": {
+          "aiType": 3,
+          "govt": "nova:128",
+          "ships": [
+            {
+              "id": "nova:129",
+              "weight": 2
+            },
+            {
+              "id": "nova:128",
+              "weight": 1
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

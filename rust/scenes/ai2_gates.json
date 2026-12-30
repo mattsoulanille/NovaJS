@@ -1,0 +1,192 @@
+{
+ "name": "ai2_gates",
+ "_doc": "Ai2 stage in Kestrel (nova:129), whose hypergate works: traders whose g\u00f6vt prefers it (128), may use it (130) or never does (129), and a warship of the first, fly into the gate and are gone (split passes).",
+ "system": "nova:129",
+ "slice": "ai2",
+ "ticks": 3600,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "p0",
+   "shipId": "nova:129",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -1500,
+   "y": 300,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "p1",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": -1170,
+   "y": -400,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "p2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -840,
+   "y": 500,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "p3",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -510,
+   "y": -600,
+   "rotation": 0.8999999999999999,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "p4",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": -180,
+   "y": 700,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "p5",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 150,
+   "y": -800,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "p6",
+   "shipId": "nova:129",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 480,
+   "y": 900,
+   "rotation": 1.7999999999999998,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "p7",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 810,
+   "y": -1000,
+   "rotation": 2.1,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "p8",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1140,
+   "y": 1100,
+   "rotation": 2.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 900,
+   "y": -900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -900,
+   "y": 1200,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 9000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:128": {
+    "flags2": {
+     "prefersHypergates": true
+    }
+   },
+   "nova:129": {
+    "flags2": {
+     "doesntUseHypergates": true
+    },
+    "flags": {
+     "xenophobic": false
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,100 @@
+{
+ "name": "ship_cargo",
+ "_doc": "ship stage. Puppets with a genesis hold (CargoComponent, hashed), one without (ShipCargoProvider's empty Map), Cargo Pods (freeCargo), and the derived capabilities: Survey Suite (IFF + cloak scanner), two cloaking devices merged (Shadow Cloak + Veil: minNonzero drains, OR'd flags), Patch Drones.",
+ "system": "nova:128",
+ "slice": "ship",
+ "ticks": 900,
+ "inputSeed": 13,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": -200,
+   "y": 0,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:136",
+     2
+    ],
+    [
+     "nova:174",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "food",
+     12
+    ],
+    [
+     "nova:128",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "ship1",
+   "shipId": "nova:128",
+   "x": 200,
+   "y": 0,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:134",
+     1
+    ],
+    [
+     "nova:140",
+     1
+    ],
+    [
+     "nova:171",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "medical",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "ship2",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 250,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:174",
+     1
+    ],
+    [
+     "nova:136",
+     1
+    ]
+   ]
+  }
+ ],
+ "npcs": []
+}

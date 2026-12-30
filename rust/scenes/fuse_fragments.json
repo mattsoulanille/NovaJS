@@ -1,0 +1,1668 @@
+{
+ "name": "fuse_fragments",
+ "_doc": "Missions stage: proximity fuses among brittle rocks that break into others of their kind, under volleys of shots side by side: a shot breaks the rock it goes off at, and the fuse of a later shot of the same step goes off at the new fragment.",
+ "system": "nova:130",
+ "slice": "missions",
+ "ticks": 900,
+ "inputSeed": 31,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "n0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 900,
+   "y": 1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "players": [
+  {
+   "uuid": "p0",
+   "peerId": "p-p0",
+   "shipId": "nova:128",
+   "x": -200,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p1",
+   "peerId": "p-p1",
+   "shipId": "nova:128",
+   "x": -200,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p2",
+   "peerId": "p-p2",
+   "shipId": "nova:128",
+   "x": -200,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p3",
+   "peerId": "p-p3",
+   "shipId": "nova:128",
+   "x": -200,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p4",
+   "peerId": "p-p4",
+   "shipId": "nova:128",
+   "x": -200,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p5",
+   "peerId": "p-p5",
+   "shipId": "nova:128",
+   "x": -140,
+   "y": 0,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p6",
+   "peerId": "p-p6",
+   "shipId": "nova:128",
+   "x": -140,
+   "y": 0,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p7",
+   "peerId": "p-p7",
+   "shipId": "nova:128",
+   "x": -140,
+   "y": 0,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p8",
+   "peerId": "p-p8",
+   "shipId": "nova:128",
+   "x": -140,
+   "y": 0,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p9",
+   "peerId": "p-p9",
+   "shipId": "nova:128",
+   "x": -140,
+   "y": 0,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p10",
+   "peerId": "p-p10",
+   "shipId": "nova:128",
+   "x": -80,
+   "y": 0,
+   "rotation": 2.4,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p11",
+   "peerId": "p-p11",
+   "shipId": "nova:128",
+   "x": -80,
+   "y": 0,
+   "rotation": 2.4,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p12",
+   "peerId": "p-p12",
+   "shipId": "nova:128",
+   "x": -80,
+   "y": 0,
+   "rotation": 2.4,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p13",
+   "peerId": "p-p13",
+   "shipId": "nova:128",
+   "x": -80,
+   "y": 0,
+   "rotation": 2.4,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  },
+  {
+   "uuid": "p14",
+   "peerId": "p-p14",
+   "shipId": "nova:128",
+   "x": -80,
+   "y": 0,
+   "rotation": 2.4,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     4
+    ],
+    [
+     "fireSecondary",
+     10,
+     13
+    ],
+    [
+     "fireSecondary",
+     70,
+     73
+    ],
+    [
+     "fireSecondary",
+     130,
+     133
+    ],
+    [
+     "fireSecondary",
+     190,
+     193
+    ],
+    [
+     "fireSecondary",
+     250,
+     253
+    ],
+    [
+     "fireSecondary",
+     310,
+     313
+    ],
+    [
+     "fireSecondary",
+     370,
+     373
+    ],
+    [
+     "fireSecondary",
+     430,
+     433
+    ],
+    [
+     "fireSecondary",
+     490,
+     493
+    ],
+    [
+     "fireSecondary",
+     550,
+     553
+    ],
+    [
+     "fireSecondary",
+     610,
+     613
+    ],
+    [
+     "fireSecondary",
+     670,
+     673
+    ],
+    [
+     "fireSecondary",
+     730,
+     733
+    ],
+    [
+     "fireSecondary",
+     790,
+     793
+    ],
+    [
+     "fireSecondary",
+     850,
+     853
+    ],
+    [
+     "turnLeft",
+     5,
+     2200
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "System": {
+   "nova:130": {
+    "asteroids": 14
+   }
+  },
+  "Asteroid": {
+   "nova:128": {
+    "strength": 12,
+    "fragments": [
+     "nova:128"
+    ],
+    "fragmentCount": 2.5
+   }
+  },
+  "Weapon": {
+   "nova:129": {
+    "guidance": "unguided",
+    "proxRadius": 40,
+    "passOverAsteroids": false,
+    "shotDuration": 6000
+   }
+  }
+ }
+}

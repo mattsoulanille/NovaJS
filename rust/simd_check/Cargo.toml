@@ -1,0 +1,20 @@
+# Its own workspace: the `simd_probe` feature must not reach the engine's build.
+[workspace]
+
+[package]
+name = "simd_check"
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sim = { path = "../crates/sim", features = ["simd_probe"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

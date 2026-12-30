@@ -1,0 +1,194 @@
+{
+ "name": "spawn_gates",
+ "_doc": "Escorts stage, spawned g\u00f6vts that prefer hypergates (Flags2 0x0040), in a system with two working gates, one in the middle of the system and of a random emergence angle. Every arrival of such a g\u00f6vt comes out of a gate (a trader, a warship, a fl\u00ebt with escorts), with no draw for whether; one of a g\u00f6vt with neither flag draws for it; one with both flags always jumps in, and so does a p\u00ebrs. Those already here leave by the gates, warships too, an escort behind its leader.",
+ "system": "nova:129",
+ "slice": "escorts",
+ "ticks": 5400,
+ "inputSeed": 7,
+ "rngSeed": 36,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": -600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 900,
+   "y": 700,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "e0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 960,
+   "y": 760,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "w0",
+    "slot": 0
+   },
+   "firingGroup": "w0"
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": -1500,
+   "y": 1200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1500
+  },
+  {
+   "uuid": "m0",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 400,
+   "y": -900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "spawner": {
+  "targetCount": 9,
+  "avgShips": 9,
+  "entries": [
+   {
+    "weight": 3,
+    "dude": {
+     "aiType": 1,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:132",
+       "weight": 1
+      },
+      {
+       "id": "nova:128",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      }
+     ],
+     "booty": 3
+    }
+   },
+   {
+    "weight": 3,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:128",
+     "escorts": [
+      {
+       "id": "nova:128",
+       "min": 1,
+       "max": 2
+      }
+     ]
+    }
+   },
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:130",
+     "ships": [
+      {
+       "id": "nova:133",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 4,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:131",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ],
+  "persEntries": [
+   {
+    "id": "nova:128",
+    "name": "Oda Finch",
+    "subtitle": "of the Shoals",
+    "ship": "nova:129",
+    "govt": "nova:128",
+    "aiType": 3,
+    "chance": 100
+   }
+  ]
+ },
+ "patches": {
+  "Govt": {
+   "nova:128": {
+    "flags2": {
+     "prefersHypergates": true
+    }
+   },
+   "nova:131": {
+    "flags": {
+     "startsDisabled": false
+    },
+    "flags2": {
+     "prefersHypergates": true,
+     "doesntUseHypergates": true
+    }
+   }
+  },
+  "Planet": {
+   "nova:137": {
+    "gate": {
+     "kind": "hypergate",
+     "destinations": [
+      "nova:131"
+     ],
+     "emergenceAngle": null
+    },
+    "position": [
+     0,
+     0
+    ]
+   }
+  }
+ }
+}

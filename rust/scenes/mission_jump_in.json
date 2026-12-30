@@ -1,0 +1,240 @@
+{
+ "name": "mission_jump_in",
+ "_doc": "Missions stage: ships that jump in after a delay (PendingMissionJump) under the arrival brake, with a goal, aux, untethered and sworn to the owner; a fight goes on around the origin, where a ship still in hyperspace has no hull and is not hit (it was, before the oracle 84080057), and the legacy AI does not pick them.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1500,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "boss",
+   "shipId": "nova:132",
+   "x": 100,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 0,
+      "total": 3
+     }
+    },
+    {
+     "id": "nova:129",
+     "shipObjective": {
+      "goal": 4,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:130"
+    }
+   ]
+  },
+  {
+   "uuid": "gun0",
+   "shipId": "nova:129",
+   "x": -250,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "gun1",
+   "shipId": "nova:129",
+   "x": 250,
+   "y": 10,
+   "rotation": 3.14,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "j0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1200,
+   "y": 300,
+   "rotation": 3.1,
+   "vx": -1400,
+   "vy": -100,
+   "jumpIn": 1500,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "j1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1300,
+   "y": 300,
+   "rotation": 0,
+   "vx": 1400,
+   "vy": 0,
+   "jumpIn": 4000,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "name": "Late One"
+   }
+  },
+  {
+   "uuid": "j2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 0,
+   "y": 1300,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": -1200,
+   "jumpIn": 16,
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "j3",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 300,
+   "y": 1300,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": -1200,
+   "jumpIn": 2500,
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "boss",
+    "aux": true
+   }
+  },
+  {
+   "uuid": "j4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": -1300,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 1200,
+   "jumpIn": 3000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "boss",
+    "untethered": true,
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "j5",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": -1300,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 1200,
+   "jumpIn": 9000,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "nobody",
+    "ownerDisconnected": true
+   }
+  },
+  {
+   "uuid": "j6",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": -1500,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 1200,
+   "jumpIn": 9000,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "nobody"
+   }
+  },
+  {
+   "uuid": "e0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -200,
+   "y": 60,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "e1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 220,
+   "y": -60,
+   "rotation": 3.3,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "leg0",
+   "shipId": "nova:129",
+   "aiType": 0,
+   "govt": null,
+   "x": -700,
+   "y": -700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "chooseRandomTarget": {
+    "interval": 300
+   },
+   "follow": true,
+   "shootAll": true
+  },
+  {
+   "uuid": "leg1",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": null,
+   "x": -700,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "chooseRandomTarget": {
+    "interval": 450
+   }
+  },
+  {
+   "uuid": "e2",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -500,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ]
+}

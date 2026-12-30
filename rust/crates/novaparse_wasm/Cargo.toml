@@ -1,0 +1,11 @@
+[package]
+name = "novaparse_wasm"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+novaparse = { path = "../novaparse" }

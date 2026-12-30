@@ -1,0 +1,338 @@
+{
+ "name": "ai2_boarding",
+ "_doc": "Ai2 stage, boardings that go wrong or clear up: a hulk shot at with knock-back while it is boarded (the dock starts over), one destroyed under its boarder, captures that clear other ships' targets and aggressors; interceptors sitting on the ship they scanned last.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 1500,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "p0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -60,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h0",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 2440,
+   "y": -3000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h4",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 2500,
+   "y": -3000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -3060,
+   "y": -3000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h5",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -3000,
+   "y": -3000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 4940,
+   "y": 5000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h1",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 5000,
+   "y": 5000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "q1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 5700,
+   "y": 5000,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 99000,
+    "mode": "attack",
+    "aggressor": "h1"
+   },
+   "target": "h1"
+  },
+  {
+   "uuid": "p2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -5060,
+   "y": 5000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h2",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -5000,
+   "y": 5000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "q2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -5700,
+   "y": 5000,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 99000,
+    "mode": "attack",
+    "aggressor": "h2"
+   },
+   "target": "h2"
+  },
+  {
+   "uuid": "a0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 9000,
+   "y": 9000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 99000,
+    "mode": "attack",
+    "aggressor": "h2"
+   },
+   "target": "h2"
+  },
+  {
+   "uuid": "a1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 9000,
+   "y": -9000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 99000,
+    "mode": "attack",
+    "aggressor": "h4"
+   },
+   "target": "h4"
+  },
+  {
+   "uuid": "a2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -9000,
+   "y": -9000,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 99000,
+    "aggressor": "h2"
+   }
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 9000,
+   "y": 100,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 4000,
+    "mode": "scan",
+    "scanTarget": "s0",
+    "scanLast": "s0"
+   }
+  },
+  {
+   "uuid": "s0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 9000,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "rescue",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "i1",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -9000,
+   "y": 260,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 4000,
+    "mode": "scan",
+    "scanTarget": "s1",
+    "scanLast": "s1",
+    "scanSatOn": "s1"
+   }
+  },
+  {
+   "uuid": "s1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": -9000,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "rescue",
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:128": {
+    "scanMask": 3
+   },
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true
+    }
+   }
+  },
+  "Weapon": {
+   "nova:128": {
+    "damage": {
+     "knockback": 900,
+     "armor": 0.02
+    }
+   }
+  },
+  "Ship": {
+   "nova:129": {
+    "crew": 200
+   },
+   "nova:128": {
+    "crew": 4
+   },
+   "nova:133": {
+    "crew": 0
+   },
+   "nova:132": {
+    "crew": 1
+   }
+  }
+ }
+}

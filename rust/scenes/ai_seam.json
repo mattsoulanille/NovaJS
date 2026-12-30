@@ -1,0 +1,77 @@
+{
+  "name": "ai_seam",
+  "_doc": "AI stage astride the torus seam (BOUNDARY 10000): two Concord corsairs at x,y ~ +9700 against two Verge Raider corsairs and a skiff-hunting mote at ~ -9700, so the hostile scan (Position.subtract distances), attack steering (turnTo a target uuid across the wrap), fire control bearings, patrol waypoints (wrapNearestDelta arrival) and every shot cross the wrap. A Concord skiff (npc5) starts out of the fight and patrols.",
+  "system": "nova:128",
+  "slice": "ai",
+  "ticks": 1800,
+  "inputSeed": 7,
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 9700,
+      "y": 9800,
+      "rotation": 2.2,
+      "vx": 30,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 9850,
+      "y": -9900,
+      "rotation": 0.7,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -9750,
+      "y": 9900,
+      "rotation": -2.0,
+      "vx": -10,
+      "vy": 20
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -9900,
+      "y": -9700,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -9600,
+      "y": 9600,
+      "rotation": 3.0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 3000,
+      "y": 9950,
+      "rotation": 0.0,
+      "vx": 0,
+      "vy": 40
+    }
+  ]
+}

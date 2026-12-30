@@ -1,0 +1,15 @@
+{
+  "name": "turret",
+  "_doc": "Stretch scene for the weapons stage: two shïp 132 (Sentry Turret wëap 131, a projectile turret with a rear-blind hull: first-order lead, blind-spot hold-fire, no shot without a target) among a shïp 128 and a shïp 129 that fire back (blaster and guided missiles). No collisions in the stage.",
+  "system": "nova:128",
+  "slice": "weapons",
+  "ticks": 2400,
+  "inputSeed": 11,
+  "inputProfile": { "primary": 0.7, "secondary": 0.4, "thrust": 0.5, "target": 0.75 },
+  "ships": [
+    { "uuid": "ship0", "shipId": "nova:132", "x": 0, "y": 0, "rotation": 0, "vx": 0, "vy": 0 },
+    { "uuid": "ship1", "shipId": "nova:128", "x": 260, "y": -90, "rotation": 2.0, "vx": 30, "vy": 10 },
+    { "uuid": "ship2", "shipId": "nova:129", "x": -200, "y": 240, "rotation": -1.0, "vx": -10, "vy": 20 },
+    { "uuid": "ship3", "shipId": "nova:132", "x": 120, "y": 300, "rotation": 3.0, "vx": 0, "vy": -15 }
+  ]
+}

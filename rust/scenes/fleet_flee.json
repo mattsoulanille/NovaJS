@@ -1,0 +1,218 @@
+{
+ "name": "fleet_flee",
+ "_doc": "Escorts stage. Trader leaders with an aggressor flee and jump out: two are past the no-jump radius, so the jump starts in NpcSteering on the tick of the decision, one gets there later. Their followers, before and after them in insertion order, decide on the same ticks: a decision reads the leader's jump before that tick's steering, so they leave at their next one. A fused decide+steer pass would let the later follower see it a tick early.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 3600,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "a0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1190,
+   "y": 300,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead0",
+    "slot": 0
+   },
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "lead0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -1100,
+   "y": 300,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164,
+    "aggressor": "r0"
+   }
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1010,
+   "y": 300,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead0",
+    "slot": 1
+   },
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -300,
+   "y": 300,
+   "rotation": -2.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "a1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 410,
+   "y": -1050,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead1",
+    "slot": 0
+   },
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "lead1",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 500,
+   "y": -1050,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164,
+    "aggressor": "r1"
+   }
+  },
+  {
+   "uuid": "b1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 590,
+   "y": -1050,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead1",
+    "slot": 1
+   },
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": -200,
+   "rotation": -2.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "a2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -690,
+   "y": -650,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead2",
+    "slot": 0
+   },
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "lead2",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -600,
+   "y": -650,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164,
+    "aggressor": "r2"
+   }
+  },
+  {
+   "uuid": "b2",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -510,
+   "y": -650,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead2",
+    "slot": 1
+   },
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "r2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -100,
+   "y": -200,
+   "rotation": -2.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 60000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ]
+}

@@ -1,0 +1,188 @@
+{
+ "name": "ai2_interceptor",
+ "_doc": "Ai2 stage, AI type 4: orbiting the nearest stellar, attacking what comes near it, flying over every other ship within range (contraband scan passes, g\u00f6vt ScanMask) and leaving when passing through.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 4200,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "i0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -900,
+   "y": -600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "i1",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 900,
+   "y": 600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "i2",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 2300,
+   "y": -900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "i3",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": -2500,
+   "y": 900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "i4",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -300,
+   "y": 1100,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 4000,
+    "mode": "scan",
+    "scanTarget": "t0",
+    "scanLast": "t0"
+   }
+  },
+  {
+   "uuid": "i5",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 1500,
+   "y": 1100,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 3000,
+    "mode": "scan",
+    "scanTarget": "t1",
+    "scanLast": "t1",
+    "scanSatOn": "t1"
+   }
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": -300,
+   "y": 900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "t1",
+   "shipId": "nova:132",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 700,
+   "y": -900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "t2",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": null,
+   "x": 1200,
+   "y": 300,
+   "rotation": 0.1,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "t3",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": -900,
+   "y": -1500,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 3500,
+   "y": 900,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:128": {
+    "scanMask": 3
+   },
+   "nova:130": {
+    "scanMask": 4,
+    "flags": {
+     "attacksPlayerIfCriminal": false
+    }
+   }
+  }
+ }
+}

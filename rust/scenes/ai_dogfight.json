@@ -1,0 +1,77 @@
+{
+  "name": "ai_dogfight",
+  "_doc": "AI stage. Six NPC warships (AI 3), two hostile governments: three of the Concord of Meridian (g\u00f6vt 128: two corsairs and a skiff) against three Verge Raiders (g\u00f6vt 129: two corsairs and a mote). They pick targets (nearest hostile, odds), close, fire, disable and kill each other.",
+  "system": "nova:128",
+  "slice": "ai",
+  "ticks": 1800,
+  "inputSeed": 3,
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -600,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -650,
+      "y": 120,
+      "rotation": 1.8,
+      "vx": 10,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -550,
+      "y": 300,
+      "rotation": 1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 600,
+      "y": -50,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 640,
+      "y": 200,
+      "rotation": -1.9,
+      "vx": -5,
+      "vy": 5
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 520,
+      "y": -260,
+      "rotation": -1.0,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

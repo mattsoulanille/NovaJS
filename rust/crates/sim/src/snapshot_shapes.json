@@ -1,0 +1,16 @@
+{
+"AnalogControl": {"has":{"heading":{"any":["number","null"]},"throttle":{"any":["number","null"]}}},
+"BlastComponent": {"all":[{"has":{"shield":"number","armor":"number","ionization":"number","ionizationColor":"number","passThroughShield":"number","knockback":"number"}},{"may":{"disableOnly":"boolean"}}]},
+"BlastDone": {"has":{"done":"boolean"}},
+"BlastIgnoreComponent": {"list":"string"},
+"BlastRadiusComponent": "number",
+"CollisionHitter": {"list":"string"},
+"CollisionVulnurability": {"list":"string"},
+"DecoyTargetComponent": {"has":{"weight":"number"}},
+"ShipControlState": {"list":{"row":["string",{"any":["boolean",{"of":["start","repeat"]}]}]}},
+"ShipExplodingComponent": "number",
+"ShipExplosion": {"has":{"mass":"number"}},
+"SubCount": {"list":{"row":["string","number"]}},
+"TargetIndexComponent": {"has":{"index":"number"}},
+"WeaponsComponent": {"list":{"row":["string",{"all":[{"has":{"lastFired":"number","burstCount":"number","reloadingBurst":"boolean","wasFiring":"boolean","exitIndex":"number"}},{"may":{"lastShot":"string"}}]}]}}
+}

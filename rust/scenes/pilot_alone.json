@@ -1,0 +1,98 @@
+{
+ "name": "pilot_alone",
+ "_doc": "Missions stage: a pilot alone with the police: scanned, then sat on; one drifts out of the leash and is scanned again when a hold changes (a j\u00fcnk that rots away). An interceptor with a passing-through deadline and one held.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 4200,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "i0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -600,
+   "y": 300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i1",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 900,
+   "y": 300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "passingThrough": true,
+    "departAt": 30000
+   }
+  },
+  {
+   "uuid": "i2",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 0,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "missionGoal"
+  }
+ ],
+ "players": [
+  {
+   "uuid": "solo",
+   "peerId": "p-solo",
+   "shipId": "nova:128",
+   "x": 300,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 30,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [],
+    "Credits": {
+     "credits": 5000
+    }
+   },
+   "cargo": [
+    [
+     "junk:nova:129",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "accelerate",
+     1500,
+     1900
+    ],
+    [
+     "turnLeft",
+     1500,
+     1560
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:128": {
+    "smugglePenalty": 0,
+    "scanFine": 0
+   }
+  },
+  "Junk": {
+   "nova:128": {
+    "multiplies": true
+   }
+  }
+ }
+}

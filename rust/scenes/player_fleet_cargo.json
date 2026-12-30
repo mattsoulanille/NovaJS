@@ -1,0 +1,334 @@
+{
+ "name": "player_fleet_cargo",
+ "_doc": "Player escorts stage. The fleet's cargo is one pool: freighter escorts are disabled or die and take their share, a repaired one brings its hold back, and plunderers rob a disabled pilot of the pool (its own hold first, then the escorts').",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 3000,
+ "inputSeed": 1,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "armor": 1,
+   "shield": 0,
+   "cargo": [
+    [
+     "cargo:0",
+     10
+    ],
+    [
+     "cargo:3",
+     4
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 5000
+    }
+   }
+  },
+  {
+   "uuid": "player1",
+   "shipId": "nova:128",
+   "x": 1500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "Bea",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     10
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:2",
+     19
+    ]
+   ],
+   "inputs": [
+    [
+     30,
+     {
+      "kind": "setTarget",
+      "target": "raider5"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     30,
+     900
+    ],
+    [
+     "pointTo",
+     30,
+     900
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "hired0",
+   "shipId": "nova:132",
+   "x": -150,
+   "y": 40,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 2,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 0,
+   "owner": "alice",
+   "cargo": [
+    [
+     "cargo:0",
+     55
+    ],
+    [
+     "cargo:1",
+     60
+    ]
+   ]
+  },
+  {
+   "uuid": "hired1",
+   "shipId": "nova:128",
+   "x": -150,
+   "y": -40,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 1,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 1,
+   "owner": "alice",
+   "cargo": [
+    [
+     "cargo:1",
+     12
+    ]
+   ]
+  },
+  {
+   "uuid": "hired2",
+   "shipId": "nova:133",
+   "x": -100,
+   "y": -120,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 1,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 2,
+   "owner": "alice",
+   "armor": 8,
+   "shield": 0,
+   "cargo": [
+    [
+     "cargo:4",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "hired3",
+   "shipId": "nova:129",
+   "x": -200,
+   "y": 120,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 3,
+   "owner": "alice",
+   "cargo": [
+    [
+     "cargo:5",
+     9
+    ]
+   ]
+  },
+  {
+   "uuid": "mate0",
+   "shipId": "nova:132",
+   "x": 1450,
+   "y": 1600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 2,
+   "govt": null,
+   "hiredBy": "player1",
+   "slot": 0,
+   "owner": "Bea",
+   "cargo": [
+    [
+     "cargo:2",
+     40.5
+    ],
+    [
+     "cargo:1",
+     9
+    ]
+   ]
+  },
+  {
+   "uuid": "mate1",
+   "shipId": "nova:128",
+   "x": 1600,
+   "y": 1450,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 1,
+   "govt": null,
+   "hiredBy": "player1",
+   "slot": 1,
+   "owner": "Bea",
+   "armor": 12,
+   "shield": 0
+  },
+  {
+   "uuid": "mate2",
+   "shipId": "nova:128",
+   "x": 1700,
+   "y": 1550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 1,
+   "govt": null,
+   "hiredBy": "player1",
+   "slot": 2,
+   "owner": "Bea",
+   "armor": 1,
+   "shield": 0,
+   "cargo": [
+    [
+     "cargo:0",
+     7
+    ],
+    [
+     "cargo:2",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "raider0",
+   "shipId": "nova:129",
+   "x": 400,
+   "y": -120,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider1",
+   "shipId": "nova:129",
+   "x": -600,
+   "y": 300,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider2",
+   "shipId": "nova:129",
+   "x": -700,
+   "y": -300,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider3",
+   "shipId": "nova:130",
+   "x": 500,
+   "y": 300,
+   "rotation": -1,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:131",
+     2
+    ],
+    [
+     "nova:128",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "raider4",
+   "shipId": "nova:129",
+   "x": 2100,
+   "y": 1500,
+   "rotation": -1,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider5",
+   "shipId": "nova:129",
+   "x": 1900,
+   "y": 1900,
+   "rotation": -1,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true
+    }
+   }
+  }
+ }
+}

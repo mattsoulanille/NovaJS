@@ -1,0 +1,336 @@
+{
+ "name": "real_lost_leader",
+ "_doc": "Escorts stage, npc/lost_leader.ts: fleet escorts without a cloaking device lose a leader that cloaks (while flying around) near them, halt, hold their point, chase it when it is far enough to be seen and rejoin after it decloaks. Inertial and inertialess followers, a gate-crossing pair, a leader that cloaks across the torus seam, one that starts cloaked and one that never decloaks.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 4200,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:128",
+   "x": 9950,
+   "y": 9950,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "l0",
+   "shipId": "nova:131",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 60,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164,
+    "until": 9000
+   }
+  },
+  {
+   "uuid": "a0",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -960,
+   "y": 30,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l0",
+    "slot": 0
+   },
+   "firingGroup": "l0"
+  },
+  {
+   "uuid": "a1",
+   "shipId": "nova:129",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -960,
+   "y": -30,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l0",
+    "slot": 1
+   },
+   "firingGroup": "l0"
+  },
+  {
+   "uuid": "a2",
+   "shipId": "nova:133",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -990,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l0",
+    "slot": 2
+   },
+   "firingGroup": "l0"
+  },
+  {
+   "uuid": "l1",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 300,
+   "y": 1800,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "cloaked": true
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": "nova:130",
+   "x": 240,
+   "y": 1830,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l1",
+    "slot": 0
+   },
+   "firingGroup": "l1"
+  },
+  {
+   "uuid": "b1",
+   "shipId": "nova:133",
+   "aiType": 0,
+   "govt": "nova:130",
+   "x": -250,
+   "y": 1500,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l1",
+    "slot": 1
+   },
+   "firingGroup": "l1"
+  },
+  {
+   "uuid": "b2",
+   "shipId": "nova:130",
+   "aiType": 0,
+   "govt": "nova:130",
+   "x": 260,
+   "y": 1700,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l1",
+    "slot": 2
+   },
+   "firingGroup": "l1"
+  },
+  {
+   "uuid": "l2",
+   "shipId": "nova:131",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 9900,
+   "y": -3000,
+   "rotation": 0.0,
+   "vx": 100,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "c0",
+   "shipId": "nova:129",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 9840,
+   "y": -2970,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l2",
+    "slot": 0
+   },
+   "firingGroup": "l2"
+  },
+  {
+   "uuid": "c1",
+   "shipId": "nova:133",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": -9950,
+   "y": -3030,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l2",
+    "slot": 1
+   },
+   "firingGroup": "l2"
+  },
+  {
+   "uuid": "l3",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 2500,
+   "y": -900,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d0",
+   "shipId": "nova:129",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 2440,
+   "y": -930,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l3",
+    "slot": 0
+   },
+   "firingGroup": "l3"
+  },
+  {
+   "uuid": "d1",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 2440,
+   "y": -870,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "l3",
+    "slot": 1
+   },
+   "firingGroup": "l3"
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 5600,
+   "y": -900,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 5700,
+   "y": -700,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:131": {
+    "aiFlags": {
+     "cloak": {
+      "whenFlyingAround": true
+     }
+    }
+   },
+   "nova:133": {
+    "physics": {
+     "inertialess": true
+    }
+   }
+  },
+  "Outfit": {
+   "nova:140": {
+    "cloak": {
+     "shieldPerSecond": 0
+    }
+   }
+  }
+ }
+}

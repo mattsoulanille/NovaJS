@@ -1,0 +1,34 @@
+{
+  "name": "slowed_below_0",
+  "_doc": "Missions stage: ships whose oütfs take more top speed than the hull has (Cargo Pod patched to -1000, Anchor Torpedo to -60), more acceleration (Fuel Tank, -1000) or more turn rate (Hull Plating, -20): the finished sum is 0, not below it (applyOutfitPhysics' Math.max(0, ...)). Pilots and NPCs, at rest and moving when it starts; a pilot who gets the pod in flight, loses it, and gets it back beside a thruster; one whose launcher sheds torpedoes until he moves again; a carrier whose fighters fly with one. Two pilots who cannot speed up or turn, each with an escort at rest in formation, one told to hold and one sent to land. Before the speed clamp TS throws \"Divide by zero\" for ships at rest and turns the moving ones round every tick; before the acceleration clamp it throws for the escorts in formation and holding, and ships over their top speed gain speed without end; before the turn rate's, ships turn the wrong way.",
+  "system": "nova:128",
+  "slice": "missions",
+  "ticks": 1500,
+  "inputSeed": 61,
+  "patches": {"Outfit": {"nova:136": {"physics": {"speed": -1000}}, "nova:177": {"physics": {"speed": -60}}, "nova:137": {"physics": {"acceleration": -1000}}, "nova:173": {"physics": {"turnRate": -20}}}, "Ship": {"nova:133": {"outfits": {"nova:136": 1}}, "nova:128": {"outfits": {"nova:136": 1}}}},
+  "ships": [],
+  "players": [
+    {"uuid": "rest", "peerId": "p-rest", "shipId": "nova:129", "x": 0, "y": 0, "rotation": 0.4, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:136", 1]], "keys": [["accelerate", 100, 300], ["turnLeft", 200, 260], ["afterburner", 400, 460], ["reverse", 600, 700], ["firePrimary", 50, 900]]},
+    {"uuid": "moving", "peerId": "p-moving", "shipId": "nova:129", "x": -500, "y": 300, "rotation": 1.2, "vx": 60, "vy": -30, "outfits": [["nova:128", 2], ["nova:136", 1]], "keys": [["accelerate", 100, 300], ["turnRight", 150, 220]]},
+    {"uuid": "late", "peerId": "p-late", "shipId": "nova:129", "x": 500, "y": -400, "rotation": 2.0, "vx": 40, "vy": 10, "outfits": [["nova:128", 1]], "pilot": {"Credits": {"credits": 1000}}, "keys": [["accelerate", 20, 1400]], "inputs": [[120, {"kind": "refuseMission", "refused": {"missionId": "nova:146", "outfitsDelta": [["nova:136", 1]]}}], [500, {"kind": "refuseMission", "refused": {"missionId": "nova:146", "outfitsDelta": [["nova:136", -1]]}}], [800, {"kind": "refuseMission", "refused": {"missionId": "nova:146", "outfitsDelta": [["nova:170", 1], ["nova:136", 1]]}}], [1000, {"kind": "refuseMission", "refused": {"missionId": "nova:146", "outfitsDelta": [["nova:136", -1], ["nova:137", 1]]}}], [1200, {"kind": "refuseMission", "refused": {"missionId": "nova:146", "outfitsDelta": [["nova:137", -1], ["nova:173", 1]]}}]]},
+    {"uuid": "heavy", "peerId": "p-heavy", "shipId": "nova:129", "x": -2000, "y": 0, "rotation": 0.4, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:137", 1]], "keys": [["turnLeft", 700, 760], ["accelerate", 800, 1000], ["afterburner", 1100, 1160]]},
+    {"uuid": "heavy-moving", "peerId": "p-heavy-moving", "shipId": "nova:129", "x": -2500, "y": -900, "rotation": 1.2, "vx": 90, "vy": -300, "outfits": [["nova:128", 2], ["nova:137", 1]], "keys": [["turnRight", 10, 60], ["accelerate", 80, 400], ["reverse", 500, 600]]},
+    {"uuid": "dull", "peerId": "p-dull", "shipId": "nova:129", "x": 2000, "y": 0, "rotation": 2.4, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:173", 1]], "keys": [["turnLeft", 700, 760], ["accelerate", 800, 1000], ["reverse", 1100, 1200]]},
+    {"uuid": "shedding", "peerId": "p-shed", "shipId": "nova:132", "x": -800, "y": -700, "rotation": 0.8, "vx": 0, "vy": 0, "outfits": [["nova:176", 1], ["nova:177", 3]], "keys": [["accelerate", 10, 1400], ["nextSecondary", 10, 11], ["fireSecondary", 60, 1400]]}
+  ],
+  "npcs": [
+    {"uuid": "e-heavy-formation", "shipId": "nova:129", "aiType": 0, "govt": null, "x": -1940, "y": 60, "rotation": 0, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:137", 1]], "hiredBy": "heavy", "slot": 0, "owner": "p-heavy"},
+    {"uuid": "e-heavy-hold", "shipId": "nova:129", "aiType": 0, "govt": null, "x": -1940, "y": 150, "rotation": 0, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:137", 1]], "hiredBy": "heavy", "slot": 1, "owner": "p-heavy", "components": {"EscortCommand": {"command": "holdPosition"}}},
+    {"uuid": "e-heavy-land", "shipId": "nova:129", "aiType": 0, "govt": null, "x": -1940, "y": 240, "rotation": 0, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:137", 1]], "hiredBy": "heavy", "slot": 2, "owner": "p-heavy", "components": {"EscortLanding": {"planet": "planet nova:128"}}},
+    {"uuid": "n-heavy", "shipId": "nova:129", "aiType": 3, "govt": "nova:129", "x": -2000, "y": 1500, "rotation": -1.4, "vx": -200, "vy": 220, "outfits": [["nova:128", 2], ["nova:137", 1]]},
+    {"uuid": "e-dull-formation", "shipId": "nova:129", "aiType": 0, "govt": null, "x": 2060, "y": 60, "rotation": 0, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:173", 1]], "hiredBy": "dull", "slot": 0, "owner": "p-dull"},
+    {"uuid": "e-dull-hold", "shipId": "nova:129", "aiType": 0, "govt": null, "x": 2060, "y": 150, "rotation": 0, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:173", 1]], "hiredBy": "dull", "slot": 1, "owner": "p-dull", "components": {"EscortCommand": {"command": "holdPosition"}}},
+    {"uuid": "e-dull-land", "shipId": "nova:129", "aiType": 0, "govt": null, "x": 2060, "y": 240, "rotation": 0, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:173", 1]], "hiredBy": "dull", "slot": 2, "owner": "p-dull", "components": {"EscortLanding": {"planet": "planet nova:128"}}},
+    {"uuid": "n-dull", "shipId": "nova:129", "aiType": 3, "govt": "nova:129", "x": 2000, "y": 1500, "rotation": -1.4, "vx": -200, "vy": 220, "outfits": [["nova:128", 2], ["nova:173", 1]]},
+    {"uuid": "n-rest", "shipId": "nova:129", "aiType": 3, "govt": "nova:128", "x": 300, "y": 500, "rotation": 0, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:136", 1]]},
+    {"uuid": "n-moving", "shipId": "nova:129", "aiType": 3, "govt": "nova:129", "x": 600, "y": 700, "rotation": -1.4, "vx": -70, "vy": 20, "outfits": [["nova:128", 2], ["nova:136", 1]]},
+    {"uuid": "n-trader", "shipId": "nova:128", "aiType": 1, "govt": "nova:128", "x": -300, "y": -900, "rotation": 0, "vx": 0, "vy": 0},
+    {"uuid": "n-carrier", "shipId": "nova:130", "aiType": 3, "govt": "nova:128", "x": 100, "y": 900, "rotation": 1.4, "vx": 0, "vy": 0, "outfits": [["nova:128", 2], ["nova:138", 2], ["nova:139", 4]]},
+    {"uuid": "n-raider", "shipId": "nova:129", "aiType": 3, "govt": "nova:129", "x": 900, "y": 900, "rotation": -1.4, "vx": 0, "vy": 0}
+  ]
+}

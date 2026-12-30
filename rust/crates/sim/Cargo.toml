@@ -1,0 +1,22 @@
+[package]
+name = "sim"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+detmath = { path = "../detmath" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+
+[features]
+# Per-system timers in `step` (rust/bench profiling only; never in a benchmark build).
+systime = []
+# Every list is over its inline size from the third entry on (crate::spill). For rust/tiny.sh alone:
+# it does not compile without NOVA_TINY_LISTS.
+tiny_lists = []
+# The rocks near a fuse, counted against a plain walk (systems::combat::near_check). For
+# ts_harness/near_check.mjs alone: it does not compile without NOVA_NEAR_CHECK.
+near_check = []
+# `simd_probe` (rust/simd_check only; never in an engine build).
+simd_probe = []

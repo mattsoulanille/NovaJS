@@ -1,0 +1,160 @@
+{
+  "name": "escort_jump",
+  "_doc": "Escorts stage. Fleets that leave: a lead departs on its own departAt and its escorts, whose own rolls are ignored while it is there, follow it out (fleetLeaderLeaving); one lead is outside the no-jump radius and goes at once, one flies out first, one departs in the middle of a fight; a follower of a lead that has gone drops its formation and makes its own way.",
+  "system": "nova:128",
+  "slice": "escorts",
+  "ticks": 3000,
+  "inputSeed": 43,
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "lead0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 1300,
+      "y": 200,
+      "rotation": 0.3,
+      "vx": 60,
+      "vy": 0,
+      "departAt": 2000,
+      "firingGroup": "lead0"
+    },
+    {
+      "uuid": "w0",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 1250,
+      "y": 260,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead0",
+      "formation": {
+        "leader": "lead0",
+        "slot": 0
+      },
+      "departAt": 500
+    },
+    {
+      "uuid": "w1",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 1220,
+      "y": 300,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead0",
+      "formation": {
+        "leader": "lead0",
+        "slot": 1
+      }
+    },
+    {
+      "uuid": "lead1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -200,
+      "y": -300,
+      "rotation": -0.6,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 4000,
+      "firingGroup": "lead1"
+    },
+    {
+      "uuid": "w2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -260,
+      "y": -300,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead1",
+      "formation": {
+        "leader": "lead1",
+        "slot": 0
+      }
+    },
+    {
+      "uuid": "w3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -300,
+      "y": -250,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead1",
+      "formation": {
+        "leader": "lead1",
+        "slot": 1
+      },
+      "departAt": 30000
+    },
+    {
+      "uuid": "w4",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -1500,
+      "y": -1500,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead1",
+      "formation": {
+        "leader": "lead1",
+        "slot": 2
+      }
+    },
+    {
+      "uuid": "lead2",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 300,
+      "y": 500,
+      "rotation": -2.0,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 9000,
+      "firingGroup": "lead2"
+    },
+    {
+      "uuid": "w5",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 350,
+      "y": 560,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "firingGroup": "lead2",
+      "formation": {
+        "leader": "lead2",
+        "slot": 0
+      }
+    },
+    {
+      "uuid": "foe",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 0,
+      "y": 700,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 40000
+    }
+  ]
+}

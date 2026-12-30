@@ -1,0 +1,289 @@
+{
+ "name": "bomb_miners",
+ "_doc": "Ai2 stage. Miner hulls (shïp Flags3 0x0001) with freefall bombs, alone and beside a gun: only the gun is fired at a rock (npc_mining.ts minesWith).",
+ "system": "nova:130",
+ "slice": "ai2",
+ "ticks": 2400,
+ "inputSeed": 7,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "both",
+   "shipId": "nova:129",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:175",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 0
+   }
+  },
+  {
+   "uuid": "only",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 900,
+   "y": -700,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:146",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "lobs",
+   "shipId": "nova:131",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 600,
+   "rotation": -1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:175",
+     2
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "gun",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": -700,
+   "y": -900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:146",
+     2
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "System": {
+   "nova:130": {
+    "asteroids": 8
+   }
+  },
+  "Asteroid": {
+   "nova:128": {
+    "strength": 15,
+    "fragments": [
+     "nova:128"
+    ],
+    "fragmentCount": 0.9,
+    "yieldType": "food",
+    "yieldQuantity": 12,
+    "debrisAnimation": {
+     "id": "nova:128",
+     "name": "Shoal rock",
+     "prefix": "nova",
+     "writerPrefix": "nova",
+     "images": {
+      "baseImage": {
+       "id": "nova:800",
+       "dataType": "SpriteSheetImage",
+       "blendMode": 0,
+       "frames": {
+        "normal": {
+         "start": 0,
+         "length": 12
+        }
+       }
+      }
+     },
+     "exitPoints": {
+      "gun": [],
+      "turret": [],
+      "guided": [],
+      "beam": [],
+      "upCompress": [
+       0,
+       0
+      ],
+      "downCompress": [
+       0,
+       0
+      ]
+     },
+     "blink": null,
+     "animationMode": null,
+     "weapDecay": 0
+    }
+   }
+  },
+  "Weapon": {
+   "nova:140": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 0
+    },
+    "shotSpeed": 0,
+    "accuracy": 5,
+    "exitType": "center",
+    "shotDuration": 6000,
+    "proxRadius": 170,
+    "proxSafety": 0.2,
+    "blastRadius": 190,
+    "detonateWhenShotExpires": true,
+    "reload": 700,
+    "burstCount": 3,
+    "burstReload": 2500,
+    "fireGroup": "primary",
+    "damage": {
+     "shield": 14,
+     "armor": 14,
+     "knockback": 40
+    }
+   },
+   "nova:160": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 150
+    },
+    "shotSpeed": 150,
+    "accuracy": 5,
+    "proxRadius": 40,
+    "blastRadius": 60,
+    "shotDuration": 3000,
+    "reload": 900
+   },
+   "nova:161": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 60
+    },
+    "shotSpeed": 60,
+    "accuracy": 0,
+    "exitType": "guided",
+    "vulnerableTo": [],
+    "proxRadius": 60,
+    "proxHitAll": true,
+    "blastRadius": 90,
+    "blastHurtsFiringShip": true,
+    "shotDuration": 5000,
+    "reload": 1500,
+    "detonateWhenShotExpires": true,
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 3,
+      "theta": 180,
+      "limit": 0,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:143": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 40
+    },
+    "shotSpeed": 40,
+    "exitType": "center",
+    "accuracy": 4,
+    "shotDuration": 1200,
+    "blastRadius": 40,
+    "proxRadius": 15,
+    "detonateWhenShotExpires": true,
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 2,
+      "theta": -90,
+      "limit": 1,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:137": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 400
+    },
+    "shotSpeed": 400,
+    "accuracy": 12,
+    "firesAtFixedAngle": true,
+    "shotDuration": 900,
+    "proxRadius": 10,
+    "reload": 500
+   }
+  },
+  "Outfit": {},
+  "Ship": {
+   "nova:129": {
+    "aiFlags": {
+     "destroysAsteroids": true,
+     "scoopsAsteroidDebris": true
+    }
+   },
+   "nova:128": {
+    "aiFlags": {
+     "destroysAsteroids": true
+    }
+   },
+   "nova:131": {
+    "aiFlags": {
+     "destroysAsteroids": true,
+     "scoopsAsteroidDebris": true
+    },
+    "physics": {
+     "inertialess": true
+    }
+   },
+   "nova:133": {
+    "aiFlags": {
+     "destroysAsteroids": true,
+     "scoopsAsteroidDebris": true
+    }
+   }
+  }
+ }
+}

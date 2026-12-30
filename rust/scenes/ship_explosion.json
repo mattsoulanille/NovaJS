@@ -1,0 +1,106 @@
+{
+  "name": "ship_explosion",
+  "_doc": "combat2 stage. The ai_dogfight melee with heavier hulls (patched shïp physics.mass): Gannet Corsairs (129) at 6000 t and Wren Skiffs (128) at 400 t, so their final explosions deal damage (shipExplosionDamage: 25.5 + 0.037/t, knockback 737) over a square of half-side shipExplosionReach (makeShipExplosionHull, the polygon hurtbox), non-lethal to ships; the mote (10 t) still explodes harmlessly. The corsair's shieldImage makes the hits visible as ShieldFlash.",
+  "system": "nova:128",
+  "slice": "combat2",
+  "ticks": 2400,
+  "inputSeed": 66,
+  "patches": {
+    "Ship": {
+      "nova:129": {
+        "physics": {
+          "mass": 6000
+        },
+        "animation": {
+          "images": {
+            "shieldImage": {
+              "id": "nova:1001",
+              "dataType": "SpriteSheetImage",
+              "blendMode": 1,
+              "frames": {
+                "normal": {
+                  "start": 0,
+                  "length": 36
+                }
+              }
+            }
+          }
+        }
+      },
+      "nova:128": {
+        "physics": {
+          "mass": 400
+        }
+      }
+    }
+  },
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -300.0,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -325.0,
+      "y": 120,
+      "rotation": 1.8,
+      "vx": 10,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -275.0,
+      "y": 300,
+      "rotation": 1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 300.0,
+      "y": -50,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 320.0,
+      "y": 200,
+      "rotation": -1.9,
+      "vx": -5,
+      "vy": 5
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 260.0,
+      "y": -260,
+      "rotation": -1.0,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

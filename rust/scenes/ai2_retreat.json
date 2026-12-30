@@ -1,0 +1,193 @@
+{
+ "name": "ai2_retreat",
+ "_doc": "Ai2 stage, g\u00f6vt Flags 0x0010 (warships retreat at 25% shield, npc_retreat.ts): damage load, the jump-or-stand-off roll, the stand-off orbit off the enemy, fleeing and the jump out past the no-jump radius (a chaser close astern blocks it).",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 3600,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -700,
+   "y": 300,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -580,
+   "y": 600,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -460,
+   "y": 2100,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -340,
+   "y": 2400,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -220,
+   "y": 300,
+   "rotation": 2.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -100,
+   "y": 600,
+   "rotation": 2.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc6",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 20,
+   "y": 2100,
+   "rotation": 3.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc7",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 140,
+   "y": 2400,
+   "rotation": 3.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc8",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 260,
+   "y": 300,
+   "rotation": 4.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc9",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 380,
+   "y": 600,
+   "rotation": 4.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc10",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 2100,
+   "rotation": 5.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 185
+   }
+  },
+  {
+   "uuid": "npc11",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 620,
+   "y": 2400,
+   "rotation": 5.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 185
+   }
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:128": {
+    "flags": {
+     "warshipsRetreatAt25": true
+    }
+   },
+   "nova:129": {
+    "flags": {
+     "warshipsRetreatAt25": true
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,183 @@
+{
+ "name": "ai2_spawner",
+ "_doc": "Ai2 stage with the npc spawner: traders, interceptors and warships jump in to keep the traffic up while the first ones leave or die; ships held for a reinforcement or a defence fleet do not count as traffic.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 3600,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": -600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "t1",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 900,
+   "y": -600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 900,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 300,
+   "y": 900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1500,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -300,
+   "y": -300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 2500,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1500,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1700,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "reinforcement",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": -300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "spawner": {
+  "targetCount": 7,
+  "entries": [
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 1,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:132",
+       "weight": 1
+      },
+      {
+       "id": "nova:128",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 2,
+     "govt": "nova:130",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 4,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:133",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:129",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "patches": {
+  "Govt": {
+   "nova:128": {
+    "scanMask": 3
+   }
+  }
+ }
+}

@@ -1,0 +1,464 @@
+{
+ "name": "player_jump_cancel",
+ "_doc": "Player stage. A jump cut short by a disable gives back its hops: all of a multi-jump's, ahead of what is left of the route, but none if the route (set anew in the meantime) starts with exactly those; so also when it starts with the first of them only, with the destination only, or is empty; a single jump's one hop. Before the oracle 636ebbb2 only the destination came back, and the next reconcile dropped it.",
+ "system": "nova:128",
+ "slice": "player",
+ "ticks": 1500,
+ "inputSeed": 5,
+ "patches": {
+  "Ship": {
+   "nova:133": {
+    "physics": {
+     "inertialess": true,
+     "jumpSpeedMult": 1.6
+    }
+   },
+   "nova:131": {
+    "physics": {
+     "canJumpWithoutSlowing": true,
+     "jumpDistanceMod": -400
+    }
+   },
+   "nova:130": {
+    "physics": {
+     "multiJump": 2,
+     "jumpSpeedMult": 0.7
+    }
+   }
+  }
+ },
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "n0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1200,
+   "y": 1600,
+   "rotation": -2.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ]
+   ],
+   "target": "p0",
+   "npcState": {
+    "aggressor": "p0"
+   }
+  },
+  {
+   "uuid": "n1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1200,
+   "y": 2700,
+   "rotation": -2.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ]
+   ],
+   "target": "p1",
+   "npcState": {
+    "aggressor": "p1"
+   }
+  },
+  {
+   "uuid": "n2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1200,
+   "y": 3800,
+   "rotation": -2.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ]
+   ],
+   "target": "p2",
+   "npcState": {
+    "aggressor": "p2"
+   }
+  },
+  {
+   "uuid": "n3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1200,
+   "y": 4900,
+   "rotation": -2.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ]
+   ],
+   "target": "p3",
+   "npcState": {
+    "aggressor": "p3"
+   }
+  },
+  {
+   "uuid": "n4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -3200,
+   "y": 1600,
+   "rotation": -2.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ]
+   ],
+   "target": "p4",
+   "npcState": {
+    "aggressor": "p4"
+   }
+  },
+  {
+   "uuid": "n5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -3200,
+   "y": 2700,
+   "rotation": -2.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ]
+   ],
+   "target": "p5",
+   "npcState": {
+    "aggressor": "p5"
+   }
+  }
+ ],
+ "players": [
+  {
+   "uuid": "p0",
+   "peerId": "peer0",
+   "shipId": "nova:130",
+   "x": -1300,
+   "y": 1500,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "shield": 0,
+   "armor": 101,
+   "keys": [
+    [
+     "hyperjump",
+     10,
+     13
+    ],
+    [
+     "hyperjump",
+     1000,
+     1003
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129",
+       "nova:131",
+       "nova:129"
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "p1",
+   "peerId": "peer1",
+   "shipId": "nova:130",
+   "x": -1300,
+   "y": 2600,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "shield": 0,
+   "armor": 101,
+   "keys": [
+    [
+     "hyperjump",
+     10,
+     13
+    ],
+    [
+     "hyperjump",
+     1000,
+     1003
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129",
+       "nova:131",
+       "nova:129"
+      ]
+     }
+    ],
+    [
+     30,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129",
+       "nova:131",
+       "nova:129"
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "p2",
+   "peerId": "peer2",
+   "shipId": "nova:130",
+   "x": -1300,
+   "y": 3700,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "shield": 0,
+   "armor": 101,
+   "keys": [
+    [
+     "hyperjump",
+     10,
+     13
+    ],
+    [
+     "hyperjump",
+     1000,
+     1003
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129",
+       "nova:131"
+      ]
+     }
+    ],
+    [
+     30,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129"
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "p3",
+   "peerId": "peer3",
+   "shipId": "nova:130",
+   "x": -1300,
+   "y": 4800,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "shield": 0,
+   "armor": 101,
+   "keys": [
+    [
+     "hyperjump",
+     10,
+     13
+    ],
+    [
+     "hyperjump",
+     1000,
+     1003
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129",
+       "nova:131"
+      ]
+     }
+    ],
+    [
+     30,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129",
+       "nova:131"
+      ]
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "p4",
+   "peerId": "peer4",
+   "shipId": "nova:130",
+   "x": -3300,
+   "y": 1500,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "shield": 0,
+   "armor": 101,
+   "keys": [
+    [
+     "hyperjump",
+     10,
+     13
+    ],
+    [
+     "hyperjump",
+     1000,
+     1003
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129",
+       "nova:131",
+       "nova:129"
+      ]
+     }
+    ],
+    [
+     30,
+     {
+      "kind": "setJumpRoute",
+      "route": []
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "p5",
+   "peerId": "peer5",
+   "shipId": "nova:130",
+   "x": -3300,
+   "y": 2600,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "shield": 0,
+   "armor": 101,
+   "keys": [
+    [
+     "hyperjump",
+     10,
+     13
+    ],
+    [
+     "hyperjump",
+     1000,
+     1003
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129",
+       "nova:131",
+       "nova:129"
+      ]
+     }
+    ],
+    [
+     30,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:131",
+       "nova:129"
+      ]
+     }
+    ]
+   ]
+  }
+ ]
+}

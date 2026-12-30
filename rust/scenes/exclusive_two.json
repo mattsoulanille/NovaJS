@@ -1,0 +1,199 @@
+{
+ "name": "exclusive_two",
+ "_doc": "Escorts stage. Ships with two or three exclusive wëaps (Flags3 0x0020), their triggers all held: the first to fire, in the order the ship mounts them, silences the others while it reloads (weapon_plugin.ts exclusiveLock), and is first again; the same two the other way round. A long reload first, a short one first, a burst gun, flak that fires on its own.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 1200,
+ "inputSeed": 6,
+ "rngSeed": 2,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "ab",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 900,
+   "armor": 3000,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:146",
+     1
+    ],
+    [
+     "nova:149",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "ba",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 200,
+   "y": 40,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 900,
+   "armor": 3000,
+   "outfits": [
+    [
+     "nova:146",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:149",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "burst",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -100,
+   "y": 200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 900,
+   "armor": 3000,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "slow",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 120,
+   "y": 260,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 900,
+   "armor": 3000,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     40
+    ],
+    [
+     "nova:146",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "flak",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -160,
+   "y": -120,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 900,
+   "armor": 3000,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:146",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "flak2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -20,
+   "y": -240,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 900,
+   "armor": 3000,
+   "outfits": [
+    [
+     "nova:146",
+     1
+    ],
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     40
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "Weapon": {
+   "nova:128": {
+    "exclusive": true,
+    "reload": 900
+   },
+   "nova:137": {
+    "exclusive": true,
+    "reload": 300
+   },
+   "nova:140": {
+    "exclusive": true,
+    "burstCount": 3,
+    "burstReload": 1500
+   },
+   "nova:129": {
+    "exclusive": true,
+    "reload": 1400
+   },
+   "nova:132": {
+    "exclusive": true,
+    "reload": 500
+   }
+  }
+ }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "flight",
+  "_doc": "Three ships of the synthetic set flying under random held inputs: turning, thrust, the speed cap and inertia. No weapons in the slice stage.",
+  "system": "nova:128",
+  "slice": "flight",
+  "ticks": 1200,
+  "inputSeed": 1,
+  "ships": [
+    { "uuid": "ship0", "shipId": "nova:128", "x": 0, "y": 0, "rotation": 0, "vx": 0, "vy": 0 },
+    { "uuid": "ship1", "shipId": "nova:129", "x": 300, "y": -120, "rotation": 2.5, "vx": 10, "vy": -4 },
+    { "uuid": "ship2", "shipId": "nova:130", "x": -250, "y": 200, "rotation": -1.25, "vx": 0, "vy": 30 }
+  ]
+}

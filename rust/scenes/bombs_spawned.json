@@ -1,0 +1,498 @@
+{
+ "name": "bombs_spawned",
+ "_doc": "Escorts stage. Freefall bombs in the stock loadout: of what is spawned (a düde, a flët) and of the fighters a bay launches, from two barrels in turn; and as a submunition of a gun, a rocket, a turret and a bomb (at the nearest foe too): those keep none of the shot's velocity. Escorts of a leader drop them when they attack and hold them in formation.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 3000,
+ "inputSeed": 7,
+ "rngSeed": 5,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": -300,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "atk",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -350,
+   "y": 100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:146",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500,
+   "formation": {
+    "leader": "ship0",
+    "slot": 0
+   },
+   "command": {
+    "command": "attack",
+    "target": "raid0"
+   }
+  },
+  {
+   "uuid": "gen",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -250,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:149",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500,
+   "formation": {
+    "leader": "ship0",
+    "slot": 1
+   },
+   "command": {
+    "command": "attack"
+   }
+  },
+  {
+   "uuid": "def",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -400,
+   "y": -100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500,
+   "formation": {
+    "leader": "ship0",
+    "slot": 2
+   },
+   "command": {
+    "command": "defend"
+   }
+  },
+  {
+   "uuid": "form",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -200,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:146",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500,
+   "formation": {
+    "leader": "ship0",
+    "slot": 3
+   },
+   "command": {
+    "command": "formation"
+   }
+  },
+  {
+   "uuid": "hold",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -500,
+   "y": 200,
+   "rotation": 0.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:175",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500,
+   "formation": {
+    "leader": "ship0",
+    "slot": 4
+   },
+   "command": {
+    "command": "holdPosition"
+   }
+  },
+  {
+   "uuid": "raid0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -100,
+   "y": 250,
+   "rotation": 4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:149",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "raid1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -250,
+   "y": -330,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:176",
+     1
+    ],
+    [
+     "nova:177",
+     9
+    ],
+    [
+     "nova:131",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "hive",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     4
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "split",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 350,
+   "y": 250,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:178",
+     1
+    ],
+    [
+     "nova:179",
+     20
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  }
+ ],
+ "spawner": {
+  "targetCount": 30,
+  "avgShips": 30,
+  "nextSpawn": 20,
+  "entries": [
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:133",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:129",
+     "ships": [
+      {
+       "id": "nova:133",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 1,
+    "fleet": {
+     "leadShip": "nova:128",
+     "govt": "nova:129",
+     "escorts": [
+      {
+       "id": "nova:133",
+       "min": 1,
+       "max": 2
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "patches": {
+  "Weapon": {
+   "nova:140": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 0
+    },
+    "shotSpeed": 0,
+    "accuracy": 5,
+    "exitType": "center",
+    "shotDuration": 6000,
+    "proxRadius": 170,
+    "proxSafety": 0.2,
+    "blastRadius": 190,
+    "detonateWhenShotExpires": true,
+    "reload": 700,
+    "burstCount": 3,
+    "burstReload": 2500,
+    "fireGroup": "primary",
+    "damage": {
+     "shield": 14,
+     "armor": 14,
+     "knockback": 40
+    }
+   },
+   "nova:160": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 150
+    },
+    "shotSpeed": 150,
+    "accuracy": 5,
+    "proxRadius": 40,
+    "blastRadius": 60,
+    "shotDuration": 3000,
+    "reload": 900
+   },
+   "nova:161": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 60
+    },
+    "shotSpeed": 60,
+    "accuracy": 0,
+    "exitType": "guided",
+    "vulnerableTo": [],
+    "proxRadius": 60,
+    "proxHitAll": true,
+    "blastRadius": 90,
+    "blastHurtsFiringShip": true,
+    "shotDuration": 5000,
+    "reload": 1500,
+    "detonateWhenShotExpires": true,
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 3,
+      "theta": 180,
+      "limit": 0,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:143": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 40
+    },
+    "shotSpeed": 40,
+    "exitType": "center",
+    "accuracy": 4,
+    "shotDuration": 1200,
+    "blastRadius": 40,
+    "proxRadius": 15,
+    "detonateWhenShotExpires": true,
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 2,
+      "theta": -90,
+      "limit": 1,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:137": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 400
+    },
+    "shotSpeed": 400,
+    "accuracy": 12,
+    "firesAtFixedAngle": true,
+    "shotDuration": 900,
+    "proxRadius": 10,
+    "reload": 500,
+    "exitType": "turret"
+   },
+   "nova:128": {
+    "submunitions": [
+     {
+      "id": "nova:144",
+      "count": 2,
+      "theta": 60,
+      "limit": 0,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:131": {
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 1,
+      "theta": 0,
+      "limit": 0,
+      "fireAtNearest": true,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:162": {
+    "submunitions": [
+     {
+      "id": "nova:144",
+      "count": 3,
+      "theta": -45,
+      "limit": 0,
+      "fireAtNearest": true,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:144": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 120
+    },
+    "shotSpeed": 120,
+    "accuracy": 6,
+    "shotDuration": 700,
+    "blastRadius": 30,
+    "detonateWhenShotExpires": true
+   }
+  },
+  "Ship": {
+   "nova:133": {
+    "outfits": {
+     "nova:149": 1,
+     "nova:146": 1,
+     "nova:175": 1
+    }
+   },
+   "nova:128": {
+    "outfits": {
+     "nova:175": 1,
+     "nova:146": 2
+    }
+   }
+  }
+ }
+}

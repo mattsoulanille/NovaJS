@@ -1,0 +1,568 @@
+{
+ "name": "pilot_records",
+ "_doc": "Missions stage: the pilots' records and what the g\u00f6vts make of them: criminals here (a warship and a police interceptor hunt them, take a player first, and only at odds that hold), one elsewhere only, one whose scrambler hides it, one whose rank holds a g\u00f6vt back, one a g\u00f6vt detected contraband on; crimes charged over the map for ships disabled and killed, with the ranks they cost; the combat rating, which lights a hull's afterburner.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 3600,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 500,
+   "y": 300,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "w1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1800,
+   "y": -300,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "w2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1900,
+   "y": -500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "w3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1300,
+   "y": 1900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 700,
+   "y": -800,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i1",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -400,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i2",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": 300,
+   "y": 1200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i3",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:131",
+   "x": 1300,
+   "y": 1300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "v0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1500,
+   "y": 1500,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "v1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -600,
+   "y": -1500,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "v2",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:129",
+   "x": 1100,
+   "y": 2100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": 300,
+   "y": -300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "far"
+   }
+  },
+  {
+   "uuid": "b1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": -300,
+   "y": -300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "mask"
+   }
+  },
+  {
+   "uuid": "z0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:129",
+   "x": 1500,
+   "y": 1900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 3,
+   "shield": 0,
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "z1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 1300,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 3,
+   "shield": 0,
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "z2",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -1200,
+   "y": -1200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 210,
+   "shield": 0,
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 200,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 6
+  },
+  {
+   "uuid": "t1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": -300,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 5
+  },
+  {
+   "uuid": "t2",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 600,
+   "y": 1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 8,
+   "shield": 0
+  },
+  {
+   "uuid": "t3",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:129",
+   "x": 800,
+   "y": 1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 8,
+   "shield": 0
+  },
+  {
+   "uuid": "t4",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": -200,
+   "y": -700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "t5",
+   "shipId": "nova:129",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": -900,
+   "y": -300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "players": [
+  {
+   "uuid": "crook",
+   "peerId": "p-crook",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -25
+     ],
+     [
+      "nova:130",
+      4
+     ]
+    ],
+    "CombatRating": {
+     "kills": 1326
+    },
+    "ActiveRanksComponent": [
+     "nova:130",
+     "nova:129",
+     "nova:128"
+    ],
+    "AggressionSuppressGovtsComponent": [
+     "nova:129"
+    ]
+   },
+   "random": {
+    "fire": 0.8,
+    "target": 1
+   }
+  },
+  {
+   "uuid": "far",
+   "peerId": "p-far",
+   "shipId": "nova:130",
+   "x": 1500,
+   "y": -1200,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:129",
+      -900
+     ],
+     [
+      "nova:131",
+      -900
+     ]
+    ],
+    "CombatRating": {
+     "kills": 5000
+    },
+    "ActiveRanksComponent": [
+     "nova:128",
+     "nova:130"
+    ]
+   },
+   "outfits": [
+    [
+     "nova:131",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ]
+   ],
+   "inputs": [
+    [
+     5,
+     {
+      "kind": "setTarget",
+      "target": "z1"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     10,
+     3000
+    ],
+    [
+     "pointTo",
+     10,
+     3000
+    ]
+   ]
+  },
+  {
+   "uuid": "mask",
+   "peerId": "p-mask",
+   "shipId": "nova:130",
+   "x": -1500,
+   "y": -1200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -900
+     ]
+    ],
+    "CombatRating": {
+     "kills": 0
+    },
+    "ActiveRanksComponent": [
+     "nova:129",
+     "nova:130",
+     "nova:128"
+    ]
+   },
+   "outfits": [
+    [
+     "nova:141",
+     1
+    ],
+    [
+     "nova:128",
+     3
+    ],
+    [
+     "nova:132",
+     2
+    ]
+   ],
+   "inputs": [
+    [
+     5,
+     {
+      "kind": "setTarget",
+      "target": "z2"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     10,
+     3000
+    ],
+    [
+     "pointTo",
+     10,
+     3000
+    ]
+   ]
+  },
+  {
+   "uuid": "friend",
+   "peerId": "p-friend",
+   "shipId": "nova:130",
+   "x": 1500,
+   "y": 1600,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [],
+    "ActiveRanksComponent": [
+     "nova:130"
+    ],
+    "AggressionSuppressGovtsComponent": [
+     "nova:129"
+    ],
+    "CombatRating": {
+     "kills": 3
+    }
+   },
+   "outfits": [
+    [
+     "nova:131",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ]
+   ],
+   "inputs": [
+    [
+     5,
+     {
+      "kind": "setTarget",
+      "target": "z0"
+     }
+    ],
+    [
+     900,
+     {
+      "kind": "setTarget",
+      "target": "t2"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     10,
+     3000
+    ],
+    [
+     "pointTo",
+     10,
+     3000
+    ]
+   ]
+  },
+  {
+   "uuid": "caught",
+   "peerId": "p-caught",
+   "shipId": "nova:128",
+   "x": -900,
+   "y": 1700,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      0
+     ]
+    ],
+    "ContrabandScanned": {
+     "at": 0,
+     "hostile": "nova:128",
+     "found": [
+      "outfit:nova:141"
+     ]
+    }
+   },
+   "random": {
+    "fire": 0.1
+   }
+  },
+  {
+   "uuid": "plain",
+   "peerId": "p-plain",
+   "shipId": "nova:128",
+   "x": 2400,
+   "y": 200,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "random": {}
+  }
+ ],
+ "patches": {
+  "Outfit": {
+   "nova:141": {
+    "iffScramblerClass": 1
+   }
+  },
+  "Ship": {
+   "nova:133": {
+    "aiFlags": {
+     "afterburnerAtAdvancedRating": true
+    }
+   },
+   "nova:129": {
+    "aiFlags": {
+     "afterburnerAtAdvancedRating": true
+    }
+   }
+  },
+  "Rank": {
+   "nova:128": {
+    "rankFlags": {
+     "dropIfDestroyGovtOrAllyShip": true,
+     "dropLowerRanksWhenDeactivated": true
+    }
+   },
+   "nova:129": {
+    "affilGovt": "nova:128",
+    "rankFlags": {
+     "dropIfCrimeAgainstGovt": true,
+     "dropOtherRanksWhenDeactivated": true
+    }
+   }
+  }
+ }
+}

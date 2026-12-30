@@ -1,0 +1,100 @@
+{
+  "name": "beams",
+  "_doc": "combat2 stage. The ai_dogfight melee with beams: every corsair (129) also mounts a Lance Beam (wëap 130, fixed, Count 10) and an Arc Turret (wëap 134, beam turret, Count 1 at the NPC turret clock of 30/s); every skiff (128) a Needle Beam (wëap 135, reload 0, Inaccuracy 5) and a Wide Lance (wëap 136, width 6, Count 15). Beams hang off their firer (anchorBeam, exit points), a turret beam swings onto its target every tick and ends when the target goes, rays are cast against the hit hulls (beamHullHitFraction), the nearest hit takes the tick's share of the Count (BeamDamageSystem scale), knockback at the beam cap. The Lance Beam is patched to Impact 20 so a beam's knockback (BEAM_KNOCKBACK_TOP_SPEED_FRACTION cap) is exercised.",
+  "system": "nova:128",
+  "slice": "combat2",
+  "ticks": 1800,
+  "inputSeed": 99,
+  "patches": {
+    "Ship": {
+      "nova:129": {
+        "outfits": {
+          "nova:131": 1,
+          "nova:143": 1
+        }
+      },
+      "nova:128": {
+        "outfits": {
+          "nova:144": 1,
+          "nova:145": 1
+        }
+      }
+    },
+    "Weapon": {
+      "nova:130": {
+        "damage": {
+          "knockback": 20
+        }
+      }
+    }
+  },
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -600,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -650,
+      "y": 120,
+      "rotation": 1.8,
+      "vx": 10,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -550,
+      "y": 300,
+      "rotation": 1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 600,
+      "y": -50,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 640,
+      "y": 200,
+      "rotation": -1.9,
+      "vx": -5,
+      "vy": 5
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 520,
+      "y": -260,
+      "rotation": -1.0,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

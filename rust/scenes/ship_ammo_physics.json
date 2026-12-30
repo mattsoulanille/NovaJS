@@ -1,0 +1,115 @@
+{
+ "name": "ship_ammo_physics",
+ "_doc": "ship stage. NPC warships whose rounds carry physics: each Anchor Torpedo spent (oütf 177: freeMass 3, accel -1.08, turn -0.3 deg/s) re-derives ShipPhysics (refreshAfterSpend), which EffectiveMovementPhysics feeds into MovementPhysics and NPC steering reads. Vector Thrusters / Hull Plating change the hulls; the raiders fly the stock Harrier.",
+ "system": "nova:128",
+ "slice": "ship",
+ "ticks": 1800,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -600,
+   "y": -100,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:176",
+     1
+    ],
+    [
+     "nova:177",
+     6
+    ],
+    [
+     "nova:170",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -650,
+   "y": 150,
+   "rotation": 1.8,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:176",
+     1
+    ],
+    [
+     "nova:177",
+     4
+    ],
+    [
+     "nova:173",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": -50,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     8
+    ]
+   ]
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 560,
+   "y": 220,
+   "rotation": -1.9,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:170",
+     2
+    ]
+   ]
+  }
+ ]
+}

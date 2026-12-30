@@ -1,0 +1,157 @@
+{
+ "name": "ai2_nowhere",
+ "_doc": "Ai2 stage where nothing can be landed on (every stellar's canLand off) and the gate is shut: traders leave, or wait when held, interceptors roam between waypoints, a warship that prefers gates patrols; lone shuttles with one stop.",
+ "system": "nova:129",
+ "slice": "ai2",
+ "ticks": 2400,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": -600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "t1",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 900,
+   "y": -600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "shipOffer",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 300,
+   "y": 900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "i1",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": -600,
+   "y": 900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1500,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "s0",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -100,
+   "y": -900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "s1",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -1100,
+   "y": 900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "hold": "missionGoal",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 900,
+   "y": -1500,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 2500,
+    "mode": "board",
+    "boardTarget": "t0",
+    "boardUntil": 3000
+   }
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:133": {
+    "aiFlags": {
+     "shuttlesBetweenStellars": true
+    }
+   }
+  },
+  "Planet": {
+   "nova:130": {
+    "flags": {
+     "canLand": false
+    }
+   },
+   "nova:137": {
+    "flags": {
+     "canLand": false
+    }
+   }
+  },
+  "Govt": {
+   "nova:128": {
+    "flags2": {
+     "prefersHypergates": true
+    }
+   }
+  }
+ }
+}

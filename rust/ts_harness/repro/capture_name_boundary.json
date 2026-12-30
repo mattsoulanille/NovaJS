@@ -1,0 +1,73 @@
+{
+  "name": "capture_name_boundary",
+  "_doc": "A valid capture name with 253 spaces, A, then a rocket. The 255th UTF-16 code unit is the first half of the rocket. TypeScript slices before trimming.",
+  "system": "nova:128",
+  "slice": "missions",
+  "ticks": 5,
+  "inputSeed": 5,
+  "rngSeed": 9,
+  "ships": [],
+  "players": [
+    {
+      "uuid": "b1",
+      "peerId": "p-b1",
+      "shipId": "nova:129",
+      "x": 4000,
+      "y": 0,
+      "rotation": 0.5,
+      "vx": 0,
+      "vy": 0,
+      "missions": [],
+      "keys": [],
+      "inputs": [
+        [
+          1,
+          {
+            "kind": "captureShip",
+            "capture": {
+              "name": "                                                                                                                                                                                                                                                             A🚀"
+            }
+          }
+        ]
+      ],
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ]
+      ],
+      "pilot": {
+        "Credits": {
+          "credits": 900
+        },
+        "Boarding": {
+          "target": "p2",
+          "creditsAvailable": 50,
+          "ammoAvailable": 0,
+          "captureOdds": 75,
+          "cargoTaken": false,
+          "creditsTaken": false,
+          "fuelTaken": false,
+          "ammoTaken": false,
+          "capture": "succeeded",
+          "crimeApplied": true
+        }
+      }
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "p2",
+      "shipId": "nova:130",
+      "x": 4020,
+      "y": 20,
+      "rotation": 0.6,
+      "vx": 0,
+      "vy": 0,
+      "aiType": 3,
+      "govt": "nova:130",
+      "shield": 0,
+      "armor": 1
+    }
+  ]
+}

@@ -1,0 +1,268 @@
+{
+ "name": "mission_player_loss",
+ "_doc": "Missions stage: what the loss of the player's own ship does to its missions: disabled (from the start, and brought down), killed, robbed by pirates; one that has failed already keeps its cause, one without the flag goes on. Mission cargo aboard; a pirate takes none of it.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 4200,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "v0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 300,
+   "y": -120,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "v1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 390,
+   "y": 100,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "v5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -900,
+   "y": -500,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "q0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": 3200,
+   "y": 3000,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "cy"
+   }
+  },
+  {
+   "uuid": "q1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": 3000,
+   "y": 3300,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "cy"
+   }
+  },
+  {
+   "uuid": "q2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": -3200,
+   "y": -3000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "dee"
+   }
+  },
+  {
+   "uuid": "mk",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -2800,
+   "y": -2600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "dee"
+   }
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 12345
+    }
+   },
+   "armor": 1,
+   "shield": 0,
+   "cargo": [
+    [
+     "cargo:1",
+     4
+    ],
+    [
+     "mission:nova:128",
+     3
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "failIfPlayerDisabledOrDestroyed": true,
+     "cargoType": 3,
+     "cargoQty": 3,
+     "cargoLoaded": true
+    },
+    {
+     "id": "nova:129",
+     "failIfBoardedByPirates": true
+    },
+    {
+     "id": "nova:130",
+     "failIfPlayerDisabledOrDestroyed": true,
+     "failed": true,
+     "failCause": "jettison"
+    },
+    {
+     "id": "nova:131"
+    }
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:129",
+   "x": -300,
+   "y": -200,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 987654
+    },
+    "NoRespawn": {}
+   },
+   "shield": 0,
+   "armor": 40,
+   "cargo": [
+    [
+     "cargo:3",
+     9
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "failIfPlayerDisabledOrDestroyed": true,
+     "failIfBoardedByPirates": true
+    },
+    {
+     "id": "nova:129",
+     "failIfPlayerDisabledOrDestroyed": true,
+     "shipObjective": {
+      "goal": 3,
+      "total": 1
+     }
+    }
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     300,
+     900
+    ],
+    [
+     "pointTo",
+     200,
+     900
+    ]
+   ],
+   "inputs": [
+    [
+     190,
+     {
+      "kind": "setTarget",
+      "target": "v1"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:128",
+   "x": 3000,
+   "y": 3000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "armor": 6,
+   "shield": 0,
+   "missions": [
+    {
+     "id": "nova:128",
+     "failIfPlayerDisabledOrDestroyed": true
+    },
+    {
+     "id": "nova:129",
+     "failIfPlayerDisabledOrDestroyed": false
+    }
+   ]
+  },
+  {
+   "uuid": "dee",
+   "peerId": "p-dee",
+   "shipId": "nova:128",
+   "x": -3000,
+   "y": -3000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {},
+   "armor": 20,
+   "shield": 5,
+   "missions": [
+    {
+     "id": "nova:128",
+     "failIfPlayerDisabledOrDestroyed": true,
+     "shipObjective": {
+      "goal": 0,
+      "total": 1
+     }
+    }
+   ]
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true,
+     "xenophobic": false
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,270 @@
+{
+ "name": "ts_bug_capture_old_hull",
+ "_doc": "A bug of TS that Rust copies: it is to be fixed in both, and then this scene changes. Three pilots have a won session on one prize, p1. a1 moves over into it (tick 30), so that the hull a1 left goes by the prize's uuid, as a1's escort. a2's session names that uuid: a2 moves into a1's old hull (tick 40) and a1 loses the escort; a3 does the same to a2 (tick 50). a1's second captureShip (tick 45) does nothing: the session is over.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 300,
+ "inputSeed": 5,
+ "rngSeed": 9,
+ "patches": {
+  "Outfit": {
+   "nova:156": {
+    "marines": 400000
+   },
+   "nova:153": {
+    "persistent": true
+   },
+   "nova:154": {
+    "persistent": true
+   },
+   "nova:173": {
+    "persistent": true
+   },
+   "nova:135": {
+    "persistent": true
+   },
+   "nova:137": {
+    "persistent": true
+   }
+  }
+ },
+ "ships": [],
+ "players": [
+  {
+   "uuid": "a1",
+   "peerId": "p-a1",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [
+    [
+     30,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "A1"
+      }
+     }
+    ],
+    [
+     45,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "A1 again"
+      }
+     }
+    ],
+    [
+     60,
+     {
+      "kind": "setTarget",
+      "target": "p1"
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ],
+    [
+     "nova:135",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "p1",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     4
+    ]
+   ],
+   "shield": 40,
+   "armor": 33,
+   "fuel": 120
+  },
+  {
+   "uuid": "a2",
+   "peerId": "p-a2",
+   "shipId": "nova:128",
+   "x": 60,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [
+    [
+     40,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "A2"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:154",
+     1
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "p1",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "a3",
+   "peerId": "p-a3",
+   "shipId": "nova:131",
+   "x": -60,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "firePrimary",
+     80,
+     200
+    ]
+   ],
+   "inputs": [
+    [
+     50,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "A3"
+      }
+     }
+    ],
+    [
+     70,
+     {
+      "kind": "setTarget",
+      "target": "p1"
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "p1",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "p1",
+   "shipId": "nova:130",
+   "x": 20,
+   "y": 20,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     5
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:2",
+     9
+    ]
+   ],
+   "boarded": {
+    "boarder": "a1",
+    "active": true,
+    "plundered": true
+   }
+  }
+ ]
+}

@@ -1,0 +1,587 @@
+{
+ "name": "pilot_tribute",
+ "_doc": "Missions stage: tribute demanded by the feared: a stellar whose fleet comes out and is beaten, one without a fleet that gives in at once (the set strings it owes, paid once, and the ones of its release), a pilot one kill short, one without records, a stellar of no g\u00f6vt, a second pilot at the same stellar; the murders each demand counts for, the police that answer.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 3600,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1200,
+   "y": 1200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "w1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1500,
+   "y": -600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -1100,
+   "y": 700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "n0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 1200,
+   "y": -1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:130",
+   "x": 200,
+   "y": 200,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 9000
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      40
+     ],
+     [
+      "nova:130",
+      10
+     ]
+    ],
+    "CombatRating": {
+     "kills": 12800
+    },
+    "ActiveRanksComponent": [
+     "nova:129",
+     "nova:128"
+    ]
+   },
+   "outfits": [
+    [
+     "nova:128",
+     8
+    ],
+    [
+     "nova:143",
+     4
+    ]
+   ],
+   "inputs": [
+    [
+     5,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:128"
+      }
+     }
+    ],
+    [
+     6,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:128"
+      }
+     }
+    ],
+    [
+     300,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:133"
+      }
+     }
+    ],
+    [
+     301,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:133"
+      }
+     }
+    ],
+    [
+     310,
+     {
+      "kind": "stellarSetString",
+      "record": {
+       "seq": 0,
+       "planetId": "nova:133",
+       "creditsDelta": 500,
+       "bitsSet": [
+        114
+       ],
+       "missionsStarted": [
+        [
+         "nova:150",
+         {
+          "id": "nova:150"
+         }
+        ]
+       ]
+      }
+     }
+    ],
+    [
+     311,
+     {
+      "kind": "stellarSetString",
+      "record": {
+       "seq": 0,
+       "planetId": "nova:133",
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     312,
+     {
+      "kind": "stellarSetString",
+      "record": {
+       "seq": 1,
+       "planetId": "nova:133",
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     700,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "releaseTribute",
+       "target": "planet nova:133"
+      }
+     }
+    ],
+    [
+     705,
+     {
+      "kind": "stellarSetString",
+      "record": {
+       "seq": 1,
+       "planetId": "nova:133",
+       "bitsCleared": [
+        114
+       ],
+       "bitsSet": [
+        115
+       ]
+      }
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     5,
+     3600
+    ],
+    [
+     "pointTo",
+     5,
+     3600
+    ],
+    [
+     "nearestTarget",
+     130,
+     133
+    ],
+    [
+     "nearestTarget",
+     220,
+     223
+    ],
+    [
+     "nearestTarget",
+     310,
+     313
+    ],
+    [
+     "nearestTarget",
+     400,
+     403
+    ],
+    [
+     "nearestTarget",
+     490,
+     493
+    ],
+    [
+     "nearestTarget",
+     580,
+     583
+    ],
+    [
+     "nearestTarget",
+     670,
+     673
+    ],
+    [
+     "nearestTarget",
+     760,
+     763
+    ],
+    [
+     "nearestTarget",
+     850,
+     853
+    ],
+    [
+     "nearestTarget",
+     940,
+     943
+    ],
+    [
+     "nearestTarget",
+     1030,
+     1033
+    ],
+    [
+     "nearestTarget",
+     1120,
+     1123
+    ],
+    [
+     "nearestTarget",
+     1210,
+     1213
+    ],
+    [
+     "nearestTarget",
+     1300,
+     1303
+    ],
+    [
+     "nearestTarget",
+     1390,
+     1393
+    ],
+    [
+     "nearestTarget",
+     1480,
+     1483
+    ],
+    [
+     "nearestTarget",
+     1570,
+     1573
+    ],
+    [
+     "nearestTarget",
+     1660,
+     1663
+    ],
+    [
+     "nearestTarget",
+     1750,
+     1753
+    ],
+    [
+     "nearestTarget",
+     1840,
+     1843
+    ],
+    [
+     "nearestTarget",
+     1930,
+     1933
+    ],
+    [
+     "nearestTarget",
+     2020,
+     2023
+    ],
+    [
+     "nearestTarget",
+     2110,
+     2113
+    ],
+    [
+     "nearestTarget",
+     2200,
+     2203
+    ],
+    [
+     "nearestTarget",
+     2290,
+     2293
+    ],
+    [
+     "nearestTarget",
+     2380,
+     2383
+    ],
+    [
+     "nearestTarget",
+     2470,
+     2473
+    ],
+    [
+     "nearestTarget",
+     2560,
+     2563
+    ],
+    [
+     "nearestTarget",
+     2650,
+     2653
+    ],
+    [
+     "nearestTarget",
+     2740,
+     2743
+    ],
+    [
+     "nearestTarget",
+     2830,
+     2833
+    ],
+    [
+     "nearestTarget",
+     2920,
+     2923
+    ],
+    [
+     "nearestTarget",
+     3010,
+     3013
+    ],
+    [
+     "nearestTarget",
+     3100,
+     3103
+    ],
+    [
+     "nearestTarget",
+     3190,
+     3193
+    ],
+    [
+     "nearestTarget",
+     3280,
+     3283
+    ],
+    [
+     "nearestTarget",
+     3370,
+     3373
+    ],
+    [
+     "nearestTarget",
+     3460,
+     3463
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:128",
+   "x": -900,
+   "y": 900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      0
+     ]
+    ],
+    "CombatRating": {
+     "kills": 12799
+    }
+   },
+   "inputs": [
+    [
+     5,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:128"
+      }
+     }
+    ],
+    [
+     200,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:134"
+      }
+     }
+    ],
+    [
+     210,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:128"
+      }
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:128",
+   "x": 900,
+   "y": -900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "CombatRating": {
+     "kills": 99999
+    }
+   },
+   "inputs": [
+    [
+     30,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:134"
+      }
+     }
+    ],
+    [
+     40,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:128"
+      }
+     }
+    ],
+    [
+     50,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:129"
+      }
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "dee",
+   "peerId": "p-dee",
+   "shipId": "nova:128",
+   "x": -900,
+   "y": -900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:130",
+      -3
+     ]
+    ]
+   },
+   "inputs": [
+    [
+     30,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:133"
+      }
+     }
+    ],
+    [
+     40,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:134"
+      }
+     }
+    ]
+   ]
+  }
+ ],
+ "stellarDefense": {
+  "nova:128": {
+   "dude": "nova:128",
+   "count": 3
+  }
+ },
+ "patches": {
+  "Planet": {
+   "nova:133": {
+    "domination": {
+     "onDominate": "b114",
+     "onRelease": "!b114 b115"
+    }
+   },
+   "nova:134": {
+    "flags": {
+     "canLand": true
+    },
+    "domination": {
+     "onDominate": "b900",
+     "onRelease": ""
+    }
+   }
+  }
+ }
+}

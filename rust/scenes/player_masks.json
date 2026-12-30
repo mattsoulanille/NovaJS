@@ -1,0 +1,163 @@
+{
+ "name": "player_masks",
+ "_doc": "Player stage. Landing where the gövt requires contribute bits beyond the 128th (each plug-in's flags have bits of their own): one pilot has every bit, by hull and outfit, one lacks the highest, one the lowest.",
+ "system": "nova:128",
+ "slice": "player",
+ "ticks": 240,
+ "inputSeed": 1,
+ "patches": {
+  "Planet": {
+   "nova:128": {
+    "govt": "nova:128",
+    "minStatus": -32000
+   }
+  },
+  "Govt": {
+   "nova:128": {
+    "require": "0x800100000000000000000000000000000008"
+   }
+  },
+  "Outfit": {
+   "nova:153": {
+    "contribute": "0x800000000000000000000000000000000000"
+   },
+   "nova:154": {
+    "contribute": "0x100000000000000000000000000000000"
+   },
+   "nova:155": {
+    "contribute": "0xf"
+   }
+  }
+ },
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "peerId": "alice",
+   "shipId": "nova:128",
+   "x": 130,
+   "y": -60,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:153",
+     1
+    ],
+    [
+     "nova:154",
+     1
+    ],
+    [
+     "nova:155",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     20,
+     23
+    ],
+    [
+     "land",
+     40,
+     43
+    ]
+   ]
+  },
+  {
+   "uuid": "player1",
+   "peerId": "Bea",
+   "shipId": "nova:128",
+   "x": -120,
+   "y": -70,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:154",
+     1
+    ],
+    [
+     "nova:155",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     20,
+     23
+    ],
+    [
+     "land",
+     40,
+     43
+    ]
+   ]
+  },
+  {
+   "uuid": "player2",
+   "peerId": "carol",
+   "shipId": "nova:128",
+   "x": 110,
+   "y": -90,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:153",
+     1
+    ],
+    [
+     "nova:154",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     20,
+     23
+    ],
+    [
+     "land",
+     40,
+     43
+    ]
+   ]
+  }
+ ],
+ "npcs": []
+}

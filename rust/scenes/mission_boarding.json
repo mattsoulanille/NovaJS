@@ -1,0 +1,1321 @@
+{
+ "name": "mission_boarding",
+ "_doc": "Missions stage: pilots board the ships of missions: cargo fetched (it fits, does not, is aboard already), a rescue (from a hulk and from one that waits), one whose reward comes with an abort, one spent (offered aboard a hulk); a hulk of another's mission, of a failed one (plundered: it never blows up), of an ended one that flies in the pilot's own flock. The crime, once a session, with the rank it costs. A mission offered aboard is left untaken after another was. The hold and its mission cargo jettisoned, or the cargo alone. A prize that owes set strings, a prize that was a mission's ship, a fighter taken into a bay.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1500,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "a0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 4,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   },
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "a1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 4,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   },
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "a2",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": 4,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   },
+   "hold": "rescue"
+  },
+  {
+   "uuid": "a3",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 4,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   },
+   "hold": "rescue"
+  },
+  {
+   "uuid": "a4",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 4,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:132",
+    "owner": "ann"
+   },
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "a5",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 4,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:133",
+    "owner": "ann"
+   },
+   "cargo": [
+    [
+     "cargo:3",
+     4
+    ]
+   ],
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "a6",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": null,
+   "x": 4,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "formation": {
+    "leader": "ann",
+    "slot": 0
+   },
+   "firingGroup": "ann",
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ann",
+    "untethered": true
+   },
+   "components": {
+    "Booty": {
+     "credits": 700
+    },
+    "PersComponent": {
+     "id": "nova:130",
+     "name": "Ivo Tarn",
+     "subtitle": ""
+    }
+   }
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:132",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 604,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "cargo": [
+    [
+     "cargo:3",
+     4
+    ]
+   ],
+   "components": {
+    "Booty": {
+     "flags": 65
+    }
+   }
+  },
+  {
+   "uuid": "b1",
+   "shipId": "nova:132",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 604,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "cargo": [
+    [
+     "cargo:2",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "b2",
+   "shipId": "nova:132",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": 604,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "c0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1204,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "components": {
+    "DisabledComponent": {"repairAt": null, "hulk": true},
+    "Booty": {
+     "credits": 50
+    },
+    "PersComponent": {
+     "id": "nova:128",
+     "name": "Oda Finch",
+     "subtitle": ""
+    }
+   }
+  },
+  {
+   "uuid": "c1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1204,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "components": {
+    "Booty": {
+     "credits": 50
+    },
+    "PersComponent": {
+     "id": "nova:129",
+     "name": "Tam Reed",
+     "subtitle": ""
+    }
+   }
+  },
+  {
+   "uuid": "f0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -596,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "f1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -596,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "fay"
+   },
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "g0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1196,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "h0",
+   "shipId": "nova:129",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": -1796,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "hal"
+   },
+   "hold": "rescue"
+  },
+  {
+   "uuid": "h1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": -1796,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "hal"
+   },
+   "hold": "rescue"
+  },
+  {
+   "uuid": "h2",
+   "shipId": "nova:129",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": -1796,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "hal"
+   },
+   "hold": "rescue"
+  },
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": 2300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 2300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:132",
+   "x": 0,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ]
+    ],
+    "Credits": {
+     "credits": 900
+    },
+    "ActiveRanksComponent": [
+     "nova:129",
+     "nova:128"
+    ]
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     2
+    ]
+   ],
+   "fuel": 20,
+   "missions": [
+    {
+     "id": "nova:128",
+     "cargoType": 3,
+     "cargoQty": 3,
+     "pickupOnBoard": true,
+     "shipObjective": {
+      "goal": 2,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:129",
+     "cargoType": 3,
+     "cargoQty": 5000,
+     "pickupOnBoard": true,
+     "shipObjective": {
+      "goal": 2,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:130",
+     "shipObjective": {
+      "goal": 5,
+      "total": 2
+     }
+    },
+    {
+     "id": "nova:131",
+     "autoAbortOnBoard": true,
+     "autoAbortPay": 2000,
+     "autoAbortFuel": 100,
+     "shipObjective": {
+      "goal": 5,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:132",
+     "cargoType": 4,
+     "cargoQty": 2,
+     "cargoLoaded": true,
+     "pickupOnBoard": true,
+     "shipObjective": {
+      "goal": 2,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:133",
+     "failed": true,
+     "failCause": "lost",
+     "shipObjective": {
+      "goal": 1,
+      "total": 1
+     }
+    }
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "a0"
+     }
+    ],
+    [
+     60,
+     {
+      "kind": "setTarget",
+      "target": "a1"
+     }
+    ],
+    [
+     120,
+     {
+      "kind": "setTarget",
+      "target": "a2"
+     }
+    ],
+    [
+     180,
+     {
+      "kind": "setTarget",
+      "target": "a3"
+     }
+    ],
+    [
+     240,
+     {
+      "kind": "setTarget",
+      "target": "a4"
+     }
+    ],
+    [
+     300,
+     {
+      "kind": "setTarget",
+      "target": "a5"
+     }
+    ],
+    [
+     360,
+     {
+      "kind": "setTarget",
+      "target": "a6"
+     }
+    ],
+    [
+     420,
+     {
+      "kind": "setTarget",
+      "target": "a0"
+     }
+    ],
+    [
+     480,
+     {
+      "kind": "setTarget",
+      "target": "a2"
+     }
+    ],
+    [
+     540,
+     {
+      "kind": "setTarget",
+      "target": "a3"
+     }
+    ],
+    [
+     1200,
+     {
+      "kind": "setTarget",
+      "target": "a6"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "board",
+     10,
+     13
+    ],
+    [
+     "board",
+     70,
+     73
+    ],
+    [
+     "board",
+     130,
+     133
+    ],
+    [
+     "board",
+     190,
+     193
+    ],
+    [
+     "board",
+     250,
+     253
+    ],
+    [
+     "board",
+     310,
+     313
+    ],
+    [
+     "board",
+     370,
+     373
+    ],
+    [
+     "board",
+     430,
+     433
+    ],
+    [
+     "board",
+     490,
+     493
+    ],
+    [
+     "board",
+     550,
+     553
+    ],
+    [
+     "plunderCargo",
+     390,
+     393
+    ],
+    [
+     "plunderCredits",
+     1000,
+     1003
+    ],
+    [
+     "board",
+     1210,
+     1213
+    ],
+    [
+     "plunderCredits",
+     1230,
+     1233
+    ],
+    [
+     "plunderFuel",
+     1240,
+     1243
+    ],
+    [
+     "plunderAmmo",
+     1250,
+     1253
+    ],
+    [
+     "plunderDone",
+     1260,
+     1263
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:129",
+   "x": 600,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ],
+     [
+      "nova:130",
+      3
+     ]
+    ],
+    "Credits": {
+     "credits": 900
+    },
+    "ActiveRanksComponent": [
+     "nova:129",
+     "nova:128",
+     "nova:130"
+    ]
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:130",
+     3
+    ],
+    [
+     "nova:129",
+     1
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "a0"
+     }
+    ],
+    [
+     60,
+     {
+      "kind": "setTarget",
+      "target": "b0"
+     }
+    ],
+    [
+     120,
+     {
+      "kind": "setTarget",
+      "target": "b0"
+     }
+    ],
+    [
+     180,
+     {
+      "kind": "setTarget",
+      "target": "b1"
+     }
+    ],
+    [
+     240,
+     {
+      "kind": "setTarget",
+      "target": "b2"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "board",
+     10,
+     13
+    ],
+    [
+     "board",
+     70,
+     73
+    ],
+    [
+     "board",
+     130,
+     133
+    ],
+    [
+     "board",
+     190,
+     193
+    ],
+    [
+     "board",
+     250,
+     253
+    ],
+    [
+     "plunderCredits",
+     80,
+     83
+    ],
+    [
+     "plunderCargo",
+     90,
+     93
+    ],
+    [
+     "plunderDone",
+     100,
+     103
+    ],
+    [
+     "plunderCredits",
+     150,
+     153
+    ],
+    [
+     "plunderCargo",
+     200,
+     203
+    ],
+    [
+     "plunderCredits",
+     210,
+     213
+    ],
+    [
+     "plunderDone",
+     235,
+     238
+    ],
+    [
+     "plunderCredits",
+     260,
+     263
+    ]
+   ]
+  },
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:128",
+   "x": 1200,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": []
+   },
+   "missions": [],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "c0"
+     }
+    ],
+    [
+     60,
+     {
+      "kind": "setTarget",
+      "target": "c1"
+     }
+    ],
+    [
+     5,
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:150",
+       "mission": {
+        "id": "nova:150"
+       },
+       "offeredBy": "c0"
+      }
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "board",
+     10,
+     13
+    ],
+    [
+     "board",
+     70,
+     73
+    ],
+    [
+     "plunderOfferOnly",
+     30,
+     33
+    ],
+    [
+     "plunderOfferOnly",
+     90,
+     93
+    ]
+   ]
+  },
+  {
+   "uuid": "dee",
+   "peerId": "p-dee",
+   "shipId": "nova:128",
+   "x": 1800,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     4
+    ],
+    [
+     "mission:nova:128",
+     2
+    ],
+    [
+     "junk:nova:128",
+     1
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "cargoType": 1,
+     "cargoQty": 2,
+     "cargoLoaded": true
+    },
+    {
+     "id": "nova:129",
+     "cargoType": 1,
+     "cargoQty": 0,
+     "cargoLoaded": true
+    },
+    {
+     "id": "nova:130",
+     "cargoType": 1,
+     "cargoLoaded": false
+    },
+    {
+     "id": "nova:131",
+     "cargoType": -1,
+     "cargoLoaded": true
+    },
+    {
+     "id": "nova:132",
+     "cargoType": 2,
+     "cargoQty": 0,
+     "cargoLoaded": true,
+     "failed": true,
+     "failCause": "lost"
+    }
+   ],
+   "inputs": [
+    [
+     50,
+     {
+      "kind": "jettisonCargo"
+     }
+    ],
+    [
+     60,
+     {
+      "kind": "jettisonCargo"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "eve",
+   "peerId": "p-eve",
+   "shipId": "nova:128",
+   "x": 2400,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "cargoType": 1,
+     "cargoQty": 0,
+     "cargoLoaded": true
+    }
+   ],
+   "inputs": [
+    [
+     50,
+     {
+      "kind": "jettisonCargo"
+     }
+    ],
+    [
+     51,
+     {
+      "kind": "jettisonCargo"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "fay",
+   "peerId": "p-fay",
+   "shipId": "nova:129",
+   "x": -600,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ],
+     [
+      "nova:130",
+      5
+     ]
+    ],
+    "ActiveRanksComponent": [
+     "nova:129"
+    ]
+   },
+   "outfits": [
+    [
+     "nova:156",
+     1
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "failed": true,
+     "failCause": "lost",
+     "shipObjective": {
+      "goal": 1,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:140"
+    }
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "f0"
+     }
+    ],
+    [
+     130,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Heron",
+       "escort": true,
+       "creditsDelta": -50.5,
+       "bitsSet": [
+        4,
+        900
+       ],
+       "bitsCleared": [
+        5
+       ],
+       "recordsDelta": [
+        [
+         "nova:128",
+         -3
+        ]
+       ],
+       "missionsEnded": [
+        "nova:140"
+       ],
+       "missionsStarted": [
+        [
+         "nova:141",
+         {
+          "id": "nova:141",
+          "shipObjective": {
+           "goal": 0,
+           "total": 1
+          }
+         }
+        ]
+       ],
+       "startedMissionShips": [
+        {
+         "uuid": "fay-f0",
+         "shipId": "nova:128",
+         "aiType": 3,
+         "govt": "nova:129",
+         "x": -900,
+         "y": 1500,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "target": "fay",
+         "npcState": {
+          "aggressor": "fay"
+         },
+         "missionShip": {
+          "mission": "nova:141",
+          "owner": "fay",
+          "attacksOwner": true
+         }
+        }
+       ],
+       "ranksGranted": [
+        "nova:130"
+       ],
+       "moveToSystem": null
+      }
+     }
+    ],
+    [
+     131,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Heron",
+       "escort": true,
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     300,
+     {
+      "kind": "setTarget",
+      "target": "f1"
+     }
+    ],
+    [
+     420,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Heron",
+       "escort": true,
+       "creditsDelta": 7
+      }
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "board",
+     10,
+     13
+    ],
+    [
+     "board",
+     310,
+     313
+    ],
+    [
+     "plunderCapture",
+     30,
+     33
+    ],
+    [
+     "plunderCapture",
+     50,
+     53
+    ],
+    [
+     "plunderCapture",
+     70,
+     73
+    ],
+    [
+     "plunderCapture",
+     90,
+     93
+    ],
+    [
+     "plunderCapture",
+     340,
+     343
+    ],
+    [
+     "plunderCapture",
+     360,
+     363
+    ],
+    [
+     "plunderCapture",
+     380,
+     383
+    ],
+    [
+     "plunderCapture",
+     400,
+     403
+    ]
+   ]
+  },
+  {
+   "uuid": "gil",
+   "peerId": "p-gil",
+   "shipId": "nova:130",
+   "x": -1200,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ]
+    ],
+    "ActiveRanksComponent": [
+     "nova:129"
+    ]
+   },
+   "outfits": [
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     1
+    ],
+    [
+     "nova:156",
+     1
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "g0"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "board",
+     10,
+     13
+    ],
+    [
+     "board",
+     40,
+     43
+    ]
+   ]
+  },
+  {
+   "uuid": "hal",
+   "peerId": "p-hal",
+   "shipId": "nova:129",
+   "x": -1800,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": []
+   },
+   "fuel": 20,
+   "missions": [
+    {
+     "id": "nova:131",
+     "autoAbortOnBoard": true,
+     "autoAbortTakePercent": 33,
+     "shipObjective": {
+      "goal": 5,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:128",
+     "failed": true,
+     "failCause": "lost",
+     "shipObjective": {
+      "goal": 5,
+      "total": 1
+     }
+    }
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "h0"
+     }
+    ],
+    [
+     60,
+     {
+      "kind": "setTarget",
+      "target": "h1"
+     }
+    ],
+    [
+     120,
+     {
+      "kind": "setTarget",
+      "target": "h2"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "board",
+     10,
+     13
+    ],
+    [
+     "board",
+     70,
+     73
+    ],
+    [
+     "board",
+     130,
+     133
+    ],
+    [
+     "plunderCargo",
+     150,
+     153
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "Outfit": {
+   "nova:155": {
+    "marines": 4000
+   },
+   "nova:156": {
+    "marines": 4000
+   }
+  },
+  "Ship": {
+   "nova:128": {
+    "escortType": 3
+   }
+  }
+ }
+}

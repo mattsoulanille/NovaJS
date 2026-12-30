@@ -1,0 +1,259 @@
+{
+ "name": "pilot_spawn_bits",
+ "_doc": "Missions stage: traffic that a pilot's control bits let in: of two who enter at once the lower uuid's are taken, and those of one who comes later are not; tests with and, or, not and counts on d\u00fcdes, on their ships, on fl\u00ebts that share a place, and on p\u00ebrs, listed and not. The room is then seeded again and filled anew.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 3000,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "n0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "players": [],
+ "spawner": {
+  "targetCount": 4,
+  "avgShips": 6,
+  "nextSpawn": -1,
+  "entries": [
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:128",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 3,
+    "appearOn": "b7 & !b9",
+    "dude": {
+     "aiType": 1,
+     "govt": "nova:130",
+     "ships": [
+      {
+       "id": "nova:128",
+       "weight": 1,
+       "appearOn": "b7"
+      },
+      {
+       "id": "nova:132",
+       "weight": 1,
+       "appearOn": "!b7"
+      },
+      {
+       "id": "nova:133",
+       "weight": 2,
+       "appearOn": "(b9 | b11) & !b20"
+      }
+     ]
+    }
+   },
+   {
+    "weight": 3,
+    "appearOn": "!b7",
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:129",
+     "ships": [
+      {
+       "id": "nova:128",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 2,
+    "appearOn": "b11 | b9",
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 4,
+    "roamingShare": true,
+    "fleet": {
+     "leadShip": "nova:130",
+     "govt": "nova:128",
+     "escorts": [
+      {
+       "id": "nova:128",
+       "min": 1,
+       "max": 2
+      }
+     ]
+    },
+    "appearOn": "b7"
+   },
+   {
+    "weight": 4,
+    "roamingShare": true,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:130",
+     "escorts": []
+    },
+    "appearOn": "!(b7 & b11)"
+   },
+   {
+    "weight": 4,
+    "roamingShare": true,
+    "fleet": {
+     "leadShip": "nova:132",
+     "govt": "nova:128",
+     "escorts": []
+    }
+   }
+  ],
+  "persEntries": [
+   {
+    "id": "nova:128",
+    "name": "P8",
+    "subtitle": "",
+    "ship": "nova:129",
+    "govt": "nova:128",
+    "aiType": 3,
+    "chance": 100,
+    "listed": true,
+    "activeOn": "b7"
+   },
+   {
+    "id": "nova:129",
+    "name": "P9",
+    "subtitle": "",
+    "ship": "nova:129",
+    "govt": "nova:130",
+    "aiType": 3,
+    "chance": 100,
+    "listed": true,
+    "activeOn": "!b7"
+   },
+   {
+    "id": "nova:130",
+    "name": "P0",
+    "subtitle": "",
+    "ship": "nova:129",
+    "govt": "nova:128",
+    "aiType": 3,
+    "chance": 50,
+    "activeOn": "b11 & b7",
+    "evenShare": true
+   },
+   {
+    "id": "nova:131",
+    "name": "P1",
+    "subtitle": "",
+    "ship": "nova:129",
+    "govt": "nova:128",
+    "aiType": 3,
+    "chance": 50,
+    "activeOn": "b9",
+    "evenShare": true
+   }
+  ]
+ },
+ "arrivals": [
+  {
+   "uuid": "zed",
+   "peerId": "p-zed",
+   "shipId": "nova:128",
+   "x": 900,
+   "y": 900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [],
+    "ControlBitsComponent": [
+     9
+    ]
+   },
+   "tick": 200
+  },
+  {
+   "uuid": "abe",
+   "peerId": "p-abe",
+   "shipId": "nova:129",
+   "x": -900,
+   "y": 900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [],
+    "ControlBitsComponent": [
+     3,
+     7,
+     11,
+     500
+    ]
+   },
+   "tick": 200,
+   "random": {
+    "fire": 0.3,
+    "target": 1
+   }
+  },
+  {
+   "uuid": "late",
+   "peerId": "p-late",
+   "shipId": "nova:128",
+   "x": 900,
+   "y": -900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "ControlBitsComponent": [
+     9,
+     20
+    ]
+   },
+   "tick": 900
+  }
+ ],
+ "records": [
+  {
+   "tick": 1500,
+   "peerId": "server",
+   "seq": 900,
+   "inputs": [
+    {
+     "kind": "roomSeed",
+     "seed": 991
+    }
+   ]
+  }
+ ]
+}

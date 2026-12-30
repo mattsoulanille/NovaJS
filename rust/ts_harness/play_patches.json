@@ -1,0 +1,14 @@
+{
+    "Ship": {
+        "nova:128": { "physics": { "shield": 1, "armor": 600, "speed": 5, "acceleration": 5 } },
+        "nova:129": { "crew": 900, "physics": { "multiJump": 2 } },
+        "nova:130": { "physics": { "multiJump": 2 } }
+    },
+    "Mission": {
+        "nova:128": { "availRandom": 0 },
+        "nova:132": { "shipCount": 1, "shipSyst": -6, "shipDude": 128, "shipDudeId": "nova:128", "availBits": "!b190", "onRefuse": "b190" }
+    },
+    "System": {
+        "nova:130": { "dudes": [{ "id": "nova:128", "weight": 100 }], "persons": [{ "id": "nova:132", "chance": 100 }, { "id": "nova:129", "chance": 100 }] }
+    }
+}

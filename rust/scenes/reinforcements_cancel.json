@@ -1,0 +1,131 @@
+{
+ "name": "reinforcements_cancel",
+ "_doc": "encounters stage. The same call with a victim that does not last: one weak Concord ship against six raiders and a long ReinfTime (600), so it is gone at the arrival and the call is cancelled (victimHasLeft) with npcCalledAt kept: no second call.",
+ "system": "nova:128",
+ "slice": "encounters",
+ "ticks": 1800,
+ "inputSeed": 3,
+ "patches": {
+  "System": {
+   "nova:128": {
+    "reinforcements": {
+     "fleet": "nova:128",
+     "delayFrames": 600,
+     "regenerationDays": 1
+    }
+   }
+  },
+  "Fleet": {
+   "nova:128": {
+    "leadShip": "nova:129",
+    "govt": "nova:128",
+    "escorts": [
+     {
+      "id": "nova:129",
+      "min": 0,
+      "max": 0
+     }
+    ]
+   }
+  },
+  "Ship": {
+   "nova:129": {
+    "physics": {
+     "shield": 60,
+     "armor": 40
+    }
+   }
+  }
+ },
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": -1500,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 580,
+   "y": -40,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 620,
+   "y": 90,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 660,
+   "y": 220,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 700,
+   "y": 350,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc6",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 740,
+   "y": 480,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc7",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 780,
+   "y": 610,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  }
+ ]
+}

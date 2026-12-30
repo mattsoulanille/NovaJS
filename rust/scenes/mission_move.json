@@ -1,0 +1,296 @@
+{
+ "name": "mission_move",
+ "_doc": "Missions stage: a mission moves its pilot to another system: the ship leaves this one at once (with its controls held down), whatever aimed at it lets go, its missions' ships go with it and one let go stays; another pilot goes on, and leaves later with a ship just brought.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1500,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "g0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -100,
+   "y": 60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 0
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "g1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 200,
+   "y": 200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": 300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "ann"
+   }
+  },
+  {
+   "uuid": "w1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -600,
+   "y": 300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "ben"
+   }
+  },
+  {
+   "uuid": "n0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 500,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 10,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ]
+    ],
+    "Credits": {
+     "credits": 1000
+    },
+    "CombatRating": {
+     "kills": 10
+    },
+    "ActiveRanksComponent": [
+     "nova:129"
+    ],
+    "AggressionSuppressGovtsComponent": [
+     "nova:131"
+    ],
+    "ControlBitsComponent": [
+     5,
+     9,
+     42
+    ],
+    "GameDate": {
+     "day": 27,
+     "month": 2,
+     "year": 1180
+    },
+    "PlayerNames": {
+     "pilot": "Pilot",
+     "ship": "Old"
+    }
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 1
+     }
+    }
+   ],
+   "random": {
+    "fire": 0.6,
+    "target": 1
+   },
+   "inputs": [
+    [
+     200,
+     {
+      "kind": "missionSetString",
+      "record": {
+       "missionId": "nova:9",
+       "kind": "failure",
+       "moveToSystem": {
+        "systemId": "nova:129",
+        "keepCoordinates": false
+       }
+      }
+     }
+    ],
+    [
+     220,
+     {
+      "kind": "refuseMission",
+      "refused": {
+       "missionId": "nova:1",
+       "creditsDelta": 5,
+       "moveToSystem": {
+        "systemId": "nova:129",
+        "keepCoordinates": false
+       }
+      }
+     }
+    ],
+    [
+     221,
+     {
+      "kind": "refuseMission",
+      "refused": {
+       "missionId": "nova:1",
+       "creditsDelta": 5
+      }
+     }
+    ],
+    [
+     260,
+     {
+      "kind": "setTarget",
+      "target": "ben"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:128",
+   "x": -500,
+   "y": 300,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ]
+    ],
+    "Credits": {
+     "credits": 1000
+    },
+    "CombatRating": {
+     "kills": 10
+    },
+    "ActiveRanksComponent": [
+     "nova:129"
+    ],
+    "AggressionSuppressGovtsComponent": [
+     "nova:131"
+    ],
+    "ControlBitsComponent": [
+     5,
+     9,
+     42
+    ],
+    "GameDate": {
+     "day": 27,
+     "month": 2,
+     "year": 1180
+    },
+    "PlayerNames": {
+     "pilot": "Pilot",
+     "ship": "Old"
+    }
+   },
+   "missions": [],
+   "random": {
+    "fire": 0.6,
+    "target": 1
+   },
+   "inputs": [
+    [
+     230,
+     {
+      "kind": "setTarget",
+      "target": "ann"
+     }
+    ],
+    [
+     600,
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:128",
+       "mission": {
+        "id": "nova:128",
+        "shipObjective": {
+         "goal": 0,
+         "total": 1
+        }
+       },
+       "ships": [
+        {
+         "uuid": "ben-f",
+         "shipId": "nova:128",
+         "aiType": 3,
+         "govt": "nova:129",
+         "x": -200,
+         "y": 300,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "target": "ben",
+         "npcState": {
+          "aggressor": "ben"
+         },
+         "missionShip": {
+          "mission": "nova:128",
+          "owner": "ben",
+          "attacksOwner": true
+         }
+        }
+       ],
+       "moveToSystem": {
+        "systemId": "nova:130",
+        "keepCoordinates": true
+       }
+      }
+     }
+    ]
+   ]
+  }
+ ]
+}

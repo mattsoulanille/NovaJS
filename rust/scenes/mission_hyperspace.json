@@ -1,0 +1,494 @@
+{
+ "name": "mission_hyperspace",
+ "_doc": "Missions stage: ships still in hyperspace (PendingMissionJump: no MovementState) while others are attacked. Those that would defend an ally or bear witness to piracy do not; those that fly in the fleet of a ship under fire are provoked with it; and they count, on either side, when the odds of a call for reinforcements are weighed.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1800,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "v0",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 1300,
+   "y": -1080,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "v1",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 1400,
+   "y": -1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "d0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1600,
+   "y": -800,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "dj",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ben"
+   }
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "ij",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ben"
+   }
+  },
+  {
+   "uuid": "aj",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ben",
+    "aux": true
+   }
+  },
+  {
+   "uuid": "fj",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "v0",
+    "slot": 0
+   },
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "f1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1250,
+   "y": -1000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "v0",
+    "slot": 1
+   }
+  },
+  {
+   "uuid": "q0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1500,
+   "y": -1500,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "q1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1300,
+   "y": -1300,
+   "rotation": 4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "qf",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "q0",
+    "slot": 0
+   },
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "e0",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "e1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "e2",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "e3",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "e4",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "e5",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "e6",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "e7",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "e8",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 60000,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "q2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1700,
+   "y": -1200,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "q3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1600,
+   "y": -1100,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "m0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 2500,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "m1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 3400,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ben",
+    "untethered": true
+   }
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 900,
+   "y": -1200,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": []
+   },
+   "outfits": [
+    [
+     "nova:128",
+     4
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "v0"
+     }
+    ],
+    [
+     700,
+     {
+      "kind": "setTarget",
+      "target": "v1"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     10,
+     1800
+    ],
+    [
+     "pointTo",
+     5,
+     1800
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:128",
+   "x": 2500,
+   "y": 2500,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": []
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 0,
+      "total": 1
+     }
+    }
+   ]
+  }
+ ],
+ "patches": {
+  "System": {
+   "nova:128": {
+    "reinforcements": {
+     "fleet": "nova:128",
+     "delayFrames": 120,
+     "regenerationDays": 1
+    }
+   }
+  },
+  "Fleet": {
+   "nova:128": {
+    "leadShip": "nova:129",
+    "govt": "nova:128",
+    "escorts": []
+   }
+  },
+  "Govt": {
+   "nova:128": {
+    "maxOdds": 100
+   }
+  }
+ }
+}

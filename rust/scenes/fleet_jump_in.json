@@ -1,0 +1,102 @@
+{
+ "name": "fleet_jump_in",
+ "_doc": "Escorts stage. Flets jumping in: a carrier lead (nova:130, a skiff bay) with escorts, and an escort that is itself a carrier; the whole fleet arrives under the arrival brake in its formation slots, the lead's fighters join the wing, and the fleet leaves together.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 4800,
+ "inputSeed": 11,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 400
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 300,
+   "y": -200,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1100
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": -400,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1800
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": -600,
+   "rotation": 0.8999999999999999,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 2500
+  }
+ ],
+ "spawner": {
+  "targetCount": 9,
+  "entries": [
+   {
+    "weight": 2,
+    "fleet": {
+     "leadShip": "nova:130",
+     "govt": "nova:128",
+     "escorts": [
+      {
+       "id": "nova:129",
+       "min": 1,
+       "max": 2
+      },
+      {
+       "id": "nova:128",
+       "min": 1,
+       "max": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 2,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:129",
+     "escorts": [
+      {
+       "id": "nova:130",
+       "min": 1,
+       "max": 1
+      },
+      {
+       "id": "nova:133",
+       "min": 1,
+       "max": 2
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

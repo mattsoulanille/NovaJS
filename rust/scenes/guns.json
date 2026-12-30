@@ -1,0 +1,15 @@
+{
+  "name": "guns",
+  "_doc": "Four ships of the synthetic set (two shïp 128 with the unguided Pulse Blaster wëap 128, two shïp 129 with two Pulse Blasters and the guided Harrier Missile wëap 129 with 8 rounds) flying under random held inputs, firing primaries and secondaries at random targets. Projectiles spawn, fly, home and expire of lifespan (no collisions in the weapons stage); the Harrier ships run out of ammo.",
+  "system": "nova:128",
+  "slice": "weapons",
+  "ticks": 3000,
+  "inputSeed": 7,
+  "inputProfile": { "primary": 0.6, "secondary": 0.5, "thrust": 0.5, "target": 0.85 },
+  "ships": [
+    { "uuid": "ship0", "shipId": "nova:128", "x": 0, "y": 0, "rotation": 0, "vx": 0, "vy": 0 },
+    { "uuid": "ship1", "shipId": "nova:129", "x": 300, "y": -120, "rotation": 2.5, "vx": 10, "vy": -4 },
+    { "uuid": "ship2", "shipId": "nova:129", "x": -250, "y": 200, "rotation": -1.25, "vx": 0, "vy": 30 },
+    { "uuid": "ship3", "shipId": "nova:128", "x": 150, "y": 350, "rotation": 1.0, "vx": -20, "vy": 0 }
+  ]
+}

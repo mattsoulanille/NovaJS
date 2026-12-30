@@ -1,0 +1,362 @@
+{
+ "name": "player_payroll",
+ "_doc": "Player escorts stage. Who draws a wage: hired escorts do, captured ones, bay fighters and another pilot's do not; upgrade and sale deals and a remembered magazine ride along; a payroll from the genesis is put right. Two copies of one escort (EscortIdentity) are cut to one: the original, or the first by uuid when it is gone.",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 1200,
+ "inputSeed": 1,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:130",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     3
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     200
+    ],
+    [
+     "returnToBay",
+     500,
+     500
+    ]
+   ],
+   "pilot": {
+    "EscortPayroll": [
+     "nova:128",
+     "nova:133"
+    ],
+    "EscortOrders": {
+     "restrictTurretsToTarget": true
+    }
+   }
+  },
+  {
+   "uuid": "player1",
+   "shipId": "nova:128",
+   "x": 900,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "Bea",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     10
+    ]
+   ],
+   "keys": [
+    [
+     "attack",
+     30,
+     30
+    ],
+    [
+     "defend",
+     300,
+     300
+    ],
+    [
+     "formation",
+     700,
+     700
+    ],
+    [
+     "firePrimary",
+     30,
+     900
+    ],
+    [
+     "pointTo",
+     30,
+     900
+    ]
+   ],
+   "inputs": [
+    [
+     20,
+     {
+      "kind": "setTarget",
+      "target": "raider1"
+     }
+    ],
+    [
+     500,
+     {
+      "kind": "setTarget",
+      "target": "raider0"
+     }
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "hired0",
+   "shipId": "nova:129",
+   "x": -80,
+   "y": 40,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 0,
+   "owner": "alice"
+  },
+  {
+   "uuid": "hired1",
+   "shipId": "nova:132",
+   "x": -80,
+   "y": -40,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 2,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 1,
+   "owner": "alice",
+   "components": {
+    "PlayerEscort": {
+     "player": "player0",
+     "parent": "player0",
+     "deal": {
+      "kind": "upgrade",
+      "toShip": "nova:130"
+     },
+     "provenance": "hired"
+    }
+   }
+  },
+  {
+   "uuid": "hired2",
+   "shipId": "nova:128",
+   "x": -160,
+   "y": 40,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 2,
+   "owner": "alice",
+   "armor": 30,
+   "shield": 0,
+   "components": {
+    "PlayerEscort": {
+     "player": "player0",
+     "parent": "player0",
+     "deal": {
+      "kind": "sale"
+     },
+     "provenance": "captured",
+     "ammoStock": [
+      [
+       "nova:130",
+       7
+      ],
+      [
+       "nova:139",
+       2
+      ]
+     ]
+    },
+    "EscortIdentity": {
+     "id": "hired2"
+    }
+   }
+  },
+  {
+   "uuid": "hired3",
+   "shipId": "nova:133",
+   "x": -160,
+   "y": -60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 3,
+   "owner": "alice",
+   "components": {
+    "PlayerEscort": {
+     "player": "player0",
+     "parent": "player0",
+     "deal": {
+      "kind": "none"
+     }
+    }
+   }
+  },
+  {
+   "uuid": "hired4",
+   "shipId": "nova:129",
+   "x": -260,
+   "y": -60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 4,
+   "owner": "alice",
+   "components": {
+    "EscortIdentity": {
+     "id": "hired0"
+    }
+   }
+  },
+  {
+   "uuid": "copy1",
+   "shipId": "nova:129",
+   "x": -260,
+   "y": 60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 5,
+   "owner": "alice",
+   "components": {
+    "EscortIdentity": {
+     "id": "gone0"
+    }
+   }
+  },
+  {
+   "uuid": "copy0",
+   "shipId": "nova:129",
+   "x": -330,
+   "y": 60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 6,
+   "owner": "alice",
+   "components": {
+    "EscortIdentity": {
+     "id": "gone0"
+    }
+   }
+  },
+  {
+   "uuid": "mate0",
+   "shipId": "nova:129",
+   "x": 860,
+   "y": 860,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player1",
+   "slot": 0,
+   "owner": "Bea",
+   "components": {
+    "EscortIdentity": {
+     "id": "gone0"
+    }
+   }
+  },
+  {
+   "uuid": "mate1",
+   "shipId": "nova:129",
+   "x": 800,
+   "y": 860,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player1",
+   "slot": 1,
+   "owner": "Bea",
+   "components": {
+    "PlayerEscort": null
+   }
+  },
+  {
+   "uuid": "sub0",
+   "shipId": "nova:133",
+   "x": -300,
+   "y": 300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": null,
+   "formation": {
+    "leader": "hired0",
+    "slot": 0
+   },
+   "owner": "alice"
+  },
+  {
+   "uuid": "raider0",
+   "shipId": "nova:129",
+   "x": 900,
+   "y": -300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider1",
+   "shipId": "nova:129",
+   "x": 700,
+   "y": 1500,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  }
+ ]
+}

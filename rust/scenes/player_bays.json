@@ -1,0 +1,296 @@
+{
+ "name": "player_bays",
+ "_doc": "Player escorts stage. A pilot's Warden launches skiffs and ghosts from its bays, sends them at a raider, calls them home, turns the call round with a new order before they dock (ReturnHomeSuperseded), docks them and launches again. A hired Warden's own fighters are the pilot's too (at second hand).",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 3000,
+ "inputSeed": 1,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:130",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ],
+    [
+     "nova:150",
+     1
+    ],
+    [
+     "nova:151",
+     2
+    ]
+   ],
+   "inputs": [
+    [
+     150,
+     {
+      "kind": "setTarget",
+      "target": "raider0"
+     }
+    ],
+    [
+     1000,
+     {
+      "kind": "setTarget",
+      "target": "raider1"
+     }
+    ],
+    [
+     1500,
+     {
+      "kind": "setTarget",
+      "target": null
+     }
+    ],
+    [
+     2100,
+     {
+      "kind": "setTarget",
+      "target": "raider2"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     140
+    ],
+    [
+     "fireSecondary",
+     1750,
+     2000
+    ],
+    [
+     "fireSecondary",
+     2700,
+     2900
+    ],
+    [
+     "nextSecondary",
+     145,
+     145
+    ],
+    [
+     "fireSecondary",
+     150,
+     220
+    ],
+    [
+     "attack",
+     230,
+     230
+    ],
+    [
+     "attack",
+     700,
+     700
+    ],
+    [
+     "attack",
+     1010,
+     1010
+    ],
+    [
+     "attack",
+     2110,
+     2110
+    ],
+    [
+     "returnToBay",
+     650,
+     650
+    ],
+    [
+     "returnToBay",
+     1300,
+     1300
+    ],
+    [
+     "returnToBay",
+     2500,
+     2500
+    ],
+    [
+     "formation",
+     330,
+     330
+    ],
+    [
+     "formation",
+     2350,
+     2350
+    ],
+    [
+     "defend",
+     480,
+     480
+    ],
+    [
+     "holdPosition",
+     560,
+     560
+    ],
+    [
+     "accelerate",
+     900,
+     960
+    ],
+    [
+     "escortSelectFighters",
+     700,
+     700
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "carrier0",
+   "shipId": "nova:130",
+   "x": -300,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 0,
+   "owner": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "carrier1",
+   "shipId": "nova:130",
+   "x": 1000,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 1,
+   "owner": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     3
+    ]
+   ],
+   "armor": 250,
+   "shield": 0
+  },
+  {
+   "uuid": "raider0",
+   "shipId": "nova:133",
+   "x": 900,
+   "y": 300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider1",
+   "shipId": "nova:129",
+   "x": 1500,
+   "y": -900,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "raider2",
+   "shipId": "nova:130",
+   "x": 1400,
+   "y": -1300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:131",
+     2
+    ],
+    [
+     "nova:128",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "raider3",
+   "shipId": "nova:129",
+   "x": 1300,
+   "y": -1100,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:128",
+     4
+    ]
+   ]
+  }
+ ]
+}

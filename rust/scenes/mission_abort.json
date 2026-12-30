@@ -1,0 +1,587 @@
+{
+ "name": "mission_abort",
+ "_doc": "Missions stage: missions aborted, done and failed by their records: the escorts of an aborted one stand down and leave, a held ship and a foe are let go, an auxiliary goes; an OnShipDone runs once, a failure only when owed, each with its notices, deltas and ships; a stellar's owed string is paid once. A pilot's escort without a device stays cloaked.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 2400,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "g0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -100,
+   "y": 60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 0
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "g1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -100,
+   "y": -60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 1
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   },
+   "target": "e0"
+  },
+  {
+   "uuid": "g2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -200,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann",
+    "aux": true
+   }
+  },
+  {
+   "uuid": "f0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "target": "ann",
+   "npcState": {
+    "aggressor": "ann"
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "d0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": 700,
+   "y": -600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": -700,
+   "y": 600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "rescue",
+   "missionShip": {
+    "mission": "nova:132",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": -1000,
+   "y": -700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "cloaked": true,
+   "formation": {
+    "leader": "ben",
+    "slot": 0
+   },
+   "firingGroup": "ben",
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ben"
+   }
+  },
+  {
+   "uuid": "e0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": -300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "g0"
+   }
+  },
+  {
+   "uuid": "e2",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": 400,
+   "y": 130,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 2,
+   "shield": 0,
+   "hold": "missionGoal"
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 10,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ]
+    ],
+    "Credits": {
+     "credits": 1000
+    },
+    "CombatRating": {
+     "kills": 10
+    },
+    "ActiveRanksComponent": [
+     "nova:129"
+    ],
+    "AggressionSuppressGovtsComponent": [
+     "nova:131"
+    ],
+    "ControlBitsComponent": [
+     5,
+     9,
+     42
+    ],
+    "GameDate": {
+     "day": 27,
+     "month": 2,
+     "year": 1180
+    },
+    "PlayerNames": {
+     "pilot": "Pilot",
+     "ship": "Old"
+    },
+    "PendingMissionNotices": [
+     {
+      "missionId": "nova:131",
+      "missionName": "M",
+      "type": "failed",
+      "text": "old"
+     }
+    ]
+   },
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     20
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     5,
+     1200
+    ],
+    [
+     "pointTo",
+     5,
+     1200
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 2,
+      "behavior": 1
+     }
+    },
+    {
+     "id": "nova:129",
+     "shipObjective": {
+      "goal": 0,
+      "total": 1,
+      "behavior": 0
+     }
+    },
+    {
+     "id": "nova:130",
+     "shipObjective": {
+      "goal": 1,
+      "total": 1,
+      "satisfied": 1,
+      "complete": true,
+      "shipDonePending": true
+     }
+    },
+    {
+     "id": "nova:131",
+     "failed": true,
+     "failCause": "lost"
+    },
+    {
+     "id": "nova:132",
+     "shipObjective": {
+      "goal": 5,
+      "total": 1
+     }
+    }
+   ],
+   "inputs": [
+    [
+     2,
+     {
+      "kind": "setTarget",
+      "target": "e2"
+     }
+    ],
+    [
+     20,
+     {
+      "kind": "missionSetString",
+      "record": {
+       "missionId": "nova:130",
+       "kind": "failure",
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     21,
+     {
+      "kind": "missionSetString",
+      "record": {
+       "missionId": "nova:130",
+       "kind": "shipDone",
+       "creditsDelta": 50,
+       "bitsSet": [
+        1
+       ],
+       "missionsStarted": [
+        [
+         "nova:133",
+         {
+          "id": "nova:133",
+          "shipObjective": {
+           "goal": -1,
+           "total": 1
+          }
+         }
+        ]
+       ],
+       "startedMissionShips": [
+        {
+         "uuid": "ann-s",
+         "shipId": "nova:128",
+         "aiType": 1,
+         "govt": "nova:130",
+         "x": 500,
+         "y": 500,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "missionShip": {
+          "mission": "nova:133",
+          "owner": "ann"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    [
+     22,
+     {
+      "kind": "missionSetString",
+      "record": {
+       "missionId": "nova:130",
+       "kind": "shipDone",
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     30,
+     {
+      "kind": "missionSetString",
+      "record": {
+       "missionId": "nova:131",
+       "kind": "failure",
+       "notices": [
+        {
+         "missionId": "nova:131",
+         "missionName": "M",
+         "type": "failed",
+         "text": "lost it"
+        },
+        {
+         "missionId": "nova:131",
+         "missionName": "M",
+         "type": "shipDone",
+         "text": "lost it",
+         "payment": 5
+        }
+       ],
+       "creditsDelta": -100,
+       "ranksRevoked": [
+        "nova:129"
+       ]
+      }
+     }
+    ],
+    [
+     31,
+     {
+      "kind": "missionSetString",
+      "record": {
+       "missionId": "nova:131",
+       "kind": "failure",
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     32,
+     {
+      "kind": "missionSetString",
+      "record": {
+       "missionId": "nova:129",
+       "kind": "shipDone",
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     200,
+     {
+      "kind": "abortMission",
+      "aborted": {
+       "missionId": "nova:128",
+       "creditsDelta": -10,
+       "cargoDelta": [
+        [
+         "cargo:1",
+         1
+        ]
+       ]
+      }
+     }
+    ],
+    [
+     201,
+     {
+      "kind": "abortMission",
+      "aborted": {
+       "missionId": "nova:128",
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     260,
+     {
+      "kind": "abortMission",
+      "aborted": {
+       "missionId": "nova:129"
+      }
+     }
+    ],
+    [
+     300,
+     {
+      "kind": "abortMission",
+      "aborted": {
+       "missionId": "nova:132",
+       "missionsStarted": [
+        [
+         "nova:128",
+         {
+          "id": "nova:128"
+         }
+        ]
+       ]
+      }
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:128",
+   "x": -900,
+   "y": -700,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ]
+    ],
+    "Credits": {
+     "credits": 1000
+    },
+    "CombatRating": {
+     "kills": 10
+    },
+    "ActiveRanksComponent": [
+     "nova:129"
+    ],
+    "AggressionSuppressGovtsComponent": [
+     "nova:131"
+    ],
+    "ControlBitsComponent": [
+     5,
+     9,
+     42
+    ],
+    "GameDate": {
+     "day": 27,
+     "month": 2,
+     "year": 1180
+    },
+    "PlayerNames": {
+     "pilot": "Pilot",
+     "ship": "Old"
+    },
+    "PendingStellarSetStrings": {
+     "next": 4,
+     "pending": [
+      {
+       "seq": 2,
+       "planetId": "nova:128",
+       "kind": "dominate"
+      },
+      {
+       "seq": 3,
+       "planetId": "nova:128",
+       "kind": "release"
+      }
+     ]
+    }
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 1,
+      "behavior": 2
+     }
+    }
+   ],
+   "inputs": [
+    [
+     10,
+     {
+      "kind": "stellarSetString",
+      "record": {
+       "seq": 3,
+       "planetId": "nova:128",
+       "creditsDelta": 1,
+       "bitsSet": [
+        60
+       ]
+      }
+     }
+    ],
+    [
+     11,
+     {
+      "kind": "stellarSetString",
+      "record": {
+       "seq": 3,
+       "planetId": "nova:128",
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     12,
+     {
+      "kind": "stellarSetString",
+      "record": {
+       "seq": 2,
+       "planetId": "nova:129",
+       "creditsDelta": 500000.0
+      }
+     }
+    ],
+    [
+     13,
+     {
+      "kind": "stellarSetString",
+      "record": {
+       "seq": 2,
+       "planetId": "nova:128"
+      }
+     }
+    ]
+   ]
+  }
+ ]
+}

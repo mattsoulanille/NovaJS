@@ -1,0 +1,664 @@
+{
+ "name": "pd_closest",
+ "_doc": "Combat2 stage of the escorts slice. Point defense (a flak gun and a beam) that fires from the exit point nearest the target: with its trigger up it is given no target of its own, only the ship's lock, so an NPC whose victim is gone goes from one exit point to the next, whatever its fire control last chose for the wëap.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 1500,
+ "inputSeed": 4,
+ "rngSeed": 8,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "n0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -200,
+   "y": -130,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 40,
+   "armor": 60
+  },
+  {
+   "uuid": "n1",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -70,
+   "y": -130,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 80,
+   "armor": 60
+  },
+  {
+   "uuid": "n2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 60,
+   "y": -130,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 120,
+   "armor": 60
+  },
+  {
+   "uuid": "n3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 190,
+   "y": -130,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 160,
+   "armor": 60
+  },
+  {
+   "uuid": "n4",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -200,
+   "y": 0,
+   "rotation": 4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 40,
+   "armor": 60
+  },
+  {
+   "uuid": "n5",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -70,
+   "y": 0,
+   "rotation": 5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 80,
+   "armor": 60
+  },
+  {
+   "uuid": "n6",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 60,
+   "y": 0,
+   "rotation": 6,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 120,
+   "armor": 60
+  },
+  {
+   "uuid": "n7",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 190,
+   "y": 0,
+   "rotation": 7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 160,
+   "armor": 60
+  },
+  {
+   "uuid": "n8",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -200,
+   "y": 130,
+   "rotation": 8,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 40,
+   "armor": 60
+  },
+  {
+   "uuid": "n9",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -70,
+   "y": 130,
+   "rotation": 9,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 80,
+   "armor": 60
+  },
+  {
+   "uuid": "n10",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 60,
+   "y": 130,
+   "rotation": 10,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 120,
+   "armor": 60
+  },
+  {
+   "uuid": "n11",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 190,
+   "y": 130,
+   "rotation": 11,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     6
+    ]
+   ],
+   "shield": 160,
+   "armor": 60
+  }
+ ],
+ "patches": {
+  "Weapon": {
+   "nova:132": {
+    "firesFromClosestToTarget": true
+   },
+   "nova:135": {
+    "guidance": "pointDefenseBeam",
+    "fireGroup": "pointDefense",
+    "exitType": "beam",
+    "firesFromClosestToTarget": true,
+    "reload": 300
+   }
+  },
+  "Ship": {
+   "nova:128": {
+    "animation": {
+     "exitPoints": {
+      "turret": [
+       [
+        -12,
+        -8,
+        0
+       ],
+       [
+        12,
+        -8,
+        0
+       ],
+       [
+        -9,
+        10,
+        0
+       ],
+       [
+        9,
+        10,
+        0
+       ]
+      ],
+      "beam": [
+       [
+        -12,
+        -8,
+        0
+       ],
+       [
+        12,
+        -8,
+        0
+       ],
+       [
+        -9,
+        10,
+        0
+       ],
+       [
+        9,
+        10,
+        0
+       ]
+      ],
+      "gun": [
+       [
+        -12,
+        -8,
+        0
+       ],
+       [
+        12,
+        -8,
+        0
+       ],
+       [
+        -9,
+        10,
+        0
+       ],
+       [
+        9,
+        10,
+        0
+       ]
+      ]
+     }
+    }
+   },
+   "nova:129": {
+    "animation": {
+     "exitPoints": {
+      "turret": [
+       [
+        -12,
+        -8,
+        0
+       ],
+       [
+        12,
+        -8,
+        0
+       ],
+       [
+        -9,
+        10,
+        0
+       ],
+       [
+        9,
+        10,
+        0
+       ]
+      ],
+      "beam": [
+       [
+        -12,
+        -8,
+        0
+       ],
+       [
+        12,
+        -8,
+        0
+       ],
+       [
+        -9,
+        10,
+        0
+       ],
+       [
+        9,
+        10,
+        0
+       ]
+      ],
+      "gun": [
+       [
+        -12,
+        -8,
+        0
+       ],
+       [
+        12,
+        -8,
+        0
+       ],
+       [
+        -9,
+        10,
+        0
+       ],
+       [
+        9,
+        10,
+        0
+       ]
+      ]
+     }
+    }
+   },
+   "nova:131": {
+    "animation": {
+     "exitPoints": {
+      "turret": [
+       [
+        -12,
+        -8,
+        0
+       ],
+       [
+        12,
+        -8,
+        0
+       ],
+       [
+        -9,
+        10,
+        0
+       ],
+       [
+        9,
+        10,
+        0
+       ]
+      ],
+      "beam": [
+       [
+        -12,
+        -8,
+        0
+       ],
+       [
+        12,
+        -8,
+        0
+       ],
+       [
+        -9,
+        10,
+        0
+       ],
+       [
+        9,
+        10,
+        0
+       ]
+      ],
+      "gun": [
+       [
+        -12,
+        -8,
+        0
+       ],
+       [
+        12,
+        -8,
+        0
+       ],
+       [
+        -9,
+        10,
+        0
+       ],
+       [
+        9,
+        10,
+        0
+       ]
+      ]
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,365 @@
+{
+ "name": "player_orders",
+ "_doc": "Player escorts stage. A pilot with five hired escorts (a corsair, a skiff and a hulk that carry its cargo, a warden, a drone) and a crowd of Raiders: every order, to all of them and to one category, on a target and without one, the turret restriction, and the payroll.",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 1500,
+ "inputSeed": 1,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 20,
+   "vy": 0,
+   "peerId": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     10
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:0",
+     10
+    ]
+   ],
+   "inputs": [
+    [
+     60,
+     {
+      "kind": "setTarget",
+      "target": "raider0"
+     }
+    ],
+    [
+     500,
+     {
+      "kind": "setTarget",
+      "target": "raider2"
+     }
+    ],
+    [
+     700,
+     {
+      "kind": "setTarget",
+      "target": null
+     }
+    ],
+    [
+     900,
+     {
+      "kind": "setTarget",
+      "target": "raider1"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "accelerate",
+     10,
+     80
+    ],
+    [
+     "turnLeft",
+     200,
+     215
+    ],
+    [
+     "accelerate",
+     400,
+     440
+    ],
+    [
+     "firePrimary",
+     100,
+     700
+    ],
+    [
+     "pointTo",
+     90,
+     700
+    ],
+    [
+     "attack",
+     61,
+     61
+    ],
+    [
+     "attack",
+     62,
+     62
+    ],
+    [
+     "attack",
+     300,
+     300
+    ],
+    [
+     "attack",
+     701,
+     701
+    ],
+    [
+     "attack",
+     901,
+     901
+    ],
+    [
+     "defend",
+     360,
+     360
+    ],
+    [
+     "holdPosition",
+     420,
+     420
+    ],
+    [
+     "holdPosition",
+     1200,
+     1200
+    ],
+    [
+     "formation",
+     480,
+     480
+    ],
+    [
+     "formation",
+     1100,
+     1100
+    ],
+    [
+     "returnToBay",
+     540,
+     540
+    ],
+    [
+     "escortRestrictFire",
+     90,
+     90
+    ],
+    [
+     "escortRestrictFire",
+     650,
+     650
+    ],
+    [
+     "escortRestrictFire",
+     1000,
+     1000
+    ],
+    [
+     "escortSelectFighters",
+     300,
+     300
+    ],
+    [
+     "escortSelectWarships",
+     1200,
+     1200
+    ],
+    [
+     "escortSelectFreighters",
+     420,
+     420
+    ],
+    [
+     "escortSelectMedium",
+     480,
+     480
+    ],
+    [
+     "attack",
+     760,
+     760
+    ],
+    [
+     "escortSelectFighters",
+     760,
+     760
+    ],
+    [
+     "escortSelectMedium",
+     760,
+     760
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "hired0",
+   "shipId": "nova:129",
+   "x": -80,
+   "y": 40,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 0,
+   "owner": "alice"
+  },
+  {
+   "uuid": "hired1",
+   "shipId": "nova:128",
+   "x": -80,
+   "y": -40,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 1,
+   "owner": "alice",
+   "cargo": [
+    [
+     "cargo:1",
+     12
+    ]
+   ]
+  },
+  {
+   "uuid": "hired2",
+   "shipId": "nova:132",
+   "x": -160,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 2,
+   "owner": "alice",
+   "cargo": [
+    [
+     "cargo:2",
+     100
+    ]
+   ]
+  },
+  {
+   "uuid": "hired3",
+   "shipId": "nova:130",
+   "x": -200,
+   "y": 120,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 3,
+   "owner": "alice",
+   "outfits": [
+    [
+     "nova:131",
+     2
+    ],
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "hired4",
+   "shipId": "nova:133",
+   "x": -200,
+   "y": -120,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 4,
+   "owner": "alice"
+  },
+  {
+   "uuid": "raider0",
+   "shipId": "nova:129",
+   "x": 900,
+   "y": 300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider1",
+   "shipId": "nova:129",
+   "x": 1100,
+   "y": -200,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider2",
+   "shipId": "nova:128",
+   "x": 700,
+   "y": 900,
+   "rotation": 4,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider3",
+   "shipId": "nova:130",
+   "x": -1200,
+   "y": 900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:131",
+     2
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:133": {
+    "escortType": 0
+   },
+   "nova:130": {
+    "escortType": 2
+   }
+  }
+ }
+}

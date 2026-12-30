@@ -1,0 +1,1209 @@
+{
+ "name": "capture_arrive",
+ "_doc": "A pilot comes in and moves over in that same record: early, late, without what is derived, with five to seven escorts, ahead of its fleet, or it or the prize goes in it; and an escort comes in under a name that is taken.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 300,
+ "inputSeed": 5,
+ "rngSeed": 9,
+ "patches": {
+  "Outfit": {
+   "nova:156": {
+    "marines": 400000
+   },
+   "nova:153": {
+    "persistent": true
+   },
+   "nova:135": {
+    "persistent": true
+   }
+  }
+ },
+ "ships": [],
+ "players": [],
+ "npcs": [
+  {
+   "uuid": "pn0",
+   "shipId": "nova:130",
+   "x": -5980,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pn1",
+   "shipId": "nova:130",
+   "x": -5380,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pn2",
+   "shipId": "nova:130",
+   "x": -4780,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pn3",
+   "shipId": "nova:130",
+   "x": -4180,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pn4",
+   "shipId": "nova:130",
+   "x": -3580,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pn5",
+   "shipId": "nova:130",
+   "x": -2980,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pn6",
+   "shipId": "nova:130",
+   "x": -2380,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pn7",
+   "shipId": "nova:130",
+   "x": -1780,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pn8",
+   "shipId": "nova:130",
+   "x": -1180,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pn9",
+   "shipId": "nova:130",
+   "x": -580,
+   "y": 2020,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  }
+ ],
+ "arrivals": [
+  {
+   "uuid": "n0",
+   "peerId": "p-n0",
+   "shipId": "nova:129",
+   "x": -6000,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [
+    [
+     90,
+     {
+      "kind": "setTarget",
+      "target": "pn0"
+     }
+    ]
+   ],
+   "with": [
+    [],
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "a"
+      }
+     }
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn0",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "n1",
+   "peerId": "p-n1",
+   "shipId": "nova:129",
+   "x": -5400,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [
+    [
+     90,
+     {
+      "kind": "setTarget",
+      "target": "pn1"
+     }
+    ]
+   ],
+   "steps": 5,
+   "with": [
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "early"
+      }
+     }
+    ],
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "a"
+      }
+     }
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn1",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "n2",
+   "peerId": "p-n2",
+   "shipId": "nova:129",
+   "x": -4800,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [
+    [
+     90,
+     {
+      "kind": "setTarget",
+      "target": "pn2"
+     }
+    ]
+   ],
+   "steps": 30,
+   "leftAt": 1600,
+   "with": [
+    [],
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "a"
+      }
+     }
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn2",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "n3",
+   "peerId": "p-n3",
+   "shipId": "nova:129",
+   "x": -4200,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [
+    [
+     90,
+     {
+      "kind": "setTarget",
+      "target": "pn3"
+     }
+    ]
+   ],
+   "without": [
+    "WeaponsStateComponent",
+    "ShipPhysicsComponent",
+    "JammingComponent",
+    "ShipData",
+    "RepairComponent",
+    "CloakComponent",
+    "CloakScannerComponent",
+    "IffComponent",
+    "TargetComponent"
+   ],
+   "with": [
+    [],
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "a"
+      }
+     }
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn3",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "n4",
+   "peerId": "p-n4",
+   "shipId": "nova:129",
+   "x": -3600,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [
+    [
+     90,
+     {
+      "kind": "setTarget",
+      "target": "pn4"
+     }
+    ]
+   ],
+   "steps": 3,
+   "with": [
+    [],
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "a"
+      }
+     }
+    ]
+   ],
+   "fleet": [
+    {
+     "uuid": "n4h0",
+     "shipId": "nova:128",
+     "x": -3600,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n4",
+     "slot": 0,
+     "owner": "p-n4"
+    },
+    {
+     "uuid": "n4h1",
+     "shipId": "nova:128",
+     "x": -3660,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n4",
+     "slot": 1,
+     "owner": "p-n4"
+    },
+    {
+     "uuid": "n4h2",
+     "shipId": "nova:128",
+     "x": -3720,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n4",
+     "slot": 2,
+     "owner": "p-n4"
+    },
+    {
+     "uuid": "n4h3",
+     "shipId": "nova:128",
+     "x": -3780,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n4",
+     "slot": 3,
+     "owner": "p-n4"
+    },
+    {
+     "uuid": "n4h4",
+     "shipId": "nova:128",
+     "x": -3840,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n4",
+     "slot": 4,
+     "owner": "p-n4"
+    }
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn4",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "n5",
+   "peerId": "p-n5",
+   "shipId": "nova:129",
+   "x": -3000,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [
+    [
+     90,
+     {
+      "kind": "setTarget",
+      "target": "pn5"
+     }
+    ]
+   ],
+   "steps": 3,
+   "with": [
+    [],
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "a"
+      }
+     }
+    ]
+   ],
+   "fleet": [
+    {
+     "uuid": "n5h0",
+     "shipId": "nova:128",
+     "x": -3000,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n5",
+     "slot": 0,
+     "owner": "p-n5"
+    },
+    {
+     "uuid": "n5h1",
+     "shipId": "nova:128",
+     "x": -3060,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n5",
+     "slot": 1,
+     "owner": "p-n5"
+    },
+    {
+     "uuid": "n5h2",
+     "shipId": "nova:128",
+     "x": -3120,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n5",
+     "slot": 2,
+     "owner": "p-n5"
+    },
+    {
+     "uuid": "n5h3",
+     "shipId": "nova:128",
+     "x": -3180,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n5",
+     "slot": 3,
+     "owner": "p-n5"
+    },
+    {
+     "uuid": "n5h4",
+     "shipId": "nova:128",
+     "x": -3240,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n5",
+     "slot": 4,
+     "owner": "p-n5"
+    },
+    {
+     "uuid": "n5h5",
+     "shipId": "nova:128",
+     "x": -3300,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n5",
+     "slot": 5,
+     "owner": "p-n5"
+    }
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn5",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "n6",
+   "peerId": "p-n6",
+   "shipId": "nova:129",
+   "x": -2400,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [
+    [
+     90,
+     {
+      "kind": "setTarget",
+      "target": "pn6"
+     }
+    ]
+   ],
+   "steps": 3,
+   "with": [
+    [],
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "a"
+      }
+     }
+    ]
+   ],
+   "fleet": [
+    {
+     "uuid": "n6h0",
+     "shipId": "nova:128",
+     "x": -2400,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n6",
+     "slot": 0,
+     "owner": "p-n6",
+     "before": true
+    },
+    {
+     "uuid": "n6h1",
+     "shipId": "nova:128",
+     "x": -2460,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n6",
+     "slot": 1,
+     "owner": "p-n6",
+     "before": true
+    },
+    {
+     "uuid": "n6h2",
+     "shipId": "nova:128",
+     "x": -2520,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n6",
+     "slot": 2,
+     "owner": "p-n6",
+     "before": true
+    },
+    {
+     "uuid": "n6h3",
+     "shipId": "nova:128",
+     "x": -2580,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n6",
+     "slot": 3,
+     "owner": "p-n6",
+     "before": false
+    },
+    {
+     "uuid": "n6h4",
+     "shipId": "nova:128",
+     "x": -2640,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n6",
+     "slot": 4,
+     "owner": "p-n6",
+     "before": false
+    },
+    {
+     "uuid": "n6h5",
+     "shipId": "nova:128",
+     "x": -2700,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n6",
+     "slot": 5,
+     "owner": "p-n6",
+     "before": false
+    }
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn6",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "n7",
+   "peerId": "p-n7",
+   "shipId": "nova:129",
+   "x": -1800,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [
+    [
+     90,
+     {
+      "kind": "setTarget",
+      "target": "pn7"
+     }
+    ]
+   ],
+   "with": [
+    [],
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "a"
+      }
+     },
+     {
+      "kind": "removeEntity",
+      "uuid": "n7"
+     }
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn7",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "n8",
+   "peerId": "p-n8",
+   "shipId": "nova:129",
+   "x": -1200,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [
+    [
+     90,
+     {
+      "kind": "setTarget",
+      "target": "pn8"
+     }
+    ]
+   ],
+   "with": [
+    [],
+    [
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "a"
+      }
+     },
+     {
+      "kind": "removeEntity",
+      "uuid": "pn8"
+     }
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn8",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "n9",
+   "peerId": "p-n9",
+   "shipId": "nova:129",
+   "x": -600,
+   "y": 2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "tick": 40,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:153",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     100,
+     160
+    ]
+   ],
+   "inputs": [],
+   "steps": 3,
+   "fleet": [
+    {
+     "uuid": "pn9",
+     "shipId": "nova:128",
+     "x": -660,
+     "y": 2080,
+     "rotation": 0.5,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "hiredBy": "n9",
+     "slot": 0,
+     "owner": "p-n9",
+     "components": {
+      "PlayerEscort": {
+       "player": "n9",
+       "parent": "n9",
+       "provenance": "captured",
+       "deal": {
+        "kind": "none"
+       }
+      }
+     }
+    }
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pn9",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  }
+ ],
+ "dropped": [
+  {
+   "tick": 40,
+   "peer": "p-n9",
+   "seq": 0,
+   "input": 1,
+   "kind": "addEntity",
+   "uuid": "pn9",
+   "why": "the uuid is held by an entity this peer does not own"
+  }
+ ]
+}

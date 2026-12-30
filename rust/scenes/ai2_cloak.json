@@ -1,0 +1,213 @@
+{
+ "name": "ai2_cloak",
+ "_doc": "Ai2 stage, NPC cloaks (npc_cloak.ts): hulls that cloak while flying around, while a burst reloads and while running away; the cloak drops the shields, drains them and is not resumed until half recovered; other ships lose the target.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 3600,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "c0",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 0,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "c1",
+   "shipId": "nova:131",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 900,
+   "y": -900,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "c2",
+   "shipId": "nova:131",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": -300,
+   "y": 1200,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "c3",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1500,
+   "y": 300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "c4",
+   "shipId": "nova:131",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 300,
+   "y": -900,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "c5",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": -300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 200,
+   "y": 300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -300,
+   "y": -300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 1300,
+   "y": 900,
+   "rotation": 0.1,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "c6",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -6000,
+   "y": 6000,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "c7",
+   "shipId": "nova:131",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": 6000,
+   "y": -6000,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "x0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -2000,
+   "y": -900,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "areaCloak": true,
+    "leaderWasCloaked": true
+   }
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:131": {
+    "aiFlags": {
+     "cloak": {
+      "whenFlyingAround": true,
+      "onBurstReload": true,
+      "whenRunningAway": true
+     }
+    }
+   }
+  },
+  "Weapon": {
+   "nova:128": {
+    "burstCount": 4,
+    "burstReload": 1500
+   }
+  },
+  "Outfit": {
+   "nova:140": {
+    "cloak": {
+     "dropsShieldsOnActivate": true
+    }
+   }
+  },
+  "Govt": {
+   "nova:128": {
+    "scanMask": 1
+   }
+  }
+ }
+}

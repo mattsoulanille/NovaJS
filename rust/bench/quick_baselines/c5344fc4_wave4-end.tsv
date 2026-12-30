@@ -1,0 +1,12 @@
+label	workload	scene	step_us	snapshot_us	restore_us	rollback_k60_us	resim_k60_us	step_spread_pct	snapshot_spread_pct	restore_spread_pct	rollback_k60_spread_pct	resim_k60_spread_pct	ring_mib	snapshot_kb	rounds	check
+this	escorts	bench10	2.063	0.638	1.149	166.371	115.661	0.6	1.3	1.1	1.6	2.0	4.5	10	5	ok
+this	escorts	bench50_fire	13.211	3.710	6.515	979.511	730.313	1.4	1.2	1.7	1.0	0.2	11.8	28	5	ok
+this	escorts	bench110	23.655	7.403	12.513	1912.862	1401.780	1.4	1.8	3.1	1.8	1.3	19.7	50	5	ok
+this	escorts	bench200	41.220	11.889	20.953	3324.275	2445.383	2.2	5.7	3.5	2.3	4.6	30.2	68	5	ok
+this	escorts	dense50	34.090	6.376	8.654	2563.574	2061.731	0.3	1.2	1.4	0.8	0.8	19.7	54	5	ok
+this	escorts	dense110	79.833	14.474	19.395	5989.278	4915.185	17.7	10.3	5.9	5.7	1.3	40.0	107	5	ok
+this	escorts	missiles110	173.618	19.439	24.658	12097.911	10510.718	1.5	5.0	2.4	0.5	0.8	53.3	140	5	ok
+this	ai	bench10	1.609	0.610	1.108	138.977	90.857	1.5	1.5	25.3	3.3	25.5	4.3	10	5	ok
+this	ai	bench50_fire	11.771	3.537	6.346	845.603	610.663	0.5	0.7	1.1	0.6	1.5	11.3	27	5	ok
+this	ai	bench110	19.333	6.950	11.895	1606.606	1144.367	0.6	1.9	0.8	0.2	0.4	18.8	48	5	ok
+this	ai	bench200	34.105	10.777	19.900	2801.237	1996.287	0.9	11.4	5.8	3.1	1.2	28.8	65	5	ok

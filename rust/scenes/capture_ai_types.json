@@ -1,0 +1,1001 @@
+{
+ "name": "capture_ai_types",
+ "_doc": "Missions stage. The hull that a pilot leaves behind (`captureShip`) gets the AI type of its shïp, `inherentAI`, whatever that is: here 300, 0 and -2, of which TS's AI knows none, so that such a ship decides nothing (npc_decision.ts: no `default`). They follow their pilot and fight at the pilot's word; two are let go. The pilots move over as in derive_capture.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1200,
+ "inputSeed": 5,
+ "rngSeed": 36,
+ "patches": {
+  "Outfit": {
+   "nova:156": {
+    "marines": 400000
+   },
+   "nova:153": {
+    "persistent": true
+   },
+   "nova:154": {
+    "persistent": true
+   },
+   "nova:173": {
+    "persistent": true
+   },
+   "nova:141": {
+    "persistent": true
+   },
+   "nova:129": {
+    "persistent": true
+   },
+   "nova:131": {
+    "persistent": true
+   },
+   "nova:135": {
+    "persistent": true
+   },
+   "nova:137": {
+    "persistent": true
+   }
+  },
+  "Ship": {
+   "nova:129": {
+    "inherentAI": 300
+   },
+   "nova:130": {
+    "inherentAI": 0
+   },
+   "nova:131": {
+    "inherentAI": -2
+   }
+  }
+ },
+ "ships": [],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "GameDate": {
+     "day": 27,
+     "month": 2,
+     "year": 1180
+    }
+   },
+   "keys": [
+    [
+     "board",
+     20,
+     23
+    ],
+    [
+     "plunderCapture",
+     40,
+     41
+    ],
+    [
+     "firePrimary",
+     110,
+     700
+    ],
+    [
+     "fireSecondary",
+     110,
+     700
+    ],
+    [
+     "turnRight",
+     100,
+     200
+    ],
+    [
+     "accelerate",
+     170,
+     300
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "z-ann"
+     }
+    ],
+    [
+     150,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "  Second \u0007 Wind that is longer than thirty-one  ",
+       "creditsDelta": -40,
+       "dateDelta": 2
+      }
+     }
+    ],
+    [
+     105,
+     {
+      "kind": "setTarget",
+      "target": "foe"
+     }
+    ],
+    [
+     151,
+     {
+      "kind": "setTarget",
+      "target": "foe"
+     }
+    ],
+    [
+     600,
+     {
+      "kind": "escortAction",
+      "action": {
+       "kind": "releaseEscort",
+       "target": "z-ann"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:156",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     2
+    ],
+    [
+     "nova:130",
+     20
+    ],
+    [
+     "nova:173",
+     1
+    ],
+    [
+     "nova:131",
+     1
+    ],
+    [
+     "nova:154",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     12
+    ],
+    [
+     "mission:nova:600",
+     4
+    ],
+    [
+     "junk:nova:128",
+     1
+    ],
+    [
+     "mission:nova:602",
+     40
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:130",
+   "x": -1500,
+   "y": -900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "board",
+     20,
+     23
+    ],
+    [
+     "plunderCapture",
+     45,
+     46
+    ],
+    [
+     "nextSecondary",
+     5,
+     6
+    ],
+    [
+     "fireSecondary",
+     45,
+     170
+    ],
+    [
+     "returnToBay",
+     400,
+     401
+    ],
+    [
+     "formation",
+     600,
+     601
+    ],
+    [
+     "attack",
+     700,
+     701
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "z-ben"
+     }
+    ],
+    [
+     180,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": ""
+      }
+     }
+    ],
+    [
+     170,
+     {
+      "kind": "setTarget",
+      "target": "foe"
+     }
+    ],
+    [
+     800,
+     {
+      "kind": "escortAction",
+      "action": {
+       "kind": "releaseEscort",
+       "target": "z-ben"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:156",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     4
+    ],
+    [
+     "nova:135",
+     3
+    ],
+    [
+     "nova:137",
+     2
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "shield": 77.5,
+   "armor": 60.25,
+   "fuel": 333
+  },
+  {
+   "uuid": "cat",
+   "peerId": "p-cat",
+   "shipId": "nova:129",
+   "x": 1500,
+   "y": -900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "board",
+     20,
+     23
+    ],
+    [
+     "plunderCapture",
+     50,
+     51
+    ],
+    [
+     "cloak",
+     170,
+     172
+    ],
+    [
+     "cloak",
+     215,
+     217
+    ],
+    [
+     "board",
+     360,
+     363
+    ],
+    [
+     "plunderCapture",
+     380,
+     381
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "z-cat"
+     }
+    ],
+    [
+     160,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "First"
+      }
+     }
+    ],
+    [
+     10,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "No"
+      }
+     }
+    ],
+    [
+     12,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "No"
+      }
+     }
+    ],
+    [
+     32,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Not won"
+      }
+     }
+    ],
+    [
+     160,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Again"
+      }
+     }
+    ],
+    [
+     161,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Again",
+       "escort": true
+      }
+     }
+    ],
+    [
+     200,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Late"
+      }
+     }
+    ],
+    [
+     340,
+     {
+      "kind": "setTarget",
+      "target": "y-cat"
+     }
+    ],
+    [
+     480,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Third",
+       "shipName": "Fourth"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:156",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:140",
+     1
+    ],
+    [
+     "nova:141",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "dan",
+   "peerId": "p-dan",
+   "shipId": "nova:129",
+   "x": -1500,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "GameDate": {
+     "day": 27,
+     "month": 2,
+     "year": 1180
+    }
+   },
+   "keys": [
+    [
+     "board",
+     20,
+     23
+    ],
+    [
+     "plunderCapture",
+     55,
+     56
+    ],
+    [
+     "firePrimary",
+     110,
+     700
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "z-dan"
+     }
+    ],
+    [
+     170,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Two",
+       "shipChange": {
+        "shipId": "nova:131"
+       },
+       "outfitsDelta": [
+        [
+         "nova:135",
+         -3
+        ],
+        [
+         "nova:128",
+         3
+        ],
+        [
+         "nova:141",
+         1
+        ]
+       ],
+       "creditsDelta": 11,
+       "cargoDelta": [
+        [
+         "mission:nova:600",
+         -1
+        ],
+        [
+         "cargo:1",
+         2
+        ]
+       ]
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:156",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     2
+    ],
+    [
+     "nova:142",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "eve",
+   "peerId": "p-eve",
+   "shipId": "nova:129",
+   "x": 1500,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "GameDate": {
+     "day": 27,
+     "month": 2,
+     "year": 1180
+    }
+   },
+   "keys": [
+    [
+     "board",
+     20,
+     23
+    ],
+    [
+     "plunderCapture",
+     60,
+     61
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "z-eve"
+     }
+    ],
+    [
+     190,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Off",
+       "moveToSystem": {
+        "systemId": "nova:129",
+        "keepCoordinates": false
+       }
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:156",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "fay",
+   "peerId": "p-fay",
+   "shipId": "nova:131",
+   "x": 0,
+   "y": -2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "board",
+     20,
+     23
+    ],
+    [
+     "plunderCapture",
+     65,
+     66
+    ],
+    [
+     "cloak",
+     190,
+     192
+    ],
+    [
+     "nextTarget",
+     220,
+     222
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "z-fay"
+     }
+    ],
+    [
+     239,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Same"
+      }
+     }
+    ],
+    [
+     200,
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:129",
+       "nova:131"
+      ]
+     }
+    ],
+    [
+     201,
+     {
+      "kind": "setPlanetTarget",
+      "target": "planet nova:128"
+     }
+    ],
+    [
+     300,
+     {
+      "kind": "autopilot",
+      "target": "planet nova:128"
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:156",
+     1
+    ],
+    [
+     "nova:140",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:173",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "seer",
+   "peerId": "p-seer",
+   "shipId": "nova:129",
+   "x": 900,
+   "y": -1900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "firePrimary",
+     5,
+     1100
+    ],
+    [
+     "pointTo",
+     5,
+     1100
+    ]
+   ],
+   "inputs": [
+    [
+     30,
+     {
+      "kind": "setTarget",
+      "target": "fay"
+     }
+    ],
+    [
+     236,
+     {
+      "kind": "setTarget",
+      "target": "z-fay"
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "z-ann",
+   "shipId": "nova:130",
+   "x": -10,
+   "y": 18,
+   "rotation": 3.7,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:173",
+     1
+    ],
+    [
+     "nova:153",
+     0
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:2",
+     9
+    ],
+    [
+     "mission:nova:601",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "z-ben",
+   "shipId": "nova:133",
+   "x": -1505,
+   "y": -891,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "z-cat",
+   "shipId": "nova:131",
+   "x": 1495,
+   "y": -891,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1,
+   "outfits": [
+    [
+     "nova:140",
+     1
+    ],
+    [
+     "nova:141",
+     1
+    ],
+    [
+     "nova:142",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:156",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "y-cat",
+   "shipId": "nova:129",
+   "x": 1492,
+   "y": -885,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "z-dan",
+   "shipId": "nova:130",
+   "x": -1510,
+   "y": 918,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1,
+   "outfits": [
+    [
+     "nova:135",
+     2
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:141",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "z-eve",
+   "shipId": "nova:130",
+   "x": 1490,
+   "y": 918,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "z-fay",
+   "shipId": "nova:131",
+   "x": -5,
+   "y": -1991,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1,
+   "outfits": []
+  },
+  {
+   "uuid": "foe",
+   "shipId": "nova:129",
+   "x": 600,
+   "y": 700,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     9
+    ]
+   ]
+  },
+  {
+   "uuid": "foe2",
+   "shipId": "nova:130",
+   "x": -900,
+   "y": -600,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     9
+    ]
+   ]
+  }
+ ]
+}

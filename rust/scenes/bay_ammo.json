@@ -1,0 +1,67 @@
+{
+  "name": "bay_ammo",
+  "_doc": "Escorts stage. Fighters whose hull runs away when out of ammo (patched aiFlags.runsAwayWhenOutOfAmmo, two missiles aboard): they spend them, come home on their own (OutOfAmmoFighterSystem) and dock, and the carrier, still fighting, launches a fresh one.",
+  "system": "nova:128",
+  "slice": "escorts",
+  "ticks": 3600,
+  "inputSeed": 47,
+  "patches": {
+    "Ship": {
+      "nova:128": {
+        "aiFlags": {
+          "runsAwayWhenOutOfAmmo": true
+        },
+        "outfits": {
+          "nova:128": 0,
+          "nova:129": 1,
+          "nova:130": 2
+        }
+      }
+    }
+  },
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "carrier",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -400,
+      "y": 0,
+      "rotation": 1.4,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ]
+      ]
+    },
+    {
+      "uuid": "raid0",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 500,
+      "y": 0,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ]
+      ]
+    }
+  ]
+}

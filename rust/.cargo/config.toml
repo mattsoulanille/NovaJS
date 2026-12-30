@@ -1,0 +1,5 @@
+# Enable strict IEEE-754 wasm32 simd128 (never relaxed-simd) for hand-written
+# 128-bit broad-phase bit strips, f64x2 AABB tests, and single-instruction
+# f64.min / f64.max in detmath.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]

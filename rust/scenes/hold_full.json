@@ -1,0 +1,166 @@
+{
+ "name": "hold_full",
+ "_doc": "Missions stage. Full holds in which a jünk breeds and another decays, and it shows which goes first: the one with the smaller id (junk_upkeep.ts). alice has no room: if the decaying one went first, the other would breed in its place. (The data's own jünks have their numbers in the order of their ids, so that shows where numbers are given out backwards: nova_sim reuse, plant 582.) Bea has a freighter with a little room: when a ton has decayed, what comes first by id moves out to it (stowPool): the jünk nova:100, which is not in the data and so has the greatest number (plant 583). What happened when: ts_harness/hold_coverage.mjs scenes/hold_full.json --check.",
+ "system": "nova:130",
+ "slice": "missions",
+ "ticks": 900,
+ "inputSeed": 12,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "alice",
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "cargo": [
+    [
+     "junk:nova:128",
+     5
+    ],
+    [
+     "junk:nova:129",
+     10
+    ]
+   ]
+  },
+  {
+   "uuid": "player1",
+   "shipId": "nova:129",
+   "x": 3000,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "Bea",
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "cargo": [
+    [
+     "junk:nova:129",
+     4
+    ],
+    [
+     "junk:nova:128",
+     3
+    ],
+    [
+     "junk:nova:100",
+     2
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "hold1",
+   "shipId": "nova:133",
+   "x": 2940,
+   "y": 40,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 1,
+   "govt": null,
+   "hiredBy": "player1",
+   "slot": 0,
+   "owner": "Bea",
+   "cargo": [
+    [
+     "cargo:4",
+     2
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "System": {
+   "nova:130": {
+    "asteroids": 4
+   }
+  },
+  "Asteroid": {
+   "nova:128": {
+    "strength": 15,
+    "fragments": [
+     "nova:128"
+    ],
+    "fragmentCount": 0.9,
+    "yieldType": "junk:nova:129",
+    "yieldQuantity": 12,
+    "debrisAnimation": {
+     "id": "nova:128",
+     "name": "Shoal rock",
+     "prefix": "nova",
+     "writerPrefix": "nova",
+     "images": {
+      "baseImage": {
+       "id": "nova:800",
+       "dataType": "SpriteSheetImage",
+       "blendMode": 0,
+       "frames": {
+        "normal": {
+         "start": 0,
+         "length": 12
+        }
+       }
+      }
+     },
+     "exitPoints": {
+      "gun": [],
+      "turret": [],
+      "guided": [],
+      "beam": [],
+      "upCompress": [
+       0,
+       0
+      ],
+      "downCompress": [
+       0,
+       0
+      ]
+     },
+     "blink": null,
+     "animationMode": null,
+     "weapDecay": 0
+    }
+   }
+  },
+  "Weapon": {
+   "nova:135": {
+    "asteroidMiner": true
+   }
+  },
+  "Outfit": {
+   "nova:144": {
+    "miningScoop": true
+   }
+  },
+  "Junk": {
+   "nova:128": {
+    "multiplies": true
+   }
+  }
+ },
+ "brokenRocks": [
+  {
+   "x": 20,
+   "y": -40
+  },
+  {
+   "x": -60,
+   "y": 30
+  }
+ ]
+}

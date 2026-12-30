@@ -1,0 +1,13 @@
+[package]
+name = "scene_hulls"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+sim = { path = "../sim" }
+novaparse = { path = "../novaparse" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+resource_fork = { path = "../resource_fork" }

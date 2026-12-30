@@ -1,0 +1,251 @@
+{
+  "name": "player_fight",
+  "_doc": "Player stage. A pilot in a corsair with guns and missiles attacks a mixed crowd: Concord warships that take up the fight with him, Raiders that fight the Concord, a trader and an interceptor. Held keys, taps, target choices, secondaries, the afterburner and the turret-aim choice.",
+  "system": "nova:128",
+  "slice": "player",
+  "ticks": 1800,
+  "inputSeed": 11,
+  "ships": [],
+  "players": [
+    {
+      "uuid": "player0",
+      "peerId": "alice",
+      "shipId": "nova:129",
+      "x": 0,
+      "y": 0,
+      "rotation": 1.2,
+      "vx": 10,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          3
+        ],
+        [
+          "nova:129",
+          2
+        ],
+        [
+          "nova:130",
+          30
+        ],
+        [
+          "nova:132",
+          2
+        ],
+        [
+          "nova:131",
+          1
+        ]
+      ],
+      "pilot": {
+        "TurretAim": {
+          "accurate": true
+        }
+      },
+      "keys": [
+        [
+          "pointTo",
+          5,
+          900
+        ],
+        [
+          "accelerate",
+          20,
+          140
+        ],
+        [
+          "accelerate",
+          300,
+          420
+        ],
+        [
+          "firePrimary",
+          60,
+          900
+        ],
+        [
+          "nextSecondary",
+          10,
+          12
+        ],
+        [
+          "fireSecondary",
+          100,
+          160
+        ],
+        [
+          "fireSecondary",
+          400,
+          460
+        ],
+        [
+          "afterburner",
+          150,
+          200
+        ],
+        [
+          "nextSecondary",
+          500,
+          500
+        ],
+        [
+          "turnLeft",
+          950,
+          1010
+        ],
+        [
+          "turnRight",
+          1100,
+          1130
+        ],
+        [
+          "reverse",
+          1150,
+          1250
+        ],
+        [
+          "firePrimary",
+          950,
+          1700
+        ],
+        [
+          "pointTo",
+          1300,
+          1800
+        ],
+        [
+          "accelerate",
+          1300,
+          1400
+        ],
+        [
+          "previousSecondary",
+          1310,
+          1311
+        ],
+        [
+          "resetSecondary",
+          1600,
+          1602
+        ]
+      ],
+      "inputs": [
+        [
+          3,
+          {
+            "kind": "setTarget",
+            "target": "npc0"
+          }
+        ],
+        [
+          700,
+          {
+            "kind": "setTurretAim",
+            "accurate": false
+          }
+        ],
+        [
+          940,
+          {
+            "kind": "setTarget",
+            "target": "npc3"
+          }
+        ],
+        [
+          1290,
+          {
+            "kind": "setTarget",
+            "target": "npc1"
+          }
+        ],
+        [
+          1700,
+          {
+            "kind": "setTarget",
+            "target": null
+          }
+        ]
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 500,
+      "y": 100,
+      "rotation": -1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 650,
+      "y": -150,
+      "rotation": -1.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 700,
+      "y": 300,
+      "rotation": -1.8,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -700,
+      "y": 200,
+      "rotation": 1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -800,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:128",
+      "aiType": 1,
+      "govt": "nova:128",
+      "x": -200,
+      "y": 500,
+      "rotation": 0.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc6",
+      "shipId": "nova:129",
+      "aiType": 4,
+      "govt": "nova:130",
+      "x": 300,
+      "y": -600,
+      "rotation": 0.5,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

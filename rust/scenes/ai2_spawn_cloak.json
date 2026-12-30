@@ -1,0 +1,129 @@
+{
+ "name": "ai2_spawn_cloak",
+ "_doc": "Ai2 stage, spawned ships whose hull cloaks as soon as it flies around (131) with a cloak that drops the shield: a new ship's shield comes from ShipShieldProvider, full, and falls only if the ship itself cloaks. Some come upon a fight and attack uncloaked with it whole.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 2400,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "a0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": 300,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1100,
+   "y": 500,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "b1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -700,
+   "y": 1000,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:131": {
+    "aiFlags": {
+     "cloak": {
+      "whenFlyingAround": true,
+      "onBurstReload": true,
+      "whenRunningAway": true
+     }
+    }
+   }
+  },
+  "Weapon": {
+   "nova:128": {
+    "burstCount": 4,
+    "burstReload": 1500
+   }
+  },
+  "Outfit": {
+   "nova:140": {
+    "cloak": {
+     "dropsShieldsOnActivate": true
+    }
+   }
+  },
+  "Govt": {
+   "nova:128": {
+    "scanMask": 1
+   }
+  }
+ },
+ "spawner": {
+  "targetCount": 10,
+  "nextSpawn": 100,
+  "entries": [
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:131",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:129",
+     "ships": [
+      {
+       "id": "nova:131",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 2,
+     "govt": "nova:130",
+     "ships": [
+      {
+       "id": "nova:131",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

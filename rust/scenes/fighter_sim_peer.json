@@ -1,0 +1,84 @@
+{
+  "name": "fighter_sim_peer",
+  "_doc": "A peer called sim leaves while an NPC carrier has fighters in flight. TypeScript clears their MultiplayerData because the fallback owner is the same string.",
+  "system": "nova:128",
+  "slice": "missions",
+  "ticks": 100,
+  "inputSeed": 3,
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "m0",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:130",
+      "x": -200,
+      "y": 100,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ]
+      ],
+      "target": "foe0"
+    },
+    {
+      "uuid": "foe0",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 700,
+      "y": 300,
+      "rotation": 3,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ]
+      ]
+    }
+  ],
+  "players": [
+    {
+      "uuid": "ben",
+      "peerId": "sim",
+      "shipId": "nova:129",
+      "x": 4000,
+      "y": 4000,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "pilot": {
+        "Credits": {
+          "credits": 90000
+        }
+      }
+    }
+  ],
+  "records": [
+    {
+      "tick": 90,
+      "peerId": "server",
+      "seq": 1,
+      "inputs": [
+        {
+          "kind": "removePeer",
+          "peerId": "sim"
+        }
+      ]
+    }
+  ]
+}

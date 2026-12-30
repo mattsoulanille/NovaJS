@@ -1,0 +1,83 @@
+{
+  "name": "travel_jump_cancel",
+  "_doc": "Travel stage. Two Concord skiffs outside the no-jump radius start their departure jumps at once while Verge Raider corsairs beside them open fire: a skiff disabled mid-sequence has its jump cancelled and stops dead (JumpDisableCancelSystem); the raiders stay (late departAt).",
+  "system": "nova:128",
+  "slice": "travel",
+  "ticks": 1200,
+  "inputSeed": 3,
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 1250,
+      "y": 0,
+      "rotation": 0.0,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 1
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 0,
+      "y": 1250,
+      "rotation": 1.57,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 1
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 1150,
+      "y": 60,
+      "rotation": -0.3,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 60000
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 1150,
+      "y": -60,
+      "rotation": 0.3,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 60000
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 60,
+      "y": 1150,
+      "rotation": 1.3,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 60000
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -60,
+      "y": 1150,
+      "rotation": 1.8,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 60000
+    }
+  ]
+}

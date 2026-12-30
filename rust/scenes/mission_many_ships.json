@@ -1,0 +1,1771 @@
+{
+ "name": "mission_many_ships",
+ "_doc": "Missions stage: a pilot with more special ships than half the 128 Rust has room for. 60 fly with ann, of four missions; a fifth brings nine more in mid-flight, two of them still in hyperspace, and then a sixth one that brings none. Each is in its mission's list and in the room, and counts once.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 400,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "m0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1500,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 0
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1200,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 1
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -900,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 2
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -600,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 3
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 4
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 0,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 5
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m6",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 300,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 6
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m7",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 600,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 7
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m8",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 900,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 8
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m9",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1200,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 9
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m10",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 10
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m11",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1800,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 11
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m12",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1500,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 12
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m13",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1200,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 13
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m14",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -900,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 14
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m15",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -600,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 15
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m16",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 16
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m17",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 0,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 17
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m18",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 300,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 18
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m19",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 600,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 19
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m20",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 900,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 20
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m21",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1200,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 21
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m22",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 22
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m23",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1800,
+   "y": -550,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 23
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m24",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1500,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 24
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m25",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1200,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 25
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m26",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -900,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 26
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m27",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -600,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 27
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m28",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 28
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m29",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 0,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 29
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m30",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 300,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 30
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m31",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 600,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 31
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m32",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 900,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 32
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m33",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1200,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 33
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m34",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 34
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m35",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1800,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 35
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m36",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1500,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 36
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m37",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1200,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 37
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m38",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -900,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 38
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m39",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -600,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 39
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m40",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 40
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m41",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 0,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 41
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m42",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 300,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 42
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m43",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 600,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 43
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m44",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 900,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 44
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m45",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1200,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 45
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m46",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 46
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m47",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1800,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 47
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m48",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1500,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 48
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m49",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1200,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 49
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m50",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -900,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 50
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m51",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -600,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 51
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m52",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 52
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m53",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 0,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 53
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m54",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 300,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 54
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m55",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 600,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 55
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m56",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 900,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 56
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m57",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1200,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 57
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m58",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 58
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "m59",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1800,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 59
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "ann"
+   }
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 10,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 9000
+    }
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 15,
+      "behavior": 1
+     }
+    },
+    {
+     "id": "nova:129",
+     "shipObjective": {
+      "goal": 3,
+      "total": 15,
+      "behavior": 1
+     }
+    },
+    {
+     "id": "nova:130",
+     "shipObjective": {
+      "goal": 3,
+      "total": 15,
+      "behavior": 1
+     }
+    },
+    {
+     "id": "nova:131",
+     "shipObjective": {
+      "goal": 3,
+      "total": 15,
+      "behavior": 1
+     }
+    }
+   ],
+   "keys": [
+    [
+     "attack",
+     150,
+     150
+    ],
+    [
+     "formation",
+     250,
+     250
+    ],
+    [
+     "firePrimary",
+     100,
+     300
+    ]
+   ],
+   "inputs": [
+    [
+     60,
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:132",
+       "mission": {
+        "id": "nova:132",
+        "shipObjective": {
+         "goal": 3,
+         "total": 9,
+         "behavior": 1
+        }
+       },
+       "ships": [
+        {
+         "uuid": "ann-n0",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:130",
+         "x": -1500,
+         "y": 850,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "formation": {
+          "leader": "ann",
+          "slot": 60
+         },
+         "firingGroup": "ann",
+         "hold": "missionGoal",
+         "npcState": {
+          "departAt": 1000000000000000.0
+         },
+         "missionShip": {
+          "mission": "nova:132",
+          "owner": "ann"
+         }
+        },
+        {
+         "uuid": "ann-n1",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:130",
+         "x": -1200,
+         "y": 850,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "formation": {
+          "leader": "ann",
+          "slot": 61
+         },
+         "firingGroup": "ann",
+         "hold": "missionGoal",
+         "npcState": {
+          "departAt": 1000000000000000.0
+         },
+         "missionShip": {
+          "mission": "nova:132",
+          "owner": "ann"
+         }
+        },
+        {
+         "uuid": "ann-n2",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:130",
+         "x": -900,
+         "y": 850,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "formation": {
+          "leader": "ann",
+          "slot": 62
+         },
+         "firingGroup": "ann",
+         "hold": "missionGoal",
+         "npcState": {
+          "departAt": 1000000000000000.0
+         },
+         "missionShip": {
+          "mission": "nova:132",
+          "owner": "ann"
+         }
+        },
+        {
+         "uuid": "ann-n3",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:130",
+         "x": -600,
+         "y": 850,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "formation": {
+          "leader": "ann",
+          "slot": 63
+         },
+         "firingGroup": "ann",
+         "hold": "missionGoal",
+         "npcState": {
+          "departAt": 1000000000000000.0
+         },
+         "missionShip": {
+          "mission": "nova:132",
+          "owner": "ann"
+         }
+        },
+        {
+         "uuid": "ann-n4",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:130",
+         "x": -300,
+         "y": 850,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "formation": {
+          "leader": "ann",
+          "slot": 64
+         },
+         "firingGroup": "ann",
+         "hold": "missionGoal",
+         "npcState": {
+          "departAt": 1000000000000000.0
+         },
+         "missionShip": {
+          "mission": "nova:132",
+          "owner": "ann"
+         }
+        },
+        {
+         "uuid": "ann-n5",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:130",
+         "x": 0,
+         "y": 850,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "formation": {
+          "leader": "ann",
+          "slot": 65
+         },
+         "firingGroup": "ann",
+         "hold": "missionGoal",
+         "npcState": {
+          "departAt": 1000000000000000.0
+         },
+         "missionShip": {
+          "mission": "nova:132",
+          "owner": "ann"
+         }
+        },
+        {
+         "uuid": "ann-n6",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:130",
+         "x": 300,
+         "y": 850,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "formation": {
+          "leader": "ann",
+          "slot": 66
+         },
+         "firingGroup": "ann",
+         "hold": "missionGoal",
+         "npcState": {
+          "departAt": 1000000000000000.0
+         },
+         "missionShip": {
+          "mission": "nova:132",
+          "owner": "ann"
+         }
+        },
+        {
+         "uuid": "ann-n7",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:130",
+         "x": 600,
+         "y": 850,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "formation": {
+          "leader": "ann",
+          "slot": 67
+         },
+         "firingGroup": "ann",
+         "hold": "missionGoal",
+         "npcState": {
+          "departAt": 1000000000000000.0
+         },
+         "missionShip": {
+          "mission": "nova:132",
+          "owner": "ann"
+         },
+         "jumpIn": 2500
+        },
+        {
+         "uuid": "ann-n8",
+         "shipId": "nova:129",
+         "aiType": 3,
+         "govt": "nova:130",
+         "x": 900,
+         "y": 850,
+         "rotation": 0,
+         "vx": 0,
+         "vy": 0,
+         "formation": {
+          "leader": "ann",
+          "slot": 68
+         },
+         "firingGroup": "ann",
+         "hold": "missionGoal",
+         "npcState": {
+          "departAt": 1000000000000000.0
+         },
+         "missionShip": {
+          "mission": "nova:132",
+          "owner": "ann"
+         },
+         "jumpIn": 2500
+        }
+       ]
+      }
+     }
+    ],
+    [
+     90,
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:133",
+       "mission": {
+        "id": "nova:133"
+       },
+       "creditsDelta": 5
+      }
+     }
+    ]
+   ]
+  }
+ ]
+}

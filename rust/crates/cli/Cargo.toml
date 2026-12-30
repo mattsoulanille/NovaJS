@@ -1,0 +1,24 @@
+[package]
+name = "cli"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "nova_sim"
+path = "src/main.rs"
+
+[[bin]] # (with an allocator that counts)
+name = "pilots"
+path = "src/pilots.rs"
+
+[dependencies]
+sim = { path = "../sim" }
+detmath = { path = "../detmath" }
+novaparse = { path = "../novaparse" }
+scene_hulls = { path = "../scene_hulls" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[features]
+systime = ["sim/systime"]
+tiny_lists = ["sim/tiny_lists"] # (rust/tiny.sh only)

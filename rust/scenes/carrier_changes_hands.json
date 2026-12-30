@@ -1,0 +1,414 @@
+{
+ "name": "carrier_changes_hands",
+ "_doc": "A carrier whose fighters are out is taken from its people by Ann, from her by Ben, from Ben by Cy, from Cy by Dee, each for an escort, and at last by Eve, who moves over into it. Each gives its wing other orders.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 900,
+ "inputSeed": 3,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 4000,
+   "y": -4100,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "formation",
+     205,
+     206
+    ],
+    [
+     "attack",
+     212,
+     213
+    ]
+   ],
+   "inputs": [
+    [
+     180,
+     {
+      "kind": "setTarget",
+      "target": "foe"
+     }
+    ],
+    [
+     200,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "ann's",
+       "escort": true
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "q",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:129",
+   "x": 4120,
+   "y": -4100,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "attack",
+     270,
+     271
+    ],
+    [
+     "defend",
+     310,
+     311
+    ]
+   ],
+   "inputs": [
+    [
+     240,
+     {
+      "kind": "setTarget",
+      "target": "foe"
+     }
+    ],
+    [
+     260,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "ben's",
+       "escort": true
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "q",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:129",
+   "x": 4240,
+   "y": -4100,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "attack",
+     336,
+     337
+    ]
+   ],
+   "inputs": [
+    [
+     310,
+     {
+      "kind": "setTarget",
+      "target": "foe"
+     }
+    ],
+    [
+     330,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "cy's",
+       "escort": true
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "q",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "dee",
+   "peerId": "p-dee",
+   "shipId": "nova:129",
+   "x": 4360,
+   "y": -4100,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "attack",
+     410,
+     411
+    ],
+    [
+     "holdPosition",
+     450,
+     451
+    ]
+   ],
+   "inputs": [
+    [
+     380,
+     {
+      "kind": "setTarget",
+      "target": "foe"
+     }
+    ],
+    [
+     400,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "dee's",
+       "escort": true
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "q",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  },
+  {
+   "uuid": "eve",
+   "peerId": "p-eve",
+   "shipId": "nova:129",
+   "x": 4480,
+   "y": -4100,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [
+    [
+     "formation",
+     480,
+     481
+    ],
+    [
+     "returnToBay",
+     560,
+     561
+    ],
+    [
+     "nextSecondary",
+     600,
+     600
+    ],
+    [
+     "fireSecondary",
+     620,
+     700
+    ]
+   ],
+   "inputs": [
+    [
+     450,
+     {
+      "kind": "setTarget",
+      "target": "foe"
+     }
+    ],
+    [
+     470,
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "eve's"
+      }
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "q",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   }
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "q",
+   "shipId": "nova:130",
+   "x": 4300,
+   "y": -3700,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:128",
+   "outfits": [
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ],
+    [
+     "nova:128",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "foe",
+   "shipId": "nova:131",
+   "x": 4900,
+   "y": -3300,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ],
+    [
+     "nova:135",
+     9
+    ]
+   ]
+  },
+  {
+   "uuid": "foe2",
+   "shipId": "nova:131",
+   "x": 5200,
+   "y": -3000,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "npcState": {
+    "aggressor": "q",
+    "aggressorSince": 0
+   },
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ],
+    [
+     "nova:135",
+     9
+    ]
+   ]
+  }
+ ],
+ "records": []
+}

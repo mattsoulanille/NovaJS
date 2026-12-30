@@ -1,0 +1,98 @@
+{
+  "name": "travel_gate",
+  "_doc": "Travel stage in Kestrel (nova:129), which has a working hypergate (sp\u00f6b nova:130, emergence angle 90). The NPCs leave early; the npc spawner (targetCount 5) replaces them, and each respawn of a g\u00f6vt that may use hypergates rolls MAY_GATE_ARRIVAL_CHANCE: a gate arrival is staged on the spawner (gateArrivals, GATE_ARRIVAL_LEAD_MS) and comes out at the gate centre at twice its top speed on the emergence heading, leaving at once (mode 'depart' with departHeading); the rest jump in under the arrival brake.",
+  "system": "nova:129",
+  "slice": "travel",
+  "ticks": 3600,
+  "inputSeed": 9,
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -300,
+      "y": 100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 1000
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -350,
+      "y": -200,
+      "rotation": 0.2,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 2000
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:130",
+      "x": 400,
+      "y": 0,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 3000
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:130",
+      "x": 800,
+      "y": 600,
+      "rotation": 2.4,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 1500
+    }
+  ],
+  "spawner": {
+    "targetCount": 5,
+    "entries": [
+      {
+        "weight": 1,
+        "dude": "nova:130"
+      },
+      {
+        "weight": 1,
+        "dude": {
+          "aiType": 3,
+          "govt": "nova:128",
+          "ships": [
+            {
+              "id": "nova:129",
+              "weight": 2
+            },
+            {
+              "id": "nova:128",
+              "weight": 1
+            }
+          ]
+        }
+      },
+      {
+        "weight": 1,
+        "dude": {
+          "aiType": 3,
+          "govt": "nova:130",
+          "ships": [
+            {
+              "id": "nova:133",
+              "weight": 1
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

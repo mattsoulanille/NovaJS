@@ -1,0 +1,189 @@
+{
+ "name": "player_left_wing",
+ "_doc": "Player escorts stage: a pilot without a respawn blows its ship up and its hired carrier, detached, goes on launching; another carrier's pilot was never there. The fighters get the peer (MultiplayerData) but no PlayerEscort marker, for their chain ends at nobody. When the peer leaves (removePeer) the carriers go with it, and so do the fighters marked in time; the unmarked ones stay, disowned (peer_departure.ts), and turn into orphans.",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 1200,
+ "inputSeed": 1,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "peerId": "alice",
+   "shipId": "nova:128",
+   "x": 200,
+   "y": 250,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "NoRespawn": {}
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "keys": [
+    [
+     "selfDestruct",
+     70,
+     70
+    ],
+    [
+     "selfDestruct",
+     75,
+     75
+    ]
+   ]
+  },
+  {
+   "uuid": "player1",
+   "peerId": "Bea",
+   "shipId": "nova:129",
+   "x": -2000,
+   "y": -2000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 90000
+    }
+   }
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "carrier0",
+   "shipId": "nova:130",
+   "aiType": 0,
+   "govt": null,
+   "x": -100,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hiredBy": "player0",
+   "slot": 0,
+   "owner": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "components": {
+    "EscortCommand": {
+     "command": "attack",
+     "target": "raider0"
+    }
+   },
+   "target": "raider0"
+  },
+  {
+   "uuid": "carrier1",
+   "shipId": "nova:130",
+   "aiType": 0,
+   "govt": null,
+   "x": -100,
+   "y": -1150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hiredBy": "player9",
+   "slot": 0,
+   "owner": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "components": {
+    "EscortCommand": {
+     "command": "attack",
+     "target": "raider1"
+    }
+   },
+   "target": "raider1"
+  },
+  {
+   "uuid": "raider0",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": 300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "target": "carrier0"
+  },
+  {
+   "uuid": "raider1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": -1100,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "target": "carrier1"
+  }
+ ],
+ "records": [
+  {
+   "tick": 300,
+   "peerId": "server",
+   "seq": 900,
+   "inputs": [
+    {
+     "kind": "removePeer",
+     "peerId": "alice"
+    }
+   ]
+  },
+  {
+   "tick": 600,
+   "peerId": "server",
+   "seq": 900,
+   "inputs": [
+    {
+     "kind": "removeEntity",
+     "uuid": "raider1"
+    }
+   ]
+  }
+ ]
+}

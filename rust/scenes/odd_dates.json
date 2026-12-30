@@ -1,0 +1,1624 @@
+{
+ "name": "odd_dates",
+ "_doc": "Dates that no calendar has: months past 12 (30 days each), 0 and below, days past the month's end and below 1, years of 0 and before; and all of them moved on by steps of days. A saved game may say so.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 60,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 100,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": 13,
+     "month": 14,
+     "year": 1177
+    }
+   }
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:129",
+   "x": 300,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": 5,
+     "month": 0,
+     "year": 1176
+    }
+   }
+  },
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:129",
+   "x": 500,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": 28,
+     "month": -3,
+     "year": 1177
+    }
+   }
+  },
+  {
+   "uuid": "dee",
+   "peerId": "p-dee",
+   "shipId": "nova:129",
+   "x": 700,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": 400,
+     "month": 2,
+     "year": 1200
+    }
+   }
+  },
+  {
+   "uuid": "eve",
+   "peerId": "p-eve",
+   "shipId": "nova:129",
+   "x": 900,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": -50,
+     "month": 2,
+     "year": 1100
+    }
+   }
+  },
+  {
+   "uuid": "fay",
+   "peerId": "p-fay",
+   "shipId": "nova:129",
+   "x": 1100,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": 1,
+     "month": 3,
+     "year": -4
+    }
+   }
+  },
+  {
+   "uuid": "gus",
+   "peerId": "p-gus",
+   "shipId": "nova:129",
+   "x": 1300,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": 1,
+     "month": 1,
+     "year": 0
+    }
+   }
+  },
+  {
+   "uuid": "hal",
+   "peerId": "p-hal",
+   "shipId": "nova:129",
+   "x": 1500,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": 31,
+     "month": 13,
+     "year": 2000
+    }
+   }
+  },
+  {
+   "uuid": "ida",
+   "peerId": "p-ida",
+   "shipId": "nova:129",
+   "x": 1700,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": 30,
+     "month": 99,
+     "year": 1177
+    }
+   }
+  },
+  {
+   "uuid": "jon",
+   "peerId": "p-jon",
+   "shipId": "nova:129",
+   "x": 1900,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    },
+    "GameDate": {
+     "day": 29,
+     "month": 2,
+     "year": 1176
+    }
+   }
+  }
+ ],
+ "records": [
+  {
+   "tick": 5,
+   "peerId": "p-ann",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "peerId": "p-ben",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "peerId": "p-cy",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "peerId": "p-dee",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "peerId": "p-eve",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "peerId": "p-fay",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "peerId": "p-gus",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "peerId": "p-hal",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "peerId": "p-ida",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 5,
+   "peerId": "p-jon",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-ann",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-ben",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-cy",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-dee",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-eve",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-fay",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-gus",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-hal",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-ida",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 9,
+   "peerId": "p-jon",
+   "seq": 2,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-ann",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-ben",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-cy",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-dee",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-eve",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-fay",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-gus",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-hal",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-ida",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 13,
+   "peerId": "p-jon",
+   "seq": 3,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 0
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-ann",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-ben",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-cy",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-dee",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-eve",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-fay",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-gus",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-hal",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-ida",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 17,
+   "peerId": "p-jon",
+   "seq": 4,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 30
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-ann",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-ben",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-cy",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-dee",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-eve",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-fay",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-gus",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-hal",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-ida",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "p-jon",
+   "seq": 5,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 365
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-ann",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-ben",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-cy",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-dee",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-eve",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-fay",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-gus",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-hal",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-ida",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 25,
+   "peerId": "p-jon",
+   "seq": 6,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-ann",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-ben",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-cy",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-dee",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-eve",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-fay",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-gus",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-hal",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-ida",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 29,
+   "peerId": "p-jon",
+   "seq": 7,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 400
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-ann",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-ben",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-cy",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-dee",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-eve",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-fay",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-gus",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-hal",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-ida",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 33,
+   "peerId": "p-jon",
+   "seq": 8,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": -3
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-ann",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-ben",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-cy",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-dee",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-eve",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-fay",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-gus",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-hal",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-ida",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 37,
+   "peerId": "p-jon",
+   "seq": 9,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 59
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-ann",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-ben",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-cy",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-dee",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-eve",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-fay",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-gus",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-hal",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-ida",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  },
+  {
+   "tick": 41,
+   "peerId": "p-jon",
+   "seq": 10,
+   "inputs": [
+    {
+     "kind": "refuseMission",
+     "refused": {
+      "missionId": "nova:300",
+      "dateDelta": 1000
+     }
+    }
+   ]
+  }
+ ]
+}

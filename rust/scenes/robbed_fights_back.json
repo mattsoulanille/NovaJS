@@ -1,0 +1,147 @@
+{
+ "name": "robbed_fights_back",
+ "_doc": "Missions stage, no pilot in the room. A ship with Credits and a repair system is robbed as a hulk (npc/let_go.ts: `pacifiedFrom` names it), gets up and opens fire. Until it hits its robber that one is no foe of its: a round that splits towards the nearest hostile passes it over (hostility.ts). The hit ends the reprieve (npc_targeting.ts `provoke`). Fails without any one of the three places that ask who was let go: is_iff_hostile, provoke_ship on the ship hit, HitFacts::pacified.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1800,
+ "inputSeed": 3,
+ "rngSeed": 19,
+ "ships": [],
+ "players": [],
+ "npcs": [
+  {
+   "uuid": "rich",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 900,
+   "shield": 0,
+   "outfits": [
+    [
+     "nova:171",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:133",
+     1
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 0,
+      "total": 2
+     }
+    }
+   ],
+   "credits": 7470,
+   "npcState": {
+    "aggressor": "thief",
+    "aggressorSince": 0
+   },
+   "cargo": [
+    [
+     "food",
+     12
+    ]
+   ]
+  },
+  {
+   "uuid": "thief",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 76,
+   "y": -88,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 3000,
+   "armor": 3000
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true,
+     "xenophobic": true
+    }
+   }
+  },
+  "Ship": {
+   "nova:129": {
+    "physics": {
+     "armor": 4000
+    }
+   }
+  },
+  "Weapon": {
+   "nova:128": {
+    "damage": {
+     "shield": 1,
+     "armor": 1
+    },
+    "submunitions": [
+     {
+      "id": "nova:142",
+      "count": 1,
+      "theta": 0,
+      "limit": 0,
+      "fireAtNearest": true,
+      "subIfExpire": true
+     }
+    ],
+    "shotDuration": 150
+   },
+   "nova:131": {
+    "damage": {
+     "shield": 1,
+     "armor": 1
+    },
+    "submunitions": [],
+    "shotDuration": 300,
+    "reload": 400
+   },
+   "nova:132": {
+    "damage": {
+     "shield": 1,
+     "armor": 1
+    }
+   },
+   "nova:133": {
+    "damage": {
+     "shield": 1,
+     "armor": 1
+    }
+   },
+   "nova:135": {
+    "damage": {
+     "shield": 1,
+     "armor": 1
+    }
+   },
+   "nova:142": {
+    "damage": {
+     "shield": 1,
+     "armor": 1
+    },
+    "submunitions": []
+   }
+  }
+ }
+}

@@ -1,0 +1,677 @@
+{
+ "name": "dock_and_sell",
+ "_doc": "Six pilots call their fighter home, and a captured one flies to them. The fighters are aboard in tick 261, the prizes in tick 490. Ann, Ben and Cy release them, Dee, Eve and Fay sell them: two ticks before the ship is gone, one before, and in the very one.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 560,
+ "inputSeed": 3,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:130",
+   "x": -2500,
+   "y": -1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 1000
+    }
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     100
+    ],
+    [
+     "returnToBay",
+     260,
+     260
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:130",
+   "x": 0,
+   "y": -1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 1000
+    }
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     100
+    ],
+    [
+     "returnToBay",
+     260,
+     260
+    ]
+   ]
+  },
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:130",
+   "x": 2500,
+   "y": -1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 1000
+    }
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     100
+    ],
+    [
+     "returnToBay",
+     260,
+     260
+    ]
+   ]
+  },
+  {
+   "uuid": "dee",
+   "peerId": "p-dee",
+   "shipId": "nova:130",
+   "x": -2500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 1000
+    }
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     100
+    ],
+    [
+     "returnToBay",
+     260,
+     260
+    ]
+   ]
+  },
+  {
+   "uuid": "eve",
+   "peerId": "p-eve",
+   "shipId": "nova:130",
+   "x": 0,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 1000
+    }
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     100
+    ],
+    [
+     "returnToBay",
+     260,
+     260
+    ]
+   ]
+  },
+  {
+   "uuid": "fay",
+   "peerId": "p-fay",
+   "shipId": "nova:130",
+   "x": 2500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 1000
+    }
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     100
+    ],
+    [
+     "returnToBay",
+     260,
+     260
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "ann-prize",
+   "shipId": "nova:131",
+   "x": -1600,
+   "y": -600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "marks": [
+    "CollectableEscort",
+    "ReturnComponent",
+    "ReturnWhenTargetRemoved"
+   ],
+   "hiredBy": "ann",
+   "slot": 0,
+   "owner": "p-ann",
+   "components": {
+    "PlayerEscort": {
+     "player": "ann",
+     "parent": "ann",
+     "provenance": "captured",
+     "deal": {
+      "kind": "none"
+     }
+    },
+    "Source": "ann",
+    "BayFighterComponent": {
+     "bayWeaponId": "nova:133"
+    }
+   }
+  },
+  {
+   "uuid": "ben-prize",
+   "shipId": "nova:131",
+   "x": 900,
+   "y": -600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "marks": [
+    "CollectableEscort",
+    "ReturnComponent",
+    "ReturnWhenTargetRemoved"
+   ],
+   "hiredBy": "ben",
+   "slot": 0,
+   "owner": "p-ben",
+   "components": {
+    "PlayerEscort": {
+     "player": "ben",
+     "parent": "ben",
+     "provenance": "captured",
+     "deal": {
+      "kind": "none"
+     }
+    },
+    "Source": "ben",
+    "BayFighterComponent": {
+     "bayWeaponId": "nova:133"
+    }
+   }
+  },
+  {
+   "uuid": "cy-prize",
+   "shipId": "nova:131",
+   "x": 3400,
+   "y": -600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "marks": [
+    "CollectableEscort",
+    "ReturnComponent",
+    "ReturnWhenTargetRemoved"
+   ],
+   "hiredBy": "cy",
+   "slot": 0,
+   "owner": "p-cy",
+   "components": {
+    "PlayerEscort": {
+     "player": "cy",
+     "parent": "cy",
+     "provenance": "captured",
+     "deal": {
+      "kind": "none"
+     }
+    },
+    "Source": "cy",
+    "BayFighterComponent": {
+     "bayWeaponId": "nova:133"
+    }
+   }
+  },
+  {
+   "uuid": "dee-prize",
+   "shipId": "nova:131",
+   "x": -1600,
+   "y": 2400,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "marks": [
+    "CollectableEscort",
+    "ReturnComponent",
+    "ReturnWhenTargetRemoved"
+   ],
+   "hiredBy": "dee",
+   "slot": 0,
+   "owner": "p-dee",
+   "components": {
+    "PlayerEscort": {
+     "player": "dee",
+     "parent": "dee",
+     "provenance": "captured",
+     "deal": {
+      "kind": "none"
+     }
+    },
+    "Source": "dee",
+    "BayFighterComponent": {
+     "bayWeaponId": "nova:133"
+    }
+   }
+  },
+  {
+   "uuid": "eve-prize",
+   "shipId": "nova:131",
+   "x": 900,
+   "y": 2400,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "marks": [
+    "CollectableEscort",
+    "ReturnComponent",
+    "ReturnWhenTargetRemoved"
+   ],
+   "hiredBy": "eve",
+   "slot": 0,
+   "owner": "p-eve",
+   "components": {
+    "PlayerEscort": {
+     "player": "eve",
+     "parent": "eve",
+     "provenance": "captured",
+     "deal": {
+      "kind": "none"
+     }
+    },
+    "Source": "eve",
+    "BayFighterComponent": {
+     "bayWeaponId": "nova:133"
+    }
+   }
+  },
+  {
+   "uuid": "fay-prize",
+   "shipId": "nova:131",
+   "x": 3400,
+   "y": 2400,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "marks": [
+    "CollectableEscort",
+    "ReturnComponent",
+    "ReturnWhenTargetRemoved"
+   ],
+   "hiredBy": "fay",
+   "slot": 0,
+   "owner": "p-fay",
+   "components": {
+    "PlayerEscort": {
+     "player": "fay",
+     "parent": "fay",
+     "provenance": "captured",
+     "deal": {
+      "kind": "none"
+     }
+    },
+    "Source": "fay",
+    "BayFighterComponent": {
+     "bayWeaponId": "nova:133"
+    }
+   }
+  }
+ ],
+ "records": [
+  {
+   "tick": 259,
+   "peerId": "p-ann",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "releaseEscort",
+      "target": "nova:128:bay:p-ann:0"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 488,
+   "peerId": "p-ann",
+   "seq": 101,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "releaseEscort",
+      "target": "ann-prize"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 260,
+   "peerId": "p-ben",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "releaseEscort",
+      "target": "nova:128:bay:p-ben:1"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 489,
+   "peerId": "p-ben",
+   "seq": 101,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "releaseEscort",
+      "target": "ben-prize"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 261,
+   "peerId": "p-cy",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "releaseEscort",
+      "target": "nova:128:bay:p-cy:2"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 490,
+   "peerId": "p-cy",
+   "seq": 101,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "releaseEscort",
+      "target": "cy-prize"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 259,
+   "peerId": "p-dee",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "queueSale",
+      "target": "nova:128:bay:p-dee:3"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 400,
+   "peerId": "p-dee",
+   "seq": 101,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "queueSale",
+      "target": "dee-prize"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 488,
+   "peerId": "p-dee",
+   "seq": 102,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "cancelSale",
+      "target": "dee-prize"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 260,
+   "peerId": "p-eve",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "queueSale",
+      "target": "nova:128:bay:p-eve:4"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 489,
+   "peerId": "p-eve",
+   "seq": 101,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "queueSale",
+      "target": "eve-prize"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 261,
+   "peerId": "p-fay",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "queueSale",
+      "target": "nova:128:bay:p-fay:5"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 490,
+   "peerId": "p-fay",
+   "seq": 101,
+   "inputs": [
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "queueSale",
+      "target": "fay-prize"
+     }
+    }
+   ]
+  }
+ ]
+}

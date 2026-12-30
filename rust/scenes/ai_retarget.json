@@ -1,0 +1,87 @@
+{
+  "name": "ai_retarget",
+  "_doc": "AI stage. A Concord corsair (npc0) among four Verge Raider motes at different ranges: it kills the nearest, then retargets the next nearest (chooseNearest) each time its target dies. An Amber Compact corsair (npc5, the Concord's ally) starts out of engage range and is drawn in by the allied-defence rule (provoke after 20 s of attack) or the xenophobe clause. An input-driven puppet skiff (ship0, no govt) is hunted by the raiders (alwaysAttacksPlayer) and its stray shots provoke the xenophobic raiders (NpcAggressionSystem).",
+  "system": "nova:128",
+  "slice": "ai",
+  "ticks": 1800,
+  "inputSeed": 5,
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:128",
+      "x": -300,
+      "y": -500,
+      "rotation": 0.3,
+      "vx": 0,
+      "vy": 0
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 0,
+      "y": 0,
+      "rotation": 0.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 350,
+      "y": 0,
+      "rotation": 3.0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -600,
+      "y": 300,
+      "rotation": -1.0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 0,
+      "y": -900,
+      "rotation": 1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 1400,
+      "y": 800,
+      "rotation": 2.5,
+      "vx": -20,
+      "vy": 0
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:130",
+      "x": 7000,
+      "y": 0,
+      "rotation": 3.1,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

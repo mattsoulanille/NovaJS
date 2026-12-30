@@ -1,0 +1,115 @@
+{
+ "name": "spawner_pers",
+ "_doc": "encounters stage. The spawner's pers table: a roll before every traffic spawn (5% at most), activeOn against the latched bits (b9 set), even shares; a person flies under its own name with PersComponent and its Booty (credits, a grant), one of them held for a mission offer (SystemHold 'shipOffer': past its departAt it stays), and is never in the system twice. rngSeed picks a run where people come.",
+ "system": "nova:128",
+ "slice": "encounters",
+ "ticks": 5400,
+ "inputSeed": 5,
+ "rngSeed": 17,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1000
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": -200,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 2500
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 600,
+   "y": -400,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 4000
+  }
+ ],
+ "spawner": {
+  "targetCount": 14,
+  "spawnBits": [
+   9
+  ],
+  "avgShips": 14,
+  "entries": [
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ],
+  "persEntries": [
+   {
+    "id": "nova:128",
+    "name": "Oda Finch",
+    "subtitle": "of the Shoals",
+    "ship": "nova:129",
+    "govt": "nova:128",
+    "aiType": 3,
+    "chance": 100,
+    "evenShare": true,
+    "activeOn": "b9",
+    "credits": 4000,
+    "holdsForOffer": true
+   },
+   {
+    "id": "nova:129",
+    "name": "Nobody",
+    "subtitle": "of the Shoals",
+    "ship": "nova:129",
+    "govt": "nova:128",
+    "aiType": 3,
+    "chance": 100,
+    "evenShare": true,
+    "activeOn": "!b9"
+   },
+   {
+    "id": "nova:130",
+    "name": "Ivo Tarn",
+    "subtitle": "of the Shoals",
+    "ship": "nova:129",
+    "govt": "nova:128",
+    "aiType": 3,
+    "chance": 100,
+    "evenShare": true,
+    "credits": 250,
+    "grant": {
+     "outfits": [
+      "nova:136",
+      "nova:137"
+     ],
+     "count": 2,
+     "chance": 40
+    }
+   }
+  ]
+ }
+}

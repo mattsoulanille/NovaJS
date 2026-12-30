@@ -1,0 +1,177 @@
+{
+ "name": "spawn_derelicts",
+ "_doc": "Escorts stage, spawned g\u00f6vts that start disabled (Flags 0x0800): each ship is a hulk from its first tick, with full shield and armour, and never repairs itself. A d\u00fcde's jumps in (it coasts to a stop under the arrival brake) or comes out of the gate, a fl\u00ebt's lead and its escorts alike, a carrier with its bays shut, a p\u00ebrs held for its offer. Raiders board them and never take them; an enemy shoots them apart, which takes the whole hull.",
+ "system": "nova:129",
+ "slice": "escorts",
+ "ticks": 5400,
+ "inputSeed": 7,
+ "rngSeed": 33,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "d0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": 300,
+   "y": 200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 700,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -900,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "c0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 1500,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     4
+    ],
+    [
+     "nova:129",
+     2
+    ],
+    [
+     "nova:130",
+     20
+    ]
+   ],
+   "command": {
+    "command": "attack",
+    "target": "d0"
+   }
+  }
+ ],
+ "spawner": {
+  "targetCount": 14,
+  "avgShips": 14,
+  "entries": [
+   {
+    "weight": 3,
+    "dude": {
+     "aiType": 1,
+     "govt": "nova:131",
+     "ships": [
+      {
+       "id": "nova:128",
+       "weight": 1
+      },
+      {
+       "id": "nova:132",
+       "weight": 1
+      }
+     ],
+     "booty": 3
+    }
+   },
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:131",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 2
+      },
+      {
+       "id": "nova:131",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 3,
+    "fleet": {
+     "leadShip": "nova:130",
+     "govt": "nova:131",
+     "escorts": [
+      {
+       "id": "nova:129",
+       "min": 1,
+       "max": 1
+      },
+      {
+       "id": "nova:128",
+       "min": 1,
+       "max": 2
+      }
+     ]
+    }
+   }
+  ],
+  "persEntries": [
+   {
+    "id": "nova:128",
+    "name": "Oda Finch",
+    "subtitle": "of the Shoals",
+    "ship": "nova:129",
+    "govt": "nova:131",
+    "aiType": 3,
+    "chance": 100,
+    "credits": 4000,
+    "holdsForOffer": true
+   },
+   {
+    "id": "nova:129",
+    "name": "Ivo Tarn",
+    "subtitle": "of the Shoals",
+    "ship": "nova:128",
+    "govt": "nova:131",
+    "aiType": 1,
+    "chance": 100
+   }
+  ]
+ },
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true,
+     "xenophobic": true
+    }
+   }
+  },
+  "Planet": {
+   "nova:137": {
+    "gate": {
+     "kind": "hypergate",
+     "destinations": [
+      "nova:131"
+     ],
+     "emergenceAngle": null
+    }
+   }
+  }
+ }
+}

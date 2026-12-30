@@ -1,0 +1,417 @@
+{
+ "name": "mission_leaves",
+ "_doc": "Missions stage: a pilot whose connection ends: its missions' ships are nobody's to fly for (escorts stay, foes go home), and its hired escorts go; a pilot comes in with missions, records, ranks and a contraband scan, on the clock of the world it came from, and its missions' ships with it know it again.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 2400,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "g0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -100,
+   "y": 60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 0
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "g1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -100,
+   "y": -60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ann",
+    "slot": 1
+   },
+   "firingGroup": "ann",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "f0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "target": "ann",
+   "npcState": {
+    "aggressor": "ann"
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "ann",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": -700,
+   "y": 600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "rescue",
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "x0",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 700,
+   "y": 700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "ann",
+    "aux": true
+   }
+  },
+  {
+   "uuid": "u0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 700,
+   "y": -700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:999",
+    "owner": "ann",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "ha",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": null,
+   "x": -150,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hiredBy": "ann",
+   "slot": 2,
+   "owner": "p-ann"
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1000,
+   "y": 700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "ben",
+    "slot": 0
+   },
+   "firingGroup": "ben",
+   "hold": "missionGoal",
+   "npcState": {
+    "departAt": 1000000000000000.0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ben"
+   }
+  },
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 600,
+   "y": 300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "j0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 300,
+   "y": 1300,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "jumpIn": 9000,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   }
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -300,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 10,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": []
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 2
+     }
+    },
+    {
+     "id": "nova:129",
+     "shipObjective": {
+      "goal": 0,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:130",
+     "shipObjective": {
+      "goal": 5,
+      "total": 1
+     }
+    }
+   ],
+   "random": {
+    "fire": 0.5,
+    "target": 1
+   }
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:128",
+   "x": -900,
+   "y": 600,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": []
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 1
+     }
+    }
+   ],
+   "random": {
+    "fire": 0.5,
+    "target": 1
+   },
+   "inputs": [
+    [
+     900,
+     {
+      "kind": "removeEntity",
+      "uuid": "ben"
+     }
+    ]
+   ]
+  }
+ ],
+ "arrivals": [
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:129",
+   "x": 900,
+   "y": -900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -3
+     ],
+     [
+      "nova:129",
+      9
+     ]
+    ],
+    "CombatRating": {
+     "kills": 40
+    },
+    "ActiveRanksComponent": [
+     "nova:129"
+    ],
+    "AggressionSuppressGovtsComponent": [
+     "nova:129"
+    ],
+    "ContrabandScanned": {
+     "at": 5000,
+     "hostile": "nova:128",
+     "found": [
+      "outfit:nova:141"
+     ]
+    },
+    "ControlBitsComponent": [
+     1,
+     2
+    ],
+    "GameDate": {
+     "day": 1,
+     "month": 1,
+     "year": 1177
+    },
+    "PendingMissionNotices": [
+     {
+      "missionId": "nova:131",
+      "missionName": "M",
+      "type": "failed",
+      "text": "lost it"
+     }
+    ]
+   },
+   "tick": 500,
+   "steps": 40,
+   "leftAt": 300,
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 1,
+      "live": [
+       [
+        "gone",
+        {}
+       ]
+      ]
+     }
+    },
+    {
+     "id": "nova:140",
+     "cargoType": 1,
+     "cargoQty": 2,
+     "cargoLoaded": true
+    }
+   ],
+   "cargo": [
+    [
+     "mission:nova:140",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 300,
+   "y": 0,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": []
+   },
+   "tick": 1500,
+   "steps": 10,
+   "leftAt": null,
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 2
+     }
+    }
+   ]
+  }
+ ],
+ "records": [
+  {
+   "tick": 700,
+   "peerId": "server",
+   "seq": 900,
+   "inputs": [
+    {
+     "kind": "removePeer",
+     "peerId": "p-ann"
+    }
+   ]
+  }
+ ]
+}

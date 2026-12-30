@@ -1,0 +1,191 @@
+{
+ "name": "npc_credits",
+ "_doc": "Missions stage, no pilot in the room. Hulks of npcs that have Credits (they hold missions) are robbed as a pilot's is (npc_plunder_board.ts: a draw for the hold, one for the purse), not taken over: the plunderer lets its victim go, so what flies with the victim no longer sees a foe in it. One has a hold full of goods and two escorts, one a purse alone, one no Credits (it is captured).",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 2400,
+ "inputSeed": 3,
+ "rngSeed": 5,
+ "ships": [],
+ "players": [],
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true,
+     "xenophobic": true
+    }
+   }
+  }
+ },
+ "npcs": [
+  {
+   "uuid": "rich",
+   "shipId": "nova:130",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "shield": 0,
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 0,
+      "total": 2
+     }
+    }
+   ],
+   "credits": 7470,
+   "cargo": [
+    [
+     "food",
+     12
+    ],
+    [
+     "metal",
+     5
+    ]
+   ]
+  },
+  {
+   "uuid": "guard0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 3300,
+   "y": -240,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:133",
+     1
+    ]
+   ],
+   "formation": {
+    "leader": "rich",
+    "slot": 0
+   },
+   "command": {
+    "command": "defend"
+   },
+   "shield": 400,
+   "armor": 900
+  },
+  {
+   "uuid": "guard1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 3400,
+   "y": 220,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:131",
+     1
+    ]
+   ],
+   "formation": {
+    "leader": "rich",
+    "slot": 1
+   },
+   "command": {
+    "command": "defend"
+   },
+   "shield": 400,
+   "armor": 900
+  },
+  {
+   "uuid": "thief",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 300,
+   "y": 100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 3000,
+   "armor": 3000
+  },
+  {
+   "uuid": "purse",
+   "shipId": "nova:130",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -4000,
+   "y": 3000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "shield": 0,
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 0,
+      "total": 2
+     }
+    }
+   ],
+   "credits": 350.75
+  },
+  {
+   "uuid": "thief2",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -3700,
+   "y": 3100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 900,
+   "armor": 900
+  },
+  {
+   "uuid": "poor",
+   "shipId": "nova:130",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 4000,
+   "y": -3000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "shield": 0
+  },
+  {
+   "uuid": "thief3",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 4300,
+   "y": -2900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 900,
+   "armor": 900
+  }
+ ]
+}

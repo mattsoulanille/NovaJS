@@ -1,0 +1,199 @@
+{
+ "name": "missiles110",
+ "_doc": "The benchmark scene missiles110 (rust/bench/gen_scenes.mjs makeMissileScene) as a parity scene, compacted: 110 NPC warships in a rock field, hundreds of fused, jammable missiles, flak with proximity fuses.",
+ "system": "nova:130",
+ "slice": "player",
+ "ticks": 600,
+ "inputSeed": 5110,
+ "patches": {
+  "System": {
+   "nova:130": {
+    "asteroids": 2
+   }
+  },
+  "Outfit": {
+   "nova:141": {
+    "jamming": [
+     40,
+     0,
+     0,
+     0
+    ]
+   },
+   "nova:142": {
+    "jamming": [
+     0,
+     40,
+     0,
+     0
+    ]
+   },
+   "nova:130": {
+    "physics": {
+     "freeMass": 0
+    }
+   },
+   "nova:177": {
+    "physics": {
+     "freeMass": 0,
+     "acceleration": 0,
+     "turnRate": 0
+    }
+   }
+  },
+  "Weapon": {
+   "nova:128": {
+    "proxRadius": 6
+   },
+   "nova:131": {
+    "proxRadius": 6
+   },
+   "nova:132": {
+    "proxRadius": 40
+   },
+   "nova:129": {
+    "proxRadius": 40,
+    "reload": 600,
+    "shotDuration": 4500,
+    "shotSpeed": 360,
+    "physics": {
+     "speed": 360
+    },
+    "jamVulnerabilities": [
+     80,
+     0,
+     0,
+     0
+    ],
+    "seeker": {
+     "decoyedByAsteroids": true
+    }
+   },
+   "nova:161": {
+    "shotDuration": 5000,
+    "jamVulnerabilities": [
+     0,
+     80,
+     0,
+     0
+    ],
+    "seeker": {
+     "passOverAsteroids": true
+    }
+   }
+  }
+ },
+ "ships": [],
+ "npcs": [
+  {"uuid":"npc0","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-531.57,"y":-481.29,"rotation":2.53,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc1","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-423.62,"y":-463.47,"rotation":2.8,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc2","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-306.95,"y":-478.58,"rotation":-0.48,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc3","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-200.42,"y":-468.89,"rotation":-0.07,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc4","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-111.92,"y":-476.73,"rotation":3.02,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc5","shipId":"nova:131","aiType":3,"govt":"nova:129","x":9.31,"y":-463.23,"rotation":3.06,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc6","shipId":"nova:130","aiType":3,"govt":"nova:128","x":96.07,"y":-480.01,"rotation":-0.36,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc7","shipId":"nova:130","aiType":3,"govt":"nova:129","x":215.54,"y":-470.66,"rotation":-0.86,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc8","shipId":"nova:131","aiType":3,"govt":"nova:128","x":309.62,"y":-476.33,"rotation":-1.25,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc9","shipId":"nova:131","aiType":3,"govt":"nova:129","x":411.53,"y":-464.78,"rotation":-3.12,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc10","shipId":"nova:130","aiType":3,"govt":"nova:128","x":527.98,"y":-478.01,"rotation":1.03,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc11","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-522.27,"y":-364.95,"rotation":-0.78,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc12","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-419.3,"y":-371.2,"rotation":3.04,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc13","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-311.89,"y":-364.65,"rotation":-1.3,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc14","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-201.17,"y":-363.49,"rotation":1.28,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc15","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-109.34,"y":-365.61,"rotation":0.2,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc16","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-9.05,"y":-359.81,"rotation":-0.84,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc17","shipId":"nova:131","aiType":3,"govt":"nova:129","x":103.11,"y":-364.94,"rotation":1.26,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc18","shipId":"nova:130","aiType":3,"govt":"nova:128","x":203.7,"y":-369.48,"rotation":0.42,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc19","shipId":"nova:130","aiType":3,"govt":"nova:129","x":316.78,"y":-357.03,"rotation":-0.42,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc20","shipId":"nova:131","aiType":3,"govt":"nova:128","x":424.76,"y":-357.23,"rotation":0.23,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc21","shipId":"nova:131","aiType":3,"govt":"nova:129","x":533.49,"y":-363.84,"rotation":2.38,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc22","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-532.23,"y":-268.71,"rotation":-0.87,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc23","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-410.28,"y":-252.21,"rotation":2.05,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc24","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-309.9,"y":-268.74,"rotation":2.46,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc25","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-219.06,"y":-264.64,"rotation":0.03,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc26","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-106.57,"y":-259.46,"rotation":2.98,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc27","shipId":"nova:130","aiType":3,"govt":"nova:129","x":8.13,"y":-259.67,"rotation":0.42,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc28","shipId":"nova:131","aiType":3,"govt":"nova:128","x":102.88,"y":-265.06,"rotation":1.24,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc29","shipId":"nova:131","aiType":3,"govt":"nova:129","x":214.09,"y":-260.25,"rotation":1.93,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc30","shipId":"nova:130","aiType":3,"govt":"nova:128","x":310.69,"y":-255.08,"rotation":2.43,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc31","shipId":"nova:130","aiType":3,"govt":"nova:129","x":410.86,"y":-255.27,"rotation":-0.48,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc32","shipId":"nova:131","aiType":3,"govt":"nova:128","x":530.8,"y":-268.95,"rotation":-1.82,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc33","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-517.11,"y":-153.84,"rotation":-2.98,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc34","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-422.86,"y":-148.84,"rotation":-1.96,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc35","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-307.36,"y":-162.14,"rotation":-2.05,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc36","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-215.46,"y":-158.05,"rotation":2.22,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc37","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-114.97,"y":-163.52,"rotation":-2.71,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc38","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-7.44,"y":-163.93,"rotation":-1.38,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc39","shipId":"nova:130","aiType":3,"govt":"nova:129","x":110.3,"y":-166.95,"rotation":2.19,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc40","shipId":"nova:131","aiType":3,"govt":"nova:128","x":213.5,"y":-151.45,"rotation":-2.06,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc41","shipId":"nova:131","aiType":3,"govt":"nova:129","x":319.85,"y":-150.22,"rotation":-0.63,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc42","shipId":"nova:130","aiType":3,"govt":"nova:128","x":424.63,"y":-155.65,"rotation":2.53,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc43","shipId":"nova:130","aiType":3,"govt":"nova:129","x":528.55,"y":-163.43,"rotation":-1.18,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc44","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-531.48,"y":-42.31,"rotation":2.83,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc45","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-423.89,"y":-45,"rotation":2.37,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc46","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-315.51,"y":-52.51,"rotation":-2.05,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc47","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-216.04,"y":-43.48,"rotation":-0.3,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc48","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-97.62,"y":-47.98,"rotation":-1.48,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc49","shipId":"nova:131","aiType":3,"govt":"nova:129","x":5.01,"y":-48.53,"rotation":-0.97,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc50","shipId":"nova:130","aiType":3,"govt":"nova:128","x":105.98,"y":-42.51,"rotation":2.1,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc51","shipId":"nova:130","aiType":3,"govt":"nova:129","x":215.7,"y":-43.37,"rotation":3.06,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc52","shipId":"nova:131","aiType":3,"govt":"nova:128","x":323.39,"y":-49.68,"rotation":-0.66,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc53","shipId":"nova:131","aiType":3,"govt":"nova:129","x":419.09,"y":-51.88,"rotation":0.76,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc54","shipId":"nova:130","aiType":3,"govt":"nova:128","x":519.51,"y":-51.8,"rotation":2.76,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc55","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-520.39,"y":56.86,"rotation":2.02,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc56","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-423.95,"y":61.16,"rotation":0.6,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc57","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-312.51,"y":61.96,"rotation":-0.84,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc58","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-216.23,"y":54.7,"rotation":0.01,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc59","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-98.34,"y":47.08,"rotation":-0.76,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc60","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-7.3,"y":59.36,"rotation":0.83,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc61","shipId":"nova:131","aiType":3,"govt":"nova:129","x":105.34,"y":62.17,"rotation":-1.99,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc62","shipId":"nova:130","aiType":3,"govt":"nova:128","x":210.89,"y":50.48,"rotation":-2.55,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc63","shipId":"nova:130","aiType":3,"govt":"nova:129","x":322.67,"y":48.1,"rotation":3.05,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc64","shipId":"nova:131","aiType":3,"govt":"nova:128","x":415.2,"y":62.16,"rotation":-0.84,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc65","shipId":"nova:131","aiType":3,"govt":"nova:129","x":528.86,"y":45.39,"rotation":-1.87,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc66","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-520.49,"y":157.73,"rotation":-0.34,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc67","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-428.91,"y":159.1,"rotation":0,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc68","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-314.43,"y":163.73,"rotation":-1.92,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc69","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-203.51,"y":149.05,"rotation":1.93,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc70","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-97.57,"y":153.45,"rotation":0.4,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc71","shipId":"nova:130","aiType":3,"govt":"nova:129","x":0.24,"y":149.12,"rotation":0.71,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc72","shipId":"nova:131","aiType":3,"govt":"nova:128","x":109.1,"y":150.82,"rotation":2.57,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc73","shipId":"nova:131","aiType":3,"govt":"nova:129","x":204.63,"y":161.23,"rotation":2.2,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc74","shipId":"nova:130","aiType":3,"govt":"nova:128","x":306.13,"y":164.22,"rotation":1.22,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc75","shipId":"nova:130","aiType":3,"govt":"nova:129","x":428.39,"y":154.43,"rotation":1.39,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc76","shipId":"nova:131","aiType":3,"govt":"nova:128","x":528.46,"y":158.39,"rotation":-1.65,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc77","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-520.51,"y":268.1,"rotation":0.76,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc78","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-410.68,"y":270.91,"rotation":2.03,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc79","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-322.09,"y":267.98,"rotation":-1.73,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc80","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-214.29,"y":255.68,"rotation":-1.89,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc81","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-113.48,"y":259.93,"rotation":-2.91,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc82","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-1.25,"y":255.85,"rotation":-0.2,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc83","shipId":"nova:130","aiType":3,"govt":"nova:129","x":102.95,"y":268.87,"rotation":1.14,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc84","shipId":"nova:131","aiType":3,"govt":"nova:128","x":211.71,"y":257.14,"rotation":-3,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc85","shipId":"nova:131","aiType":3,"govt":"nova:129","x":320.05,"y":253.13,"rotation":-2.53,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc86","shipId":"nova:130","aiType":3,"govt":"nova:128","x":416.72,"y":260.05,"rotation":-1.41,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc87","shipId":"nova:130","aiType":3,"govt":"nova:129","x":515.64,"y":272.49,"rotation":0.82,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc88","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-522.61,"y":362.14,"rotation":-1.31,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc89","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-419.93,"y":375.71,"rotation":2.66,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc90","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-306.42,"y":364.33,"rotation":0.43,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc91","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-217.45,"y":361.71,"rotation":-1.39,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc92","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-110.18,"y":367.55,"rotation":-0.94,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc93","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-1.04,"y":366.17,"rotation":-3.09,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc94","shipId":"nova:130","aiType":3,"govt":"nova:128","x":110,"y":373.66,"rotation":2.3,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc95","shipId":"nova:130","aiType":3,"govt":"nova:129","x":201.18,"y":358.15,"rotation":-1.11,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc96","shipId":"nova:131","aiType":3,"govt":"nova:128","x":306.73,"y":374.83,"rotation":-0.46,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc97","shipId":"nova:131","aiType":3,"govt":"nova:129","x":417.97,"y":371.44,"rotation":-1.47,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc98","shipId":"nova:130","aiType":3,"govt":"nova:128","x":526.26,"y":372.88,"rotation":-1.13,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc99","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-534.39,"y":468.61,"rotation":3.12,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc100","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-427.92,"y":464.58,"rotation":1.06,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc101","shipId":"nova:131","aiType":3,"govt":"nova:129","x":-305.34,"y":475.05,"rotation":-1.27,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc102","shipId":"nova:130","aiType":3,"govt":"nova:128","x":-216.9,"y":469.43,"rotation":1.95,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc103","shipId":"nova:130","aiType":3,"govt":"nova:129","x":-95.12,"y":477.81,"rotation":-3.14,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc104","shipId":"nova:131","aiType":3,"govt":"nova:128","x":-9.47,"y":472.58,"rotation":2.82,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc105","shipId":"nova:131","aiType":3,"govt":"nova:129","x":99.98,"y":480.61,"rotation":1.53,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc106","shipId":"nova:130","aiType":3,"govt":"nova:128","x":211.27,"y":473.36,"rotation":-2.56,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc107","shipId":"nova:130","aiType":3,"govt":"nova:129","x":313.7,"y":468.68,"rotation":2.58,"vx":0,"vy":0,"outfits":[["nova:132",2],["nova:133",1],["nova:129",1],["nova:130",4000],["nova:176",1],["nova:177",400],["nova:143",1],["nova:138",2],["nova:139",2],["nova:142",1],["nova:152",4000]]},
+  {"uuid":"npc108","shipId":"nova:131","aiType":3,"govt":"nova:128","x":420.09,"y":477.36,"rotation":-0.93,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]},
+  {"uuid":"npc109","shipId":"nova:131","aiType":3,"govt":"nova:129","x":525.25,"y":474.83,"rotation":1.84,"vx":0,"vy":0,"outfits":[["nova:128",1],["nova:129",5],["nova:130",4000],["nova:144",2],["nova:141",1],["nova:152",4000]]}
+ ]
+}

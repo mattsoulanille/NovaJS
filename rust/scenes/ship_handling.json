@@ -1,0 +1,83 @@
+{
+ "name": "ship_handling",
+ "_doc": "ship stage. Puppets whose handling comes from outfits (Vector Thrusters x3: speed, accel, turn; Hull Plating: armor bounds), one launched far over its top speed so EffectiveMovementPhysics decays its speed cap (decayedSpeedCap), one with no outfits that touch physics.",
+ "system": "nova:128",
+ "slice": "ship",
+ "ticks": 1200,
+ "inputSeed": 17,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:128",
+   "x": -300,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 600,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:170",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "ship1",
+   "shipId": "nova:129",
+   "x": 300,
+   "y": 0,
+   "rotation": 2.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:173",
+     2
+    ],
+    [
+     "nova:170",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "ship2",
+   "shipId": "nova:133",
+   "x": 0,
+   "y": -300,
+   "rotation": 1.0,
+   "vx": -50,
+   "vy": 420,
+   "outfits": [
+    [
+     "nova:170",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "ship3",
+   "shipId": "nova:128",
+   "x": 0,
+   "y": 300,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  }
+ ],
+ "npcs": []
+}

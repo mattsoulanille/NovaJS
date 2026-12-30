@@ -1,0 +1,477 @@
+{
+ "name": "exclusive",
+ "_doc": "Missions stage. Exclusive wëaps (Flags3 0x0020): while one fires or reloads the ship's others are silent. On ships that were there and on ones that are spawned: a gun in bursts mounted before and after the others, a beam, a turret beside a beam that is exclusive too, flak (it fires by itself, and stops the guns), a bay, a gun that uses energy.",
+ "system": "nova:128",
+ "slice": "missions",
+ "inputSeed": 7,
+ "rngSeed": 3,
+ "ships": [],
+ "ticks": 1800,
+ "players": [],
+ "npcs": [
+  {
+   "uuid": "gun",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -700,
+   "y": -600,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "last",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -700,
+   "y": -300,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     30
+    ],
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "beam",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -450,
+   "y": 0,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:131",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:143",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "flak",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -700,
+   "y": 300,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "carrier",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -800,
+   "y": 600,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     3
+    ],
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "two",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -600,
+   "y": 800,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:131",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:146",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 350,
+   "y": -600,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ],
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 1500
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 350,
+   "y": -320,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ],
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 1500
+  },
+  {
+   "uuid": "r2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 350,
+   "y": -40,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ],
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 1500
+  },
+  {
+   "uuid": "r3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 350,
+   "y": 240,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ],
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 1500
+  },
+  {
+   "uuid": "r4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 350,
+   "y": 520,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ],
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 1500
+  },
+  {
+   "uuid": "r5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 350,
+   "y": 800,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     60
+    ],
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 1500
+  }
+ ],
+ "spawner": {
+  "targetCount": 16,
+  "avgShips": 16,
+  "nextSpawn": 100,
+  "entries": [
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:128",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:129",
+     "ships": [
+      {
+       "id": "nova:132",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "patches": {
+  "Weapon": {
+   "nova:140": {
+    "exclusive": true,
+    "burstCount": 3,
+    "burstReload": 1500,
+    "reload": 240
+   },
+   "nova:130": {
+    "exclusive": true,
+    "reload": 2200
+   },
+   "nova:132": {
+    "exclusive": true,
+    "reload": 700
+   },
+   "nova:133": {
+    "exclusive": true,
+    "reload": 2500
+   },
+   "nova:131": {
+    "exclusive": true,
+    "reload": 900
+   },
+   "nova:160": {
+    "exclusive": true,
+    "reload": 1200
+   }
+  },
+  "Ship": {
+   "nova:128": {
+    "outfits": {
+     "nova:128": 2,
+     "nova:149": 1,
+     "nova:133": 1,
+     "nova:135": 4
+    }
+   },
+   "nova:132": {
+    "outfits": {
+     "nova:131": 1,
+     "nova:128": 2,
+     "nova:148": 1
+    }
+   }
+  }
+ }
+}

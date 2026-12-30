@@ -1,0 +1,15 @@
+{
+  "name": "guns_seam",
+  "_doc": "The guns scene astride the torus seam (BOUNDARY 10000): ships at x ~ +-9900 and y ~ +-9900 so shots, exit points, homing missiles and their aim cross the wrap (Position.add/subtract wrap, zeroOrderGuidance on the wrapped offset).",
+  "system": "nova:128",
+  "slice": "weapons",
+  "ticks": 1800,
+  "inputSeed": 3,
+  "inputProfile": { "primary": 0.6, "secondary": 0.6, "thrust": 0.6, "target": 0.9 },
+  "ships": [
+    { "uuid": "ship0", "shipId": "nova:129", "x": 9900, "y": 9920, "rotation": 1.6, "vx": 40, "vy": 0 },
+    { "uuid": "ship1", "shipId": "nova:129", "x": -9880, "y": -9950, "rotation": -1.2, "vx": -30, "vy": 25 },
+    { "uuid": "ship2", "shipId": "nova:128", "x": 9950, "y": -9900, "rotation": 3.0, "vx": 0, "vy": -40 },
+    { "uuid": "ship3", "shipId": "nova:128", "x": -9940, "y": 9890, "rotation": 0.5, "vx": -20, "vy": 30 }
+  ]
+}

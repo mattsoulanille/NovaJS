@@ -1,0 +1,188 @@
+{
+ "name": "ai2_stellar",
+ "_doc": "Ai2 stage, armed stellars (StellarFireControlSystem): a turret with a proximity fuse and a blast, a guided missile, a beam turret and one that only fires when provoked; they fire at the nearest enemy ship in reach (a hunter of a g\u00f6vt hostile to theirs too), their shots pass through everything else, the ships they hit take them for the aggressor.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 3000,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "e0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -700,
+   "y": -300,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -900,
+   "y": 300,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e2",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 500,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e3",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 700,
+   "y": -400,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e4",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:129",
+   "x": 300,
+   "y": -600,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "f0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -300,
+   "y": -100,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "f1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 200,
+   "y": 300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e5",
+   "shipId": "nova:131",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": -200,
+   "y": 700,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "n0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": null,
+   "x": -150,
+   "y": -50,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Planet": {
+   "nova:128": {
+    "weapon": {
+     "id": "nova:131",
+     "firesOnlyWhenProvoked": false
+    }
+   },
+   "nova:129": {
+    "weapon": {
+     "id": "nova:161",
+     "firesOnlyWhenProvoked": false
+    },
+    "govt": "nova:128"
+   },
+   "nova:133": {
+    "weapon": {
+     "id": "nova:134",
+     "firesOnlyWhenProvoked": false
+    }
+   },
+   "nova:134": {
+    "weapon": {
+     "id": "nova:131",
+     "firesOnlyWhenProvoked": true
+    }
+   }
+  },
+  "Weapon": {
+   "nova:131": {
+    "proxRadius": 20,
+    "blastRadius": 60,
+    "shotDuration": 2600
+   },
+   "nova:161": {
+    "ammoType": "unlimited"
+   },
+   "nova:134": {
+    "beamAnimation": {
+     "length": 500
+    }
+   }
+  },
+  "Govt": {
+   "nova:130": {
+    "flags": {
+     "xenophobic": true
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,375 @@
+{
+ "name": "hold_of_all",
+ "_doc": "Missions stage. A röid's yield (a jünk, as it can be), other jünks and a mission's cargo in one hold, and what goes over a hold: alice takes all of a hulk's (part of it into her freighter), scoops, has a jünk that breeds and one that decays, throws everything out, and scoops again; pirates take what a disabled pilot has, but for the mission's. The jünk nova:100 is not in the data: its name is before the others' and its number after. The röid's jünk has a name after the other's and is numbered first, or with the data's. So whoever went over a hold by number is seen (plants 564 and 565). What happened when: ts_harness/hold_coverage.mjs.",
+ "system": "nova:130",
+ "slice": "missions",
+ "ticks": 2400,
+ "inputSeed": 11,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:130",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "alice",
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "cargo": [
+    [
+     "junk:nova:128",
+     3
+    ],
+    [
+     "mission:nova:128",
+     2
+    ],
+    [
+     "cargo:4",
+     5
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:135",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "cargoType": 1,
+     "cargoQty": 2,
+     "cargoLoaded": true
+    }
+   ],
+   "keys": [
+    [
+     "board",
+     10,
+     13
+    ],
+    [
+     "plunderCargo",
+     30,
+     33
+    ],
+    [
+     "plunderDone",
+     50,
+     53
+    ],
+    [
+     "accelerate",
+     60,
+     110
+    ],
+    [
+     "turnLeft",
+     110,
+     130
+    ],
+    [
+     "accelerate",
+     130,
+     160
+    ],
+    [
+     "turnLeft",
+     200,
+     240
+    ],
+    [
+     "accelerate",
+     240,
+     300
+    ],
+    [
+     "turnRight",
+     340,
+     380
+    ],
+    [
+     "accelerate",
+     380,
+     420
+    ],
+    [
+     "turnRight",
+     500,
+     560
+    ],
+    [
+     "accelerate",
+     560,
+     620
+    ],
+    [
+     "firePrimary",
+     120,
+     2300
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "loot0"
+     }
+    ],
+    [
+     330,
+     {
+      "kind": "jettisonCargo"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "player1",
+   "shipId": "nova:129",
+   "x": 12000,
+   "y": 9000,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "Bea",
+   "armor": 1,
+   "shield": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 12345
+    }
+   },
+   "cargo": [
+    [
+     "junk:nova:129",
+     3
+    ],
+    [
+     "cargo:1",
+     2
+    ],
+    [
+     "junk:nova:128",
+     2
+    ],
+    [
+     "mission:nova:128",
+     2
+    ],
+    [
+     "cargo:4",
+     1
+    ],
+    [
+     "junk:nova:100",
+     2
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "cargoType": 1,
+     "cargoQty": 2,
+     "cargoLoaded": true
+    }
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "hold0",
+   "shipId": "nova:133",
+   "x": -60,
+   "y": 40,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 1,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 0,
+   "owner": "alice",
+   "cargo": [
+    [
+     "junk:nova:129",
+     1
+    ],
+    [
+     "cargo:4",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "loot0",
+   "shipId": "nova:132",
+   "x": 4,
+   "y": -3,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:128",
+   "shield": 0,
+   "armor": 1,
+   "cargo": [
+    [
+     "junk:nova:129",
+     4
+    ],
+    [
+     "cargo:4",
+     3
+    ],
+    [
+     "junk:nova:128",
+     2
+    ],
+    [
+     "junk:nova:100",
+     3
+    ]
+   ],
+   "components": {
+    "Booty": {
+     "flags": 0
+    }
+   }
+  },
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "x": 12500,
+   "y": 8880,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "x": 12590,
+   "y": 9100,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "x": 12680,
+   "y": 9320,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  }
+ ],
+ "patches": {
+  "System": {
+   "nova:130": {
+    "asteroids": 4
+   }
+  },
+  "Asteroid": {
+   "nova:128": {
+    "strength": 15,
+    "fragments": [
+     "nova:128"
+    ],
+    "fragmentCount": 0.9,
+    "yieldType": "junk:nova:129",
+    "yieldQuantity": 12,
+    "debrisAnimation": {
+     "id": "nova:128",
+     "name": "Shoal rock",
+     "prefix": "nova",
+     "writerPrefix": "nova",
+     "images": {
+      "baseImage": {
+       "id": "nova:800",
+       "dataType": "SpriteSheetImage",
+       "blendMode": 0,
+       "frames": {
+        "normal": {
+         "start": 0,
+         "length": 12
+        }
+       }
+      }
+     },
+     "exitPoints": {
+      "gun": [],
+      "turret": [],
+      "guided": [],
+      "beam": [],
+      "upCompress": [
+       0,
+       0
+      ],
+      "downCompress": [
+       0,
+       0
+      ]
+     },
+     "blink": null,
+     "animationMode": null,
+     "weapDecay": 0
+    }
+   }
+  },
+  "Weapon": {
+   "nova:135": {
+    "asteroidMiner": true
+   }
+  },
+  "Outfit": {
+   "nova:144": {
+    "miningScoop": true
+   }
+  },
+  "Junk": {
+   "nova:128": {
+    "multiplies": true
+   }
+  }
+ },
+ "brokenRocks": [
+  {
+   "x": 20,
+   "y": -40
+  },
+  {
+   "x": -60,
+   "y": 30
+  }
+ ]
+}

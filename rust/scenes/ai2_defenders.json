@@ -1,0 +1,246 @@
+{
+ "name": "ai2_defenders",
+ "_doc": "Ai2 stage, a stellar's defenders (StellarDefender, SystemHold 'defense') deciding for themselves (defenderDecision). DefenseFleetSystem launches only on a pilot's demand and its fleets only follow pilots (demanders are filtered by PlayerShips), so these are out from the start. Planet 128 has no fleet record: its defenders fight `defendsFrom` (any ship's uuid; TS holds a player's there) and that ship's flock, turn on whoever hits them, go home when it is dead or gone, land and stay in 'dwell'. One is assigned to a hulk (home at once), one to a ship that jumps out. Planet 129 has a record of three out: stood down on tick 1 (its marker's player is cleared), they fly home and go back in as they land, `launched` counting down until the record goes too.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 5400,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "d0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -300,
+   "y": 200,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "defends": "planet nova:128",
+   "defendsFrom": "e0",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -100,
+   "y": -300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "defends": "planet nova:128",
+   "defendsFrom": "e0",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": 500,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "defends": "planet nova:128",
+   "defendsFrom": "e0",
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     12
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d3",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -900,
+   "y": -900,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "defends": "planet nova:128",
+   "defendsFrom": "x0",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d4",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1200,
+   "y": 700,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "defends": "planet nova:128",
+   "defendsFrom": "h0",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "d5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1500,
+   "y": -300,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "defends": "planet nova:128",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "s0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 700,
+   "y": 900,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "defends": "planet nova:129",
+   "defendsFrom": "e1",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "s1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1500,
+   "y": -1500,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "defends": "planet nova:129",
+   "defendsFrom": "e1",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "s2",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1900,
+   "y": 1500,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "hold": "defense",
+   "defends": "planet nova:129",
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 100,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1500,
+   "y": -900,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "x0",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:129",
+   "x": -1400,
+   "y": -2200,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 9000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h0",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": -1600,
+   "y": 900,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 100000
+   }
+  }
+ ],
+ "defenseFleets": {
+  "planet nova:129": {
+   "launched": 3,
+   "nextLaunch": 500
+  }
+ }
+}

@@ -1,0 +1,180 @@
+{
+ "name": "asteroid_mining",
+ "_doc": "encounters stage. Rocks with a yield (food, 12 boxes on average) broken by a mining beam (Needle Beam patched asteroidMiner: x10), a knockback beam (Lance Beam, Impact 20), blast rockets with a proximity fuse (Stub Gun: prox 40, blast 90, Impact 60; the fuse and the blast strike rocks), homing Harriers (target-only fuse, which still strikes rocks) and guns. Debris drifts, expires after 15 s and is scooped into the ship's own hold (Shield Capacitor patched miningScoop) by the puppets that carry one until the hold is full; ship1's hold has 1.5 t free: its second box goes in by half and stays; ship2 has no scoop.",
+ "system": "nova:130",
+ "slice": "encounters",
+ "ticks": 1800,
+ "inputSeed": 7,
+ "inputProfile": {
+  "primary": 0.8,
+  "secondary": 0.8,
+  "thrust": 0.35,
+  "target": 0.3
+ },
+ "patches": {
+  "System": {
+   "nova:130": {
+    "asteroids": 4
+   }
+  },
+  "Asteroid": {
+   "nova:128": {
+    "strength": 15,
+    "fragments": [
+     "nova:128"
+    ],
+    "fragmentCount": 0.9,
+    "yieldType": "food",
+    "yieldQuantity": 12,
+    "debrisAnimation": {
+     "id": "nova:901",
+     "name": "Shoal rock",
+     "prefix": "nova",
+     "writerPrefix": "nova",
+     "images": {
+      "baseImage": {
+       "id": "nova:800",
+       "dataType": "SpriteSheetImage",
+       "blendMode": 0,
+       "frames": {
+        "normal": {
+         "start": 0,
+         "length": 12
+        }
+       }
+      }
+     },
+     "exitPoints": {
+      "gun": [],
+      "turret": [],
+      "guided": [],
+      "beam": [],
+      "upCompress": [
+       0,
+       0
+      ],
+      "downCompress": [
+       0,
+       0
+      ]
+     },
+     "blink": null,
+     "animationMode": null,
+     "weapDecay": 0
+    }
+   }
+  },
+  "Weapon": {
+   "nova:135": {
+    "asteroidMiner": true
+   },
+   "nova:130": {
+    "damage": {
+     "knockback": 20
+    }
+   },
+   "nova:140": {
+    "proxRadius": 40,
+    "proxHitAll": true,
+    "blastRadius": 90,
+    "reload": 700,
+    "damage": {
+     "knockback": 60
+    }
+   }
+  },
+  "Outfit": {
+   "nova:135": {
+    "miningScoop": true
+   }
+  }
+ },
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "cargo": [
+    [
+     "food",
+     2
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:135",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:131",
+     1
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     16
+    ]
+   ]
+  },
+  {
+   "uuid": "ship1",
+   "shipId": "nova:129",
+   "x": 900,
+   "y": -700,
+   "rotation": 2.0,
+   "vx": 0,
+   "vy": 0,
+   "cargo": [
+    [
+     "food",
+     13.5
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:135",
+     1
+    ],
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:145",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "ship2",
+   "shipId": "nova:128",
+   "x": -900,
+   "y": 600,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ]
+   ]
+  }
+ ],
+ "npcs": []
+}

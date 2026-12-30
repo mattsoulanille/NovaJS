@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>last timings</title>
+<script type="module">
+const once = (job, keep) => new Promise((resolve, reject) => {
+    const w = new Worker(job.worker, { type: 'module' });
+    w.onmessage = ({ data }) => { if (!keep || data.error) w.terminate(); data.error ? reject(new Error(data.error)) : resolve(data); };
+    w.onerror = e => { w.terminate(); reject(new Error(e.message || 'worker error')); };
+    w.postMessage(job);
+});
+// `before`: so many workers do the same job first and are ended; `post`: the page compiles the module and hands it to each.
+window.runJob = async ({ before = 0, post, ...job }) => {
+    if (post) { const t = performance.now(); job.module = await WebAssembly.compile(await (await fetch(job.at.wasm)).arrayBuffer()); window.compiled = performance.now() - t; }
+    for (let k = 0; k < before; k++) await once(job);
+    return { ...await once(job, job.kind === 'memory'), ...(post ? { compiledOnPage: window.compiled } : {}) };
+};
+window.ready = true;
+</script>

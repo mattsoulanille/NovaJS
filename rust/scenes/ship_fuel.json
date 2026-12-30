@@ -1,0 +1,15 @@
+{
+  "name": "ship_fuel",
+  "_doc": "ship stage. Fuel: energy weapons (Spark Caster, 5 fuel a shot) drain it, Fuel Scoops recharge it, a tank caps it.",
+  "system": "nova:128",
+  "slice": "ship",
+  "ticks": 900,
+  "inputSeed": 11,
+  "ships": [
+    {"uuid": "ship0", "shipId": "nova:129", "x": -200, "y": 0, "rotation": 1.57, "vx": 0, "vy": 0,
+     "outfits": [["nova:175", 2], ["nova:172", 1], ["nova:137", 1]], "fuel": 60},
+    {"uuid": "ship1", "shipId": "nova:128", "x": 200, "y": 0, "rotation": -1.57, "vx": 0, "vy": 0,
+     "outfits": [["nova:175", 1], ["nova:172", 2]]}
+  ],
+  "npcs": []
+}

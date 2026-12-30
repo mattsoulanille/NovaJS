@@ -1,0 +1,336 @@
+{
+ "name": "mission_protect",
+ "_doc": "Missions stage: mission ships that fly with their owner, a player: they take on whoever attacks it but never its own side nor an ally, forget an aggressor of its flock, stay when out of ammunition, keep the fighters of a carrier in, and count neither as traffic nor for a reinforcement call; the player's shots do not provoke them.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 3000,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "g0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -150,
+   "y": 100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead",
+    "slot": 0
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "lead"
+   },
+   "npcState": {
+    "aggressor": "g1"
+   }
+  },
+  {
+   "uuid": "g1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -150,
+   "y": -100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead",
+    "slot": 1
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "lead"
+   }
+  },
+  {
+   "uuid": "g2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -250,
+   "y": 200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead",
+    "slot": 2
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "lead"
+   }
+  },
+  {
+   "uuid": "g3",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": -250,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead",
+    "slot": 3
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "lead"
+   }
+  },
+  {
+   "uuid": "g4",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -350,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "lead",
+    "slot": 4
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "lead"
+   }
+  },
+  {
+   "uuid": "g5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -350,
+   "y": 200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     1
+    ]
+   ],
+   "formation": {
+    "leader": "lead",
+    "slot": 5
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "lead"
+   }
+  },
+  {
+   "uuid": "g6",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": -350,
+   "y": 300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "formation": {
+    "leader": "lead",
+    "slot": 6
+   },
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "lead"
+   }
+  },
+  {
+   "uuid": "a0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "a1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:131",
+   "x": 900,
+   "y": -300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "lead"
+   }
+  },
+  {
+   "uuid": "a2",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:131",
+   "x": -900,
+   "y": -300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "lead"
+   }
+  },
+  {
+   "uuid": "a3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "lead"
+   }
+  },
+  {
+   "uuid": "a4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1000,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "aggressor": "g0"
+   }
+  },
+  {
+   "uuid": "a5",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1900,
+   "y": 300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "n0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 500,
+   "y": 800,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "n1",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "players": [
+  {
+   "uuid": "lead",
+   "peerId": "p-lead",
+   "shipId": "nova:132",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 20,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": []
+   },
+   "outfits": [
+    [
+     "nova:132",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     30
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 9
+     }
+    }
+   ],
+   "random": {
+    "fire": 0.7,
+    "target": 1
+   }
+  },
+  {
+   "uuid": "other",
+   "peerId": "p-other",
+   "shipId": "nova:129",
+   "x": 1400,
+   "y": -700,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -60
+     ]
+    ]
+   },
+   "random": {
+    "fire": 0.6,
+    "target": 1
+   }
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:129": {
+    "aiFlags": {
+     "runsAwayWhenOutOfAmmo": true
+    }
+   }
+  }
+ }
+}

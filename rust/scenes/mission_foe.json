@@ -1,0 +1,399 @@
+{
+ "name": "mission_foe",
+ "_doc": "Missions stage: ships sworn to attack their owner (attacksOwner): warships and interceptors whatever their g\u00f6vt thinks of it and beside an aggressor of their own, traders that fight or flee, unarmed and aux ones; out of ammunition they stay. The owner's wing sees them as its enemies (defend, general attack, turrets, point defense).",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 2400,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "boss",
+   "shipId": "nova:132",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 10,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:133",
+     2
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 0,
+      "total": 9
+     }
+    }
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "f3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 900,
+   "y": 200,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "f4",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": 1100,
+   "y": -300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "f1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 500,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "f2",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": -700,
+   "y": 300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "f2w",
+   "shipId": "nova:133",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": -900,
+   "y": -300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 1,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "fd",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 350,
+   "y": -260,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "fdu",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 150,
+   "y": 180,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "fd2",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": -250,
+   "y": -260,
+   "rotation": 2,
+   "vx": -40,
+   "vy": 20,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true,
+    "aux": true
+   }
+  },
+  {
+   "uuid": "fun",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "fun4",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": 1100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "faux",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1500,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true,
+    "aux": true
+   }
+  },
+  {
+   "uuid": "far",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": 5000,
+   "y": 5000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "fam",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 600,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     2
+    ]
+   ],
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "nam",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 2600,
+   "y": -2900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:129",
+     1
+    ]
+   ],
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "wr",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -1200,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "attacksOwner": true
+   }
+  },
+  {
+   "uuid": "g0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -200,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "boss",
+    "slot": 0
+   },
+   "command": {
+    "command": "defend"
+   }
+  },
+  {
+   "uuid": "g1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": -150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "boss",
+    "slot": 1
+   },
+   "command": {
+    "command": "attack"
+   }
+  },
+  {
+   "uuid": "g2",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": 250,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "boss",
+    "slot": 2
+   },
+   "command": {
+    "command": "formation"
+   }
+  },
+  {
+   "uuid": "v0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1500,
+   "y": -1300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:129": {
+    "aiFlags": {
+     "runsAwayWhenOutOfAmmo": true
+    }
+   }
+  }
+ }
+}

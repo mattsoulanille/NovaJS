@@ -1,0 +1,177 @@
+{
+  "name": "submunitions",
+  "_doc": "Submunitions and detonate-on-expiry (combat stage), on patched synthetic wëaps. Stub Gun (140, skiffs) is a cluster gun: prox 8, on expiry or hit it bursts into 3 Scatter Rockets in a random 25-degree cone (3 draws) plus one Flashpoint Charge. Scatter Rocket (142) is a rocket sub (launched with its parent velocity) with a 60 px blast that splits into 2 copies of itself (evenly spaced, recursion limit 2: one split). Flashpoint Charge (143) detonates on expiry (blast 50) and replaces itself once per expiry up to 3 generations (a burst of one: free under the family budget). The Harrier (129, corsairs) bursts into 5 Pulse Blaster bolts on a direct hit or proximity detonation (prox 12). Family budget 256 (novajs rule): every child carries its ShotFamilyBudget share.",
+  "system": "nova:128",
+  "slice": "combat",
+  "ticks": 1500,
+  "inputSeed": 44,
+  "inputProfile": {
+    "primary": 0.6,
+    "secondary": 0.8,
+    "thrust": 0.35,
+    "target": 0.9
+  },
+  "patches": {
+    "Weapon": {
+      "nova:140": {
+        "proxRadius": 8,
+        "reload": 600,
+        "fireGroup": "secondary",
+        "submunitions": [
+          {
+            "id": "nova:142",
+            "count": 3,
+            "theta": 25,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          },
+          {
+            "id": "nova:143",
+            "count": 1,
+            "theta": -10,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          }
+        ]
+      },
+      "nova:142": {
+        "guidance": "rocket",
+        "physics": {
+          "speed": 200
+        },
+        "shotSpeed": 200,
+        "shotDuration": 400,
+        "blastRadius": 60,
+        "submunitions": [
+          {
+            "id": "nova:142",
+            "count": 2,
+            "theta": -30,
+            "limit": 2,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          }
+        ]
+      },
+      "nova:143": {
+        "blastRadius": 50,
+        "shotDuration": 200,
+        "submunitions": [
+          {
+            "id": "nova:143",
+            "count": 1,
+            "theta": -5,
+            "limit": 3,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          }
+        ]
+      },
+      "nova:129": {
+        "submunitions": [
+          {
+            "id": "nova:128",
+            "count": 5,
+            "theta": -15,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          }
+        ],
+        "reload": 900
+      }
+    },
+    "Ship": {
+      "nova:128": {
+        "outfits": {
+          "nova:149": 1
+        }
+      }
+    }
+  },
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:129",
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "vx": -20,
+      "vy": 0
+    },
+    {
+      "uuid": "ship1",
+      "shipId": "nova:128",
+      "x": 170,
+      "y": -50,
+      "rotation": 2.5,
+      "vx": 0,
+      "vy": 15
+    },
+    {
+      "uuid": "ship2",
+      "shipId": "nova:129",
+      "x": -130,
+      "y": 110,
+      "rotation": -1.2,
+      "vx": 20,
+      "vy": -15
+    },
+    {
+      "uuid": "ship3",
+      "shipId": "nova:133",
+      "x": 60,
+      "y": 190,
+      "rotation": 1,
+      "vx": -20,
+      "vy": 0
+    },
+    {
+      "uuid": "ship4",
+      "shipId": "nova:128",
+      "x": -180,
+      "y": -90,
+      "rotation": 0.5,
+      "vx": 0,
+      "vy": 15
+    },
+    {
+      "uuid": "ship5",
+      "shipId": "nova:129",
+      "x": 240,
+      "y": 150,
+      "rotation": 3,
+      "vx": 20,
+      "vy": -15
+    },
+    {
+      "uuid": "ship6",
+      "shipId": "nova:133",
+      "x": -70,
+      "y": -210,
+      "rotation": -2.4,
+      "vx": -20,
+      "vy": 0
+    },
+    {
+      "uuid": "ship7",
+      "shipId": "nova:128",
+      "x": 320,
+      "y": -160,
+      "rotation": 1.9,
+      "vx": 0,
+      "vy": 15
+    },
+    {
+      "uuid": "ship8",
+      "shipId": "nova:129",
+      "x": -300,
+      "y": 40,
+      "rotation": 1.2,
+      "vx": 20,
+      "vy": -15
+    }
+  ]
+}

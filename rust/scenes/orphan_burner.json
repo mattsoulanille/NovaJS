@@ -1,0 +1,150 @@
+{
+ "name": "orphan_burner",
+ "_doc": "Missions stage. A Warden is taken out of the room (by the server) with its Skiffs out, whose hull burns whenever it attacks: nothing else here has an afterburner, and the Skiffs none before they are orphans and NPCs of their own.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1500,
+ "inputSeed": 46,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "carrier",
+   "shipId": "nova:130",
+   "aiType": 4,
+   "govt": "nova:129",
+   "x": -300,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "shield": 1,
+   "armor": 115,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 350,
+   "y": 0,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 350,
+   "y": 150,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "r2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 350,
+   "y": 300,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "h0",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -500,
+   "y": -300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "h1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -300,
+   "y": -500,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "h2",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -100,
+   "y": -700,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "h3",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 100,
+   "y": -900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1
+  }
+ ],
+ "players": [],
+ "patches": {
+  "Ship": {
+   "nova:128": {
+    "aiFlags": {
+     "alwaysHasAfterburner": true
+    },
+    "physics": {
+     "shield": 300,
+     "armor": 300
+    }
+   }
+  }
+ },
+ "records": [
+  {
+   "tick": 400,
+   "peerId": "server",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "removeEntity",
+     "uuid": "carrier"
+    }
+   ]
+  }
+ ]
+}

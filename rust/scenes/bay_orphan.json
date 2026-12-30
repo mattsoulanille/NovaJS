@@ -1,0 +1,164 @@
+{
+  "name": "bay_orphan",
+  "_doc": "Escorts stage. Carriers that go away with their fighters out. A puppet carrier in poor shape is shot down by three raiders: its last fighter, in formation on it, turns NPC the next tick and leaves the system (OrphanedBayFighterSystem). A second carrier, as weak, fights on with its wing, and a third departs on its departAt once the fight is over. (Orphans on their way home: bay_return.)",
+  "system": "nova:128",
+  "slice": "escorts",
+  "ticks": 3600,
+  "inputSeed": 46,
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:130",
+      "x": 1500,
+      "y": 1500,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "shield": 60,
+      "armor": 115,
+      "outfits": [
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          5
+        ]
+      ],
+      "script": [
+        {
+          "from": 0,
+          "to": 3600,
+          "input": [
+            0,
+            0,
+            1,
+            1,
+            -1
+          ]
+        }
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "weak",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -300,
+      "y": 0,
+      "rotation": 1.4,
+      "vx": 0,
+      "vy": 0,
+      "shield": 60,
+      "armor": 115,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:133",
+          1
+        ],
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ]
+      ]
+    },
+    {
+      "uuid": "raid0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 350,
+      "y": 0,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "shield": 150,
+      "armor": 80
+    },
+    {
+      "uuid": "leaver",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -1400,
+      "y": -900,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 4000,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:133",
+          1
+        ],
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ]
+      ]
+    },
+    {
+      "uuid": "raid2",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -1100,
+      "y": -1100,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "raid9",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 2000,
+      "y": 1500,
+      "rotation": -1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "raid8",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 2000,
+      "y": 1700,
+      "rotation": -1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "raid7",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 2000,
+      "y": 1300,
+      "rotation": -1.5,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

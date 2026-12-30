@@ -1,0 +1,215 @@
+{
+  "name": "escort_commands",
+  "_doc": "Escorts stage. EscortCommandBehaviorSystem: ships under every order (formation, attack a named victim, a general attack, defend, hold position, return to bay without a bay) around a puppet leader, with hostile raiders coming in; the escorts' escorts take the order (EscortCommandPropagationSystem); formation turrets, quadrant guns and beams pick their own victims.",
+  "system": "nova:128",
+  "slice": "escorts",
+  "ticks": 2400,
+  "inputSeed": 42,
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:129",
+      "x": -300,
+      "y": 0,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ]
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "atk",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -350,
+      "y": 100,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "ship0",
+        "slot": 0
+      },
+      "command": {
+        "command": "attack",
+        "target": "raid0"
+      }
+    },
+    {
+      "uuid": "gen",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -250,
+      "y": 150,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "ship0",
+        "slot": 1
+      },
+      "command": {
+        "command": "attack"
+      }
+    },
+    {
+      "uuid": "def",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -400,
+      "y": -100,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "ship0",
+        "slot": 2
+      },
+      "command": {
+        "command": "defend"
+      }
+    },
+    {
+      "uuid": "hold",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -500,
+      "y": 200,
+      "rotation": 0.7,
+      "vx": 90,
+      "vy": 40,
+      "formation": {
+        "leader": "ship0",
+        "slot": 3
+      },
+      "command": {
+        "command": "holdPosition"
+      }
+    },
+    {
+      "uuid": "form",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:130",
+      "x": -200,
+      "y": -200,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "ship0",
+        "slot": 4
+      },
+      "command": {
+        "command": "formation"
+      },
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:133",
+          1
+        ]
+      ]
+    },
+    {
+      "uuid": "home",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -100,
+      "y": -300,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "ship0",
+        "slot": 5
+      },
+      "command": {
+        "command": "returnToBay"
+      }
+    },
+    {
+      "uuid": "atk2",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -420,
+      "y": 160,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "atk",
+        "slot": 0
+      },
+      "command": {
+        "command": "formation"
+      }
+    },
+    {
+      "uuid": "def2",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -460,
+      "y": -160,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "formation": {
+        "leader": "def",
+        "slot": 0
+      },
+      "command": {
+        "command": "formation"
+      }
+    },
+    {
+      "uuid": "raid0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 900,
+      "y": 0,
+      "rotation": -1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "raid1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 950,
+      "y": 200,
+      "rotation": -1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "raid2",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 1000,
+      "y": -250,
+      "rotation": -1.5,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

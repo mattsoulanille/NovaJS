@@ -5,10 +5,10 @@ import { encodeCicn } from "./cicn.js";
 import { encodePict, IndexedImage, placeholderImage } from "./pict.js";
 import { encodeRled } from "./rled.js";
 import {
-    barDesc, BOOM, buttonPictSize, CharDef, CHARS, CICN, DIALOG_PICT_SIZES,
+    barDesc, BOOM, buttonPictSize, CharDef, CHARS, CICN, CronDef, CRONS, DIALOG_PICT_SIZES,
     DudeDef, DUDES, FletDef, FLETS, GovtDef, GOVTS, INTF, JunkDef, JUNKS,
     landscapePict, missionBriefDesc, missionOfferDesc, MisnDef, MISNS,
-    NebuDef, NEBULAE, nebulaPict,
+    NebuDef, NEBULAE, nebulaPict, OopsDef, OOPSES,
     OutfDef, outfitDesc, outfitPict, OUTFS, PersDef, PERSONS, PICT,
     pilotDesc, RankDef, RANKS, RLED, ROID, ShanDef, ShipDef, shipDesc,
     shipPict, SHIPS, SPIN, SpobDef, SPOBS, STRING_TABLES, SystDef, SYSTS,
@@ -342,6 +342,30 @@ function junk(def: JunkDef): number[] {
         .expect(676).toArray();
 }
 
+/** A crön (822 bytes). */
+function cron(def: CronDef): number[] {
+    return new ByteWriter()
+        .int16(def.first[0]).int16(def.first[1]).int16(def.first[2])
+        .int16(def.last[0]).int16(def.last[1]).int16(def.last[2])
+        .int16(def.random).int16(def.duration)
+        .int16(def.preHoldoff).int16(def.postHoldoff)
+        .int16(def.indNewsStr).uint16(def.flags)
+        .string(def.enableOn, 255).string(def.onStart, 255).string(def.onEnd, 256)
+        .uint64(def.contribute).uint64(def.require)
+        .int16s(4, def.govtNews.map(g => g.govt), NONE)
+        .int16s(4, def.govtNews.map(g => g.newsStr), NONE)
+        .expect(822).toArray();
+}
+
+/** An öops (282 bytes, EVN Bible p. 42). */
+function oops(def: OopsDef): number[] {
+    return new ByteWriter()
+        .int16(def.stellar).int16(def.commodity).int16(def.priceDelta)
+        .int16(def.duration).int16(def.freq)
+        .string(def.activateOn, 256)
+        .expect(266).padTo(282).toArray();
+}
+
 /** A nëbu (534 bytes, EVN Bible p. 41). */
 function nebu(def: NebuDef): number[] {
     return new ByteWriter()
@@ -499,6 +523,8 @@ export function buildSyntheticResources(): ResourceSpec[] {
     for (const def of PERSONS) add("përs", def.id, def.name, pers(def));
     for (const def of JUNKS) add("jünk", def.id, def.name, junk(def));
     for (const def of NEBULAE) add("nëbu", def.id, def.name, nebu(def));
+    for (const def of CRONS) add("crön", def.id, def.name, cron(def));
+    for (const def of OOPSES) add("öops", def.id, def.name, oops(def));
     for (const table of STRING_TABLES) add("STR#", table.id, table.name, strn(table.strings));
 
     add("bööm", BOOM.burst, "Burst", boom());

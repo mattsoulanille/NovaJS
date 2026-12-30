@@ -1,0 +1,217 @@
+{
+  "name": "ship_cloak",
+  "_doc": "Ship stage with the combat remainder in play: the cloak scene melee (Shrike Ghosts under the Shrike Veil, corsairs under the Shadow Cloak, some starting cloaked) with the ionization scene patches (ionizing Pulse Blasters, shield flashes), but the cloaks drain FUEL as well (Shadow Cloak 6/s, Veil 10 shield + 4 fuel a second): CloakDrainSystem reads the ship track Fuel (npc6 starts at 30, npc9 at 15, so their cloaks drop when the tank runs dry), and some ships carry ship-track outfits (Vector Thrusters, Spark Casters, Fuel Scoops, Survey Suite: the cloak scanner capability). Ionization comes from the ship track real ShipIonizationProvider.",
+  "system": "nova:128",
+  "slice": "ship",
+  "ticks": 1800,
+  "inputSeed": 23,
+  "patches": {
+    "Weapon": {
+      "nova:128": {
+        "damage": {
+          "ionization": 40,
+          "ionizationColor": 16724736
+        }
+      },
+      "nova:129": {
+        "cantFireWhileIonized": true
+      }
+    },
+    "Ship": {
+      "nova:129": {
+        "outfits": {
+          "nova:134": 1
+        },
+        "animation": {
+          "images": {
+            "shieldImage": {
+              "id": "nova:1001",
+              "dataType": "SpriteSheetImage",
+              "blendMode": 1,
+              "frames": {
+                "normal": {
+                  "start": 0,
+                  "length": 36
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Outfit": {
+      "nova:140": {
+        "cloak": {
+          "shieldPerSecond": 10,
+          "fuelPerSecond": 4
+        }
+      },
+      "nova:134": {
+        "cloak": {
+          "fuelPerSecond": 6,
+          "shieldPerSecond": 0
+        }
+      }
+    }
+  },
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -600,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:134",
+          1
+        ],
+        [
+          "nova:170",
+          1
+        ],
+        [
+          "nova:174",
+          1
+        ]
+      ]
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -650,
+      "y": 120,
+      "rotation": 1.8,
+      "vx": 10,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -550,
+      "y": 300,
+      "rotation": 1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 600,
+      "y": -50,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:175",
+          2
+        ],
+        [
+          "nova:172",
+          1
+        ],
+        [
+          "nova:134",
+          1
+        ]
+      ]
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 640,
+      "y": 200,
+      "rotation": -1.9,
+      "vx": -5,
+      "vy": 5
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 520,
+      "y": -260,
+      "rotation": -1,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:174",
+          1
+        ]
+      ]
+    },
+    {
+      "uuid": "npc6",
+      "shipId": "nova:131",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -500,
+      "y": -300,
+      "rotation": 1,
+      "vx": 0,
+      "vy": 0,
+      "cloaked": true,
+      "fuel": 30
+    },
+    {
+      "uuid": "npc7",
+      "shipId": "nova:131",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 520,
+      "y": 260,
+      "rotation": -2,
+      "vx": 0,
+      "vy": 0,
+      "cloaked": true
+    },
+    {
+      "uuid": "npc8",
+      "shipId": "nova:131",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 480,
+      "y": -300,
+      "rotation": -1,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc9",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 300,
+      "y": 0,
+      "rotation": 3,
+      "vx": 0,
+      "vy": 0,
+      "cloaked": true,
+      "fuel": 15
+    }
+  ]
+}

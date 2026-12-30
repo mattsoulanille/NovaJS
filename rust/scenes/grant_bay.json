@@ -1,0 +1,143 @@
+{
+ "name": "grant_bay",
+ "_doc": "Player-escorts stage. The gift of a boarded përs is a Skiff Bay, a wëap nothing in the room mounts: erin, who carries its fighters, selects it and launches at a raider.",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 1500,
+ "inputSeed": 5,
+ "patches": {
+  "Outfit": {
+   "nova:155": {
+    "marines": 40
+   },
+   "nova:156": {
+    "marines": -30
+   }
+  },
+  "Weapon": {
+   "nova:162": {
+    "maxAmmo": 0
+   }
+  }
+ },
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player4",
+   "peerId": "erin",
+   "shipId": "nova:129",
+   "x": -500,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "board",
+     10,
+     13
+    ],
+    [
+     "plunderDone",
+     60,
+     63
+    ],
+    [
+     "nextSecondary",
+     90,
+     93
+    ],
+    [
+     "nextSecondary",
+     96,
+     99
+    ],
+    [
+     "fireSecondary",
+     110,
+     1400
+    ]
+   ],
+   "inputs": [
+    [
+     3,
+     {
+      "kind": "setTarget",
+      "target": "npc4"
+     }
+    ],
+    [
+     80,
+     {
+      "kind": "setTarget",
+      "target": "foe"
+     }
+    ]
+   ],
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:139",
+     3
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -496,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "components": {
+    "Booty": {
+     "credits": 0,
+     "grant": {
+      "outfits": [
+       "nova:138"
+      ],
+      "count": 2,
+      "chance": 100
+     }
+    },
+    "PersComponent": {
+     "id": "nova:128",
+     "name": "Oda Finch",
+     "subtitle": "of the Shoals"
+    }
+   }
+  },
+  {
+   "uuid": "foe",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -500,
+   "y": 1250,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "shield": 500,
+   "armor": 3000
+  }
+ ]
+}

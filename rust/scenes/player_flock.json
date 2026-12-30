@@ -1,0 +1,386 @@
+{
+ "name": "player_flock",
+ "_doc": "Player escorts stage. Ships that fly with a pilot under no order: they keep their own AI's mind (warships fight the pilot's foes and defend it, traders fly along), never leave for want of ammunition, cloak and plunder as the pilot's; the spawner's count leaves the whole flock out.",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 3000,
+ "inputSeed": 1,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     10
+    ]
+   ],
+   "cargo": [
+    [
+     "cargo:0",
+     3
+    ]
+   ],
+   "inputs": [
+    [
+     200,
+     {
+      "kind": "setTarget",
+      "target": "raider0"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "firePrimary",
+     200,
+     1500
+    ],
+    [
+     "pointTo",
+     200,
+     1500
+    ],
+    [
+     "accelerate",
+     300,
+     500
+    ],
+    [
+     "attack",
+     400,
+     400
+    ],
+    [
+     "formation",
+     900,
+     900
+    ]
+   ]
+  },
+  {
+   "uuid": "player1",
+   "shipId": "nova:131",
+   "x": 1500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "Bea",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:134",
+     1
+    ]
+   ],
+   "random": {
+    "orders": 150
+   }
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "war0",
+   "shipId": "nova:129",
+   "x": -100,
+   "y": 80,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:128",
+   "formation": {
+    "leader": "player0",
+    "slot": 0
+   },
+   "firingGroup": "player0",
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "war1",
+   "shipId": "nova:131",
+   "x": -100,
+   "y": -80,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": null,
+   "formation": {
+    "leader": "player0",
+    "slot": 1
+   },
+   "firingGroup": "player0"
+  },
+  {
+   "uuid": "trader0",
+   "shipId": "nova:128",
+   "x": -200,
+   "y": 80,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 1,
+   "govt": "nova:130",
+   "formation": {
+    "leader": "player0",
+    "slot": 2
+   },
+   "firingGroup": "player0",
+   "cargo": [
+    [
+     "cargo:1",
+     9
+    ]
+   ]
+  },
+  {
+   "uuid": "trader1",
+   "shipId": "nova:132",
+   "x": -200,
+   "y": -80,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 2,
+   "govt": null,
+   "formation": {
+    "leader": "player0",
+    "slot": 3
+   },
+   "firingGroup": "player0"
+  },
+  {
+   "uuid": "sub0",
+   "shipId": "nova:129",
+   "x": -260,
+   "y": -140,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:128",
+   "formation": {
+    "leader": "war0",
+    "slot": 0
+   }
+  },
+  {
+   "uuid": "hired0",
+   "shipId": "nova:129",
+   "x": -300,
+   "y": 60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 4,
+   "owner": "alice"
+  },
+  {
+   "uuid": "mate0",
+   "shipId": "nova:131",
+   "x": 1450,
+   "y": 1600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": null,
+   "formation": {
+    "leader": "player1",
+    "slot": 0
+   },
+   "firingGroup": "player1",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:140",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "mate1",
+   "shipId": "nova:128",
+   "x": 1600,
+   "y": 1450,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 4,
+   "govt": "nova:129",
+   "formation": {
+    "leader": "player1",
+    "slot": 1
+   },
+   "firingGroup": "player1"
+  },
+  {
+   "uuid": "raider0",
+   "shipId": "nova:129",
+   "x": 900,
+   "y": 300,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider1",
+   "shipId": "nova:129",
+   "x": 1100,
+   "y": -200,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider2",
+   "shipId": "nova:128",
+   "x": 1800,
+   "y": 1800,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "trade0",
+   "shipId": "nova:128",
+   "x": 600,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 1,
+   "govt": "nova:130",
+   "armor": 10,
+   "shield": 0
+  }
+ ],
+ "spawner": {
+  "targetCount": 8,
+  "avgShips": 10,
+  "entries": [
+   {
+    "weight": 3,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:128",
+     "escorts": [
+      {
+       "id": "nova:129",
+       "min": 1,
+       "max": 3
+      },
+      {
+       "id": "nova:133",
+       "min": 0,
+       "max": 2
+      }
+     ]
+    }
+   },
+   {
+    "weight": 3,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:129",
+     "escorts": [
+      {
+       "id": "nova:133",
+       "min": 2,
+       "max": 2
+      },
+      {
+       "id": "nova:128",
+       "min": 0,
+       "max": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:129",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "patches": {
+  "Ship": {
+   "nova:129": {
+    "aiFlags": {
+     "runsAwayWhenOutOfAmmo": true
+    }
+   },
+   "nova:131": {
+    "aiFlags": {
+     "cloak": {
+      "whenFlyingAround": true,
+      "onBurstReload": true,
+      "whenRunningAway": true
+     }
+    }
+   }
+  },
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true
+    }
+   },
+   "nova:128": {
+    "flags": {
+     "plundersBeforeDestroying": true
+    }
+   }
+  }
+ }
+}

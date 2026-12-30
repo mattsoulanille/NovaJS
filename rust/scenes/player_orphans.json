@@ -1,0 +1,197 @@
+{
+ "name": "player_orphans",
+ "_doc": "Player escorts stage. Hired Wardens die while the fighters they launched are out: the fighters pass to the pilot (OrphanedPlayerFighter), form up on it and dock with it, on a call home and on their own.",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 2400,
+ "inputSeed": 1,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:130",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ],
+    [
+     "nova:150",
+     1
+    ],
+    [
+     "nova:151",
+     2
+    ]
+   ],
+   "inputs": [
+    [
+     150,
+     {
+      "kind": "setTarget",
+      "target": "raider0"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     140
+    ],
+    [
+     "attack",
+     230,
+     230
+    ],
+    [
+     "formation",
+     900,
+     900
+    ],
+    [
+     "returnToBay",
+     1300,
+     1300
+    ],
+    [
+     "returnToBay",
+     520,
+     520
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "carrier0",
+   "shipId": "nova:130",
+   "x": -300,
+   "y": 150,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 0,
+   "owner": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "carrier1",
+   "shipId": "nova:130",
+   "x": 1000,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 1,
+   "owner": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:150",
+     1
+    ],
+    [
+     "nova:151",
+     2
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     2
+    ]
+   ],
+   "armor": 250,
+   "shield": 0
+  },
+  {
+   "uuid": "raider0",
+   "shipId": "nova:133",
+   "x": 900,
+   "y": 300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider1",
+   "shipId": "nova:129",
+   "x": 1500,
+   "y": -900,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "raider3",
+   "shipId": "nova:129",
+   "x": 1300,
+   "y": -1100,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:128",
+     4
+    ]
+   ]
+  }
+ ]
+}

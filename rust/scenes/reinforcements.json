@@ -1,0 +1,146 @@
+{
+ "name": "reinforcements",
+ "_doc": "encounters stage. Two Concord (128) warships attacked by five Verge raiders in a system with a reinforcement flet (ReinfTime 200: about 5.1 s; its one escort group always draws 0): the attack calls it (NpcAttackStartEvent, considerNpcCall: plain strengths against half MaxOdds), it arrives 1800 px out on a random bearing, held in the system and going for the caller. npc7 is held ('reinforcement') past its departAt and stays; npc8 has the same departAt and leaves. An npc spawner that is full counts traffic without the held ships.",
+ "system": "nova:128",
+ "slice": "encounters",
+ "ticks": 2400,
+ "inputSeed": 3,
+ "patches": {
+  "System": {
+   "nova:128": {
+    "reinforcements": {
+     "fleet": "nova:128",
+     "delayFrames": 200,
+     "regenerationDays": 1
+    }
+   }
+  },
+  "Fleet": {
+   "nova:128": {
+    "leadShip": "nova:129",
+    "govt": "nova:128",
+    "escorts": [
+     {
+      "id": "nova:129",
+      "min": 0,
+      "max": 0
+     }
+    ]
+   }
+  }
+ },
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 150,
+   "y": 200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 700,
+   "y": 0,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 750,
+   "y": 200,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 720,
+   "y": -250,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 800,
+   "y": -400,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc6",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 100,
+   "rotation": -1.6,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc7",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -2500,
+   "y": -2500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "hold": "reinforcement",
+   "departAt": 4000
+  },
+  {
+   "uuid": "npc8",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -2500,
+   "y": 2500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 4000
+  }
+ ],
+ "spawner": {
+  "targetCount": 8,
+  "entries": [
+   {
+    "weight": 1,
+    "dude": "nova:130"
+   }
+  ]
+ }
+}

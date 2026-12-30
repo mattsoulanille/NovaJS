@@ -1,0 +1,2454 @@
+{
+ "name": "capture_same_record",
+ "_doc": "What else the record says that moves a pilot over, ahead of it and behind it: keys, orders, targets, an escort too, cargo, a route and a jump, self-destruction, a cloak, the stick, a hail, removals, a refund, a ship change, plunder, secondaries.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 450,
+ "inputSeed": 5,
+ "rngSeed": 9,
+ "patches": {
+  "Outfit": {
+   "nova:156": {
+    "marines": 400000
+   },
+   "nova:153": {
+    "persistent": true
+   },
+   "nova:135": {
+    "persistent": true
+   },
+   "nova:134": {
+    "persistent": true
+   }
+  }
+ },
+ "ships": [],
+ "players": [
+  {
+   "uuid": "q0",
+   "peerId": "p-q0",
+   "shipId": "nova:129",
+   "x": -9000,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq0",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q1",
+   "peerId": "p-q1",
+   "shipId": "nova:129",
+   "x": -8500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq1",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q2",
+   "peerId": "p-q2",
+   "shipId": "nova:129",
+   "x": -8000,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq2",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q3",
+   "peerId": "p-q3",
+   "shipId": "nova:129",
+   "x": -7500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq3",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q4",
+   "peerId": "p-q4",
+   "shipId": "nova:129",
+   "x": -7000,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq4",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q5",
+   "peerId": "p-q5",
+   "shipId": "nova:129",
+   "x": -6500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq5",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q6",
+   "peerId": "p-q6",
+   "shipId": "nova:129",
+   "x": -6000,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq6",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q7",
+   "peerId": "p-q7",
+   "shipId": "nova:129",
+   "x": -5500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq7",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q8",
+   "peerId": "p-q8",
+   "shipId": "nova:129",
+   "x": 1500,
+   "y": -5000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq8",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q9",
+   "peerId": "p-q9",
+   "shipId": "nova:129",
+   "x": -4500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq9",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q10",
+   "peerId": "p-q10",
+   "shipId": "nova:129",
+   "x": -4000,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq10",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q11",
+   "peerId": "p-q11",
+   "shipId": "nova:129",
+   "x": -3500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:134",
+     1
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq11",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q12",
+   "peerId": "p-q12",
+   "shipId": "nova:129",
+   "x": -3000,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq12",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q13",
+   "peerId": "p-q13",
+   "shipId": "nova:129",
+   "x": -2500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq13",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q14",
+   "peerId": "p-q14",
+   "shipId": "nova:129",
+   "x": -2000,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq14",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q15",
+   "peerId": "p-q15",
+   "shipId": "nova:129",
+   "x": -1500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq15",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q16",
+   "peerId": "p-q16",
+   "shipId": "nova:129",
+   "x": -1000,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq16",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q17",
+   "peerId": "p-q17",
+   "shipId": "nova:129",
+   "x": -500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq17",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q18",
+   "peerId": "p-q18",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq18",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q19",
+   "peerId": "p-q19",
+   "shipId": "nova:129",
+   "x": 500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq19",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q20",
+   "peerId": "p-q20",
+   "shipId": "nova:129",
+   "x": -9000,
+   "y": 4500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq20",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q21",
+   "peerId": "p-q21",
+   "shipId": "nova:129",
+   "x": -8500,
+   "y": 4500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq21",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q22",
+   "peerId": "p-q22",
+   "shipId": "nova:129",
+   "x": -8000,
+   "y": 4500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     8
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq22",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "q23",
+   "peerId": "p-q23",
+   "shipId": "nova:129",
+   "x": -7500,
+   "y": 4500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "missions": [],
+   "keys": [],
+   "inputs": [],
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     8
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "Boarding": {
+     "target": "pq23",
+     "creditsAvailable": 50,
+     "ammoAvailable": 0,
+     "captureOdds": 75,
+     "cargoTaken": false,
+     "creditsTaken": false,
+     "fuelTaken": false,
+     "ammoTaken": false,
+     "capture": "succeeded",
+     "crimeApplied": true
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     5
+    ],
+    [
+     "mission:nova:600",
+     2
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "pq0",
+   "shipId": "nova:130",
+   "x": -8980,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq1",
+   "shipId": "nova:130",
+   "x": -8480,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq2",
+   "shipId": "nova:130",
+   "x": -7980,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq3",
+   "shipId": "nova:130",
+   "x": -7480,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq4",
+   "shipId": "nova:130",
+   "x": -6980,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq5",
+   "shipId": "nova:130",
+   "x": -6480,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq6",
+   "shipId": "nova:130",
+   "x": -5980,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq7",
+   "shipId": "nova:130",
+   "x": -5480,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq8",
+   "shipId": "nova:130",
+   "x": -4980,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq9",
+   "shipId": "nova:130",
+   "x": -4480,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq10",
+   "shipId": "nova:130",
+   "x": -3980,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq11",
+   "shipId": "nova:130",
+   "x": -3480,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1,
+   "outfits": [
+    [
+     "nova:134",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "pq12",
+   "shipId": "nova:130",
+   "x": -2980,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq13",
+   "shipId": "nova:130",
+   "x": -2480,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq14",
+   "shipId": "nova:130",
+   "x": -1980,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq15",
+   "shipId": "nova:130",
+   "x": -1480,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq16",
+   "shipId": "nova:130",
+   "x": -980,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq17",
+   "shipId": "nova:129",
+   "x": -480,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq18",
+   "shipId": "nova:130",
+   "x": 20,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq19",
+   "shipId": "nova:130",
+   "x": 520,
+   "y": 1520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq20",
+   "shipId": "nova:130",
+   "x": -8980,
+   "y": 4520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq21",
+   "shipId": "nova:130",
+   "x": -8480,
+   "y": 4520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1
+  },
+  {
+   "uuid": "pq22",
+   "shipId": "nova:130",
+   "x": -7980,
+   "y": 4520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     3
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "pq23",
+   "shipId": "nova:130",
+   "x": -7480,
+   "y": 4520,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:130",
+   "shield": 0,
+   "armor": 1,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     3
+    ],
+    [
+     "nova:128",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "foe",
+   "shipId": "nova:129",
+   "x": 2000,
+   "y": 2500,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     9
+    ]
+   ]
+  }
+ ],
+ "records": [
+  {
+   "tick": 30,
+   "peerId": "p-q0",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "accelerate",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "accelerate",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q1",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "accelerate",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 60,
+   "peerId": "p-q1",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "accelerate",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q2",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": false
+      }
+     ]
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 90,
+   "peerId": "p-q2",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q3",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": false
+      }
+     ]
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 90,
+   "peerId": "p-q3",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q4",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "setTarget",
+     "target": "pq4"
+    },
+    {
+     "kind": "escortAction",
+     "action": {
+      "kind": "queueSale",
+      "target": "pq4"
+     }
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "attack",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 31,
+   "peerId": "p-q4",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "attack",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q5",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "b",
+      "escort": true
+     }
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q6",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a",
+      "escort": true
+     }
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "b"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q7",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "jettisonCargo"
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "jettisonCargo"
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q8",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "setJumpRoute",
+     "route": [
+      "nova:129"
+     ]
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "hyperjump",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 400,
+   "peerId": "p-q8",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "hyperjump",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q9",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "selfDestruct",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 31,
+   "peerId": "p-q9",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "selfDestruct",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q10",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "selfDestruct",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 31,
+   "peerId": "p-q10",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "selfDestruct",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q11",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "cloak",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 31,
+   "peerId": "p-q11",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "cloak",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 120,
+   "peerId": "p-q11",
+   "seq": 201,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "cloak",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 121,
+   "peerId": "p-q11",
+   "seq": 202,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "cloak",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q12",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "accelerate",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "turnLeft",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q12",
+   "seq": 101,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q12",
+   "seq": 102,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "turnLeft",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 70,
+   "peerId": "p-q12",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "accelerate",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q13",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "hail",
+     "action": {
+      "kind": "requestAssistance",
+      "target": "pq13"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q14",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "analogControl",
+     "heading": 1,
+     "throttle": 1
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "analogControl",
+     "heading": 2,
+     "throttle": 0.5
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q15",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "removeEntity",
+     "uuid": "pq15"
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q16",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "removeEntity",
+     "uuid": "pq16"
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q17",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a",
+      "outfitsDelta": [
+       [
+        "nova:138",
+        1
+       ],
+       [
+        "nova:139",
+        2
+       ]
+      ],
+      "creditsDelta": -10
+     }
+    },
+    {
+     "kind": "refundFighter",
+     "refund": {
+      "carrier": "q17",
+      "bayWeaponId": "nova:133"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q18",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a",
+      "shipChange": {
+       "shipId": "nova:131"
+      }
+     }
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "b"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q19",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "board",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "board",
+       "state": false
+      }
+     ]
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "plunderCapture",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 31,
+   "peerId": "p-q19",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "plunderCapture",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q20",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "setTarget",
+     "target": "pq20"
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "plunderDone",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    }
+   ]
+  },
+  {
+   "tick": 31,
+   "peerId": "p-q20",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "plunderDone",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q21",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "plunderDone",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 31,
+   "peerId": "p-q21",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "late"
+     }
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "plunderDone",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q22",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "fireSecondary",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "nextSecondary",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "nextSecondary",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 130,
+   "peerId": "p-q22",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "fireSecondary",
+       "state": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 30,
+   "peerId": "p-q23",
+   "seq": 100,
+   "inputs": [
+    {
+     "kind": "captureShip",
+     "capture": {
+      "name": "a"
+     }
+    },
+    {
+     "kind": "setTarget",
+     "target": "foe"
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "fireSecondary",
+       "state": "start"
+      }
+     ]
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": "start"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "tick": 230,
+   "peerId": "p-q23",
+   "seq": 200,
+   "inputs": [
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "fireSecondary",
+       "state": false
+      }
+     ]
+    },
+    {
+     "kind": "control",
+     "events": [
+      {
+       "action": "firePrimary",
+       "state": false
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

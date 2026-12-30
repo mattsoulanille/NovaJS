@@ -1,0 +1,168 @@
+{
+ "name": "defense_stand_down",
+ "_doc": "encounters stage. A stellar's defence fleet that is out when nobody demands tribute any more (no player here): DefenseFleetSystem's standDown. Three defenders (StellarDefender, SystemHold 'defense', not traffic) fight on in mode 'attack' (nextDecision held off; ai2_defenders runs their own decisions); `launched` follows the ones alive and the record goes with the last; a second stellar's record with nobody out goes at once.",
+ "system": "nova:128",
+ "slice": "encounters",
+ "ticks": 2400,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -300,
+   "y": 0,
+   "rotation": 1.4,
+   "vx": 0,
+   "vy": 0,
+   "mode": "attack",
+   "target": "npc4",
+   "nextDecision": 1000000000.0,
+   "hold": "defense",
+   "defends": "planet nova:128",
+   "shield": 1,
+   "armor": 5
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -210,
+   "y": 60,
+   "rotation": 1.4,
+   "vx": 0,
+   "vy": 0,
+   "mode": "attack",
+   "target": "npc4",
+   "nextDecision": 1000000000.0,
+   "hold": "defense",
+   "defends": "planet nova:128",
+   "shield": 1,
+   "armor": 5
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -120,
+   "y": 120,
+   "rotation": 1.4,
+   "vx": 0,
+   "vy": 0,
+   "mode": "attack",
+   "target": "npc4",
+   "nextDecision": 1000000000.0,
+   "hold": "defense",
+   "defends": "planet nova:128",
+   "shield": 1,
+   "armor": 5
+  },
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 720,
+   "y": 400,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:136",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "npc5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 800,
+   "y": 550,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:136",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "npc6",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 880,
+   "y": 700,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:136",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "npc7",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 900,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "shipOffer"
+  }
+ ],
+ "defenseFleets": {
+  "planet nova:128": {
+   "launched": 5,
+   "nextLaunch": 500
+  },
+  "planet nova:129": {
+   "launched": 2,
+   "nextLaunch": 500
+  }
+ },
+ "spawner": {
+  "targetCount": 5,
+  "entries": [
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:129",
+     "ships": [
+      {
+       "id": "nova:133",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

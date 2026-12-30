@@ -1,0 +1,364 @@
+{
+ "name": "bombs",
+ "_doc": "Ai2 stage. Freefall bombs (wëap Guidance 5): not aimed, launched along the ship's heading on top of all of its velocity, never steered. One that is dropped (speed 0) in bursts with a fuse, a blast and a detonation as it runs out; one on energy; one with rounds of its own that bursts into bombs that burst once more; one of fixed angle, whose inaccuracy is drawn all the same. NPCs drop them with the target at any bearing (nothing else they mount), a trader as it runs, an armed stellar aims them, flak has no use for them. System 129 with rocks.",
+ "system": "nova:129",
+ "slice": "ai2",
+ "ticks": 2400,
+ "inputSeed": 9,
+ "rngSeed": 6,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "drop0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:135",
+     3
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "drop1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 40,
+   "y": 60,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "lob0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 300,
+   "y": 120,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:175",
+     2
+    ],
+    [
+     "nova:135",
+     3
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "lob1",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 420,
+   "y": 60,
+   "rotation": 4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:149",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "rack0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -400,
+   "y": 300,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:176",
+     1
+    ],
+    [
+     "nova:177",
+     9
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "rack1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -460,
+   "y": 250,
+   "rotation": 5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:176",
+     2
+    ],
+    [
+     "nova:177",
+     12
+    ],
+    [
+     "nova:133",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "fix0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -300,
+   "y": -400,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:146",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "fix1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -260,
+   "y": -300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:146",
+     2
+    ],
+    [
+     "nova:133",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "runner",
+   "shipId": "nova:129",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 700,
+   "y": -500,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:175",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  },
+  {
+   "uuid": "chaser",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 660,
+   "y": -540,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:146",
+     1
+    ]
+   ],
+   "shield": 500,
+   "armor": 2500
+  }
+ ],
+ "patches": {
+  "System": {
+   "nova:129": {
+    "asteroids": 6
+   }
+  },
+  "Weapon": {
+   "nova:140": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 0
+    },
+    "shotSpeed": 0,
+    "accuracy": 5,
+    "exitType": "center",
+    "shotDuration": 6000,
+    "proxRadius": 170,
+    "proxSafety": 0.2,
+    "proxHitAll": true,
+    "blastRadius": 190,
+    "detonateWhenShotExpires": true,
+    "reload": 700,
+    "burstCount": 3,
+    "burstReload": 2500,
+    "fireGroup": "primary",
+    "damage": {
+     "shield": 14,
+     "armor": 14,
+     "knockback": 40
+    }
+   },
+   "nova:160": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 150
+    },
+    "shotSpeed": 150,
+    "accuracy": 5,
+    "proxRadius": 40,
+    "blastRadius": 60,
+    "shotDuration": 3000,
+    "reload": 900
+   },
+   "nova:161": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 60
+    },
+    "shotSpeed": 60,
+    "accuracy": 0,
+    "exitType": "guided",
+    "vulnerableTo": [],
+    "proxRadius": 60,
+    "proxHitAll": true,
+    "blastRadius": 90,
+    "blastHurtsFiringShip": true,
+    "shotDuration": 5000,
+    "reload": 1500,
+    "detonateWhenShotExpires": true,
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 3,
+      "theta": 180,
+      "limit": 0,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:143": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 40
+    },
+    "shotSpeed": 40,
+    "exitType": "center",
+    "accuracy": 4,
+    "shotDuration": 1200,
+    "blastRadius": 40,
+    "proxRadius": 15,
+    "detonateWhenShotExpires": true,
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 2,
+      "theta": -90,
+      "limit": 1,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:137": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 400
+    },
+    "shotSpeed": 400,
+    "accuracy": 12,
+    "firesAtFixedAngle": true,
+    "shotDuration": 900,
+    "proxRadius": 10,
+    "reload": 500
+   },
+   "nova:142": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 200
+    },
+    "shotSpeed": 200,
+    "shotDuration": 2500,
+    "proxRadius": 20,
+    "reload": 800
+   }
+  },
+  "Planet": {
+   "nova:130": {
+    "weapon": {
+     "id": "nova:142",
+     "firesOnlyWhenProvoked": false
+    },
+    "govt": "nova:128"
+   }
+  }
+ }
+}

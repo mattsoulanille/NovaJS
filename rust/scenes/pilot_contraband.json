@@ -1,0 +1,332 @@
+{
+ "name": "pilot_contraband",
+ "_doc": "Missions stage: interceptors scan pilots: j\u00fcnk, an o\u00fctf, missions (one fails when scanned, one is only smuggling, one not loaded yet, one failed), a clean hold, one already known; the fine, the record, the hostility after, and the police that sit on a pilot who is alone. J\u00fcnk that multiplies and decays.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 3600,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "i0",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -1400,
+   "y": -700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i1",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -1000,
+   "y": 500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i2",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -100,
+   "y": -1000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i3",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:130",
+   "x": -200,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i4",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 1100,
+   "y": 1100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i5",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 900,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i6",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": -1500,
+   "y": -500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i7",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 1700,
+   "y": -300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "o0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": 1800,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "fl",
+   "shipId": "nova:128",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 1200,
+   "y": 1000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "i4",
+    "slot": 0
+   }
+  }
+ ],
+ "players": [
+  {
+   "uuid": "smug",
+   "peerId": "p-smug",
+   "shipId": "nova:132",
+   "x": 200,
+   "y": 0,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ]
+    ],
+    "Credits": {
+     "credits": 700
+    }
+   },
+   "cargo": [
+    [
+     "junk:nova:129",
+     5
+    ],
+    [
+     "cargo:1",
+     2
+    ],
+    [
+     "junk:nova:128",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "outf",
+   "peerId": "p-outf",
+   "shipId": "nova:128",
+   "x": -900,
+   "y": 300,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [],
+    "Credits": {
+     "credits": 120.5
+    }
+   },
+   "outfits": [
+    [
+     "nova:141",
+     1
+    ],
+    [
+     "nova:142",
+     2
+    ]
+   ],
+   "random": {
+    "fire": 0,
+    "target": 0
+   }
+  },
+  {
+   "uuid": "miss",
+   "peerId": "p-miss",
+   "shipId": "nova:128",
+   "x": -300,
+   "y": -1200,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [],
+    "Credits": {
+     "credits": 9000
+    }
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "scanMask": 1,
+     "failIfScanned": true,
+     "cargoType": 2,
+     "cargoQty": 1,
+     "cargoLoaded": true
+    },
+    {
+     "id": "nova:129",
+     "scanMask": 3,
+     "cargoType": 2
+    },
+    {
+     "id": "nova:130",
+     "scanMask": 1
+    },
+    {
+     "id": "nova:131",
+     "scanMask": 1,
+     "failIfScanned": true,
+     "failed": true
+    },
+    {
+     "id": "nova:132",
+     "scanMask": 2,
+     "cargoLoaded": true
+    }
+   ]
+  },
+  {
+   "uuid": "only",
+   "peerId": "p-only",
+   "shipId": "nova:128",
+   "x": 1200,
+   "y": 1300,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": []
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "scanMask": 1,
+     "failIfScanned": true
+    }
+   ]
+  },
+  {
+   "uuid": "clean",
+   "peerId": "p-clean",
+   "shipId": "nova:128",
+   "x": 1500,
+   "y": -600,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": []
+   }
+  },
+  {
+   "uuid": "known",
+   "peerId": "p-known",
+   "shipId": "nova:128",
+   "x": -1700,
+   "y": -600,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "SystemLegalRecords": [],
+    "ContrabandScanned": {
+     "at": 0,
+     "found": [
+      "outfit:nova:141"
+     ]
+    }
+   },
+   "outfits": [
+    [
+     "nova:141",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "rich",
+   "peerId": "p-rich",
+   "shipId": "nova:132",
+   "x": -1900,
+   "y": 1500,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 100
+    }
+   },
+   "cargo": [
+    [
+     "junk:nova:128",
+     1
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "Outfit": {
+   "nova:141": {
+    "scanMask": 1
+   },
+   "nova:142": {
+    "scanMask": 1
+   }
+  },
+  "Junk": {
+   "nova:128": {
+    "multiplies": true
+   }
+  }
+ }
+}

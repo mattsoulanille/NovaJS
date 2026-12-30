@@ -1,0 +1,139 @@
+{
+ "name": "grant_folded",
+ "_doc": "Player-escorts stage. A Warden that unfolds to fire launches its skiffs, folds up, boards a përs whose gift is a turret, so that every clock of its wëaps starts over, and calls the skiffs home. They dock while it is still folded: its bay's clock is there before any other. Then it unfolds and launches again.",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 1500,
+ "inputSeed": 5,
+ "patches": {
+  "Outfit": {
+   "nova:155": {
+    "marines": 40
+   },
+   "nova:156": {
+    "marines": -30
+   }
+  },
+  "Ship": {
+   "nova:130": {
+    "animation": {
+     "animationMode": {
+      "purpose": "folding",
+      "baseSetCount": 5,
+      "framesPer": 36,
+      "setsPerSecond": 6,
+      "unfoldWhenFiring": true,
+      "stopWhenDisabled": false,
+      "hideAltWhenDisabled": false,
+      "hideLightsWhenDisabled": false
+     }
+    }
+   }
+  }
+ },
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "peerId": "alice",
+   "shipId": "nova:130",
+   "x": -500,
+   "y": 900,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     4
+    ]
+   ],
+   "inputs": [
+    [
+     200,
+     {
+      "kind": "setTarget",
+      "target": "npc4"
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     5
+    ],
+    [
+     "fireSecondary",
+     20,
+     170
+    ],
+    [
+     "board",
+     300,
+     303
+    ],
+    [
+     "plunderDone",
+     360,
+     363
+    ],
+    [
+     "returnToBay",
+     380,
+     380
+    ],
+    [
+     "fireSecondary",
+     1100,
+     1400
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -496,
+   "y": 897,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "shield": 0,
+   "armor": 1,
+   "components": {
+    "Booty": {
+     "credits": 0,
+     "grant": {
+      "outfits": [
+       "nova:132"
+      ],
+      "count": 1,
+      "chance": 100
+     }
+    },
+    "PersComponent": {
+     "id": "nova:128",
+     "name": "Oda Finch",
+     "subtitle": "of the Shoals"
+    }
+   }
+  }
+ ]
+}

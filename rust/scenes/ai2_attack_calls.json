@@ -1,0 +1,317 @@
+{
+ "name": "ai2_attack_calls",
+ "_doc": "Ai2 stage, attack calls (NpcAttackStart) from the full AI: the ai2_plunder ships, whose captures (NpcHulkCaptured) queue in the same ticks as attack starts and make the NPC systems run as separate passes, with a reinforcement flet for g\u00f6vt 128 that the attacks on its ships call; the arrivals are held in the system, decide with the full AI and make attack starts of their own.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 3600,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "p0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -300,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 300,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1400,
+   "y": -300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h0",
+   "shipId": "nova:132",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": -500,
+   "y": 200,
+   "rotation": 0.4,
+   "vx": 5,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 500,
+   "y": 200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h2",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 200,
+   "y": -500,
+   "rotation": 0.4,
+   "vx": 20,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h3",
+   "shipId": "nova:133",
+   "aiType": 1,
+   "govt": null,
+   "x": 900,
+   "y": 900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1000,
+   "y": -900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p3",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1200,
+   "y": 1200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h6",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 1500,
+   "y": 1400,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "x0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 3300,
+   "y": 3300,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "x1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -3300,
+   "y": -3300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1200,
+   "y": 900,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "aggressor": "h0"
+   }
+  },
+  {
+   "uuid": "h5",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": -900,
+   "y": -900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "boarded": {
+    "boarder": "p0",
+    "plundered": true
+   },
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -1800,
+   "y": -200,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "v0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1500,
+   "y": 1500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "v1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1650,
+   "y": 1600,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true
+    }
+   },
+   "nova:130": {
+    "flags": {
+     "xenophobic": true
+    }
+   }
+  },
+  "Ship": {
+   "nova:131": {
+    "physics": {
+     "inertialess": true
+    },
+    "crew": 0
+   },
+   "nova:129": {
+    "crew": 60
+   },
+   "nova:128": {
+    "crew": 4
+   },
+   "nova:133": {
+    "crew": 0
+   },
+   "nova:132": {
+    "crew": 10
+   }
+  },
+  "System": {
+   "nova:128": {
+    "reinforcements": {
+     "fleet": "nova:128",
+     "delayFrames": 200,
+     "regenerationDays": 1
+    }
+   }
+  },
+  "Fleet": {
+   "nova:128": {
+    "leadShip": "nova:129",
+    "govt": "nova:128",
+    "escorts": [
+     {
+      "id": "nova:129",
+      "min": 0,
+      "max": 0
+     }
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,334 @@
+{
+ "name": "mission_hulks",
+ "_doc": "Missions stage: what others make of a mission ship. A plundering warship neither boards nor finishes a mission's hulk (it hunts it like any enemy's), an attacked mission trader sends no distress call (no draw), and a mission's escort whose order is done goes back to protecting (no command) instead of to formation.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 2400,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "boss",
+   "shipId": "nova:132",
+   "x": 0,
+   "y": 2000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 1,
+      "total": 3
+     }
+    },
+    {
+     "id": "nova:129"
+    }
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "p0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -300,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 300,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1800,
+   "y": -300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h0",
+   "shipId": "nova:132",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": -500,
+   "y": 200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss"
+   },
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 600,
+   "y": 250,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss"
+   },
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h2",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 200,
+   "y": -500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "h3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 900,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "aux": true
+   },
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": -600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "t1",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "t2",
+   "shipId": "nova:132",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": -1200,
+   "y": 200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "boss",
+    "untethered": true
+   }
+  },
+  {
+   "uuid": "x0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1000,
+   "y": -200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "x1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1000,
+   "y": 300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "e0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 100,
+   "y": 2100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "boss",
+    "slot": 0
+   },
+   "command": {
+    "command": "attack",
+    "target": "prey"
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "e1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -100,
+   "y": 2100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "boss",
+    "slot": 1
+   },
+   "command": {
+    "command": "returnToBay"
+   },
+   "jumpIn": 700,
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "e2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -200,
+   "y": 2200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "boss",
+    "slot": 2
+   },
+   "command": {
+    "command": "attack",
+    "target": "prey"
+   }
+  },
+  {
+   "uuid": "e3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -300,
+   "y": 2100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "boss",
+    "slot": 3
+   },
+   "command": {
+    "command": "attack",
+    "target": "t9"
+   },
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "prey",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 2200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 10,
+   "hold": "missionGoal"
+  },
+  {
+   "uuid": "t9",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:129",
+   "x": 700,
+   "y": 2500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true,
+     "xenophobic": false
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,95 @@
+{
+  "name": "travel_depart",
+  "_doc": "Travel stage. NPC departures (AI 3): two Concord ships already outside the no-jump radius jump out at once (the jump brake, stopping, aligning, spinup, burn, vanish); two inside it fly outward first; three more fight (Concord vs Verge Raiders) and leave later on their own departAt, so a disabled ship's jump can be cancelled (JumpDisableCancel).",
+  "system": "nova:128",
+  "slice": "travel",
+  "ticks": 1800,
+  "inputSeed": 3,
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 1300,
+      "y": 200,
+      "rotation": 0.3,
+      "vx": 120,
+      "vy": 30,
+      "departAt": 500
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -900,
+      "y": -900,
+      "rotation": 2.5,
+      "vx": -40,
+      "vy": -60,
+      "departAt": 800
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 100,
+      "y": -50,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 1500
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -300,
+      "y": 250,
+      "rotation": -2.0,
+      "vx": 30,
+      "vy": 0,
+      "departAt": 2500
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -500,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 20000
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 500,
+      "y": -50,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 9000
+    },
+    {
+      "uuid": "npc6",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 560,
+      "y": 200,
+      "rotation": -1.6,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 14000
+    }
+  ]
+}

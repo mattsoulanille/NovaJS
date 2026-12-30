@@ -1,0 +1,109 @@
+{
+  "name": "ionization",
+  "_doc": "combat2 stage. The ai_dogfight melee with patched synthetic data: wëap 128 Pulse Blaster ionizes (Ionization 40 a hit, IonizeColor 0xff3300), so hulls pile up ion charge (uncapped), cross the ionized line (IsIonizedComponent), lose thrust and turn (EffectiveMovementPhysics' ionSlowdown) and deionize; wëap 129 Harrier Missile can't fire while ionized (Seeker 0x0020); the Gannet Corsair (shïp 129) gets a shieldImage, so its shield hits light a ShieldFlash that ShieldFlashEndSystem clears.",
+  "system": "nova:128",
+  "slice": "combat2",
+  "ticks": 1800,
+  "inputSeed": 55,
+  "patches": {
+    "Weapon": {
+      "nova:128": {
+        "damage": {
+          "ionization": 40,
+          "ionizationColor": 16724736
+        }
+      },
+      "nova:129": {
+        "cantFireWhileIonized": true
+      }
+    },
+    "Ship": {
+      "nova:129": {
+        "animation": {
+          "images": {
+            "shieldImage": {
+              "id": "nova:1001",
+              "dataType": "SpriteSheetImage",
+              "blendMode": 1,
+              "frames": {
+                "normal": {
+                  "start": 0,
+                  "length": 36
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -600,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -650,
+      "y": 120,
+      "rotation": 1.8,
+      "vx": 10,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -550,
+      "y": 300,
+      "rotation": 1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 600,
+      "y": -50,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 640,
+      "y": 200,
+      "rotation": -1.9,
+      "vx": -5,
+      "vy": 5
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 520,
+      "y": -260,
+      "rotation": -1.0,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

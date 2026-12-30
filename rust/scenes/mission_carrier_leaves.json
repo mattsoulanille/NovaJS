@@ -1,0 +1,215 @@
+{
+ "name": "mission_carrier_leaves",
+ "_doc": "Missions stage: a mission's carrier that its pilot's peer owns has fighters out when that peer leaves (removePeer). Nothing marks such a wing as escorts, so the carrier and the wing stay and lose their MultiplayerData (peer_departure.ts, DISOWNED); what the carrier launches after that is 'sim's. Another carrier is removed and its fighters, one disowned and one 'sim's, become orphans; a roomSeed then clears the NPCs nobody owns: the disowned orphan, not 'sim's.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1200,
+ "spawner": {
+  "targetCount": 0,
+  "avgShips": 0,
+  "nextSpawn": 1000000000000000,
+  "entries": [
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 1,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:128",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "m0",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -200,
+   "y": 100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "owner": "p-ann",
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   },
+   "target": "foe0"
+  },
+  {
+   "uuid": "m1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -200,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ],
+   "owner": "p-ann",
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "ann"
+   },
+   "target": "foe1"
+  },
+  {
+   "uuid": "foe0",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 700,
+   "y": 300,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ]
+  },
+  {
+   "uuid": "foe1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 700,
+   "y": -1000,
+   "rotation": 3,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ]
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": -4000,
+   "y": 4000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": []
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 2
+     }
+    }
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:129",
+   "x": 4000,
+   "y": 4000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 90000
+    }
+   }
+  }
+ ],
+ "records": [
+  {
+   "tick": 90,
+   "peerId": "server",
+   "seq": 900,
+   "inputs": [
+    {
+     "kind": "removePeer",
+     "peerId": "p-ann"
+    }
+   ]
+  },
+  {
+   "tick": 260,
+   "peerId": "server",
+   "seq": 900,
+   "inputs": [
+    {
+     "kind": "removeEntity",
+     "uuid": "m1"
+    }
+   ]
+  },
+  {
+   "tick": 500,
+   "peerId": "server",
+   "seq": 900,
+   "inputs": [
+    {
+     "kind": "removeEntity",
+     "uuid": "foe1"
+    }
+   ]
+  },
+  {
+   "tick": 520,
+   "peerId": "server",
+   "seq": 900,
+   "inputs": [
+    {
+     "kind": "roomSeed",
+     "seed": 991
+    }
+   ]
+  }
+ ]
+}

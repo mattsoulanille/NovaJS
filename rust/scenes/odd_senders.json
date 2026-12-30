@@ -1,0 +1,10 @@
+{"name": "odd_senders", "_doc": "Player stage. Who may set the room up, and in what order records count. A record whose peerId is null is a peer's that nobody is, not the host's, who has none: its room speed and its seed do nothing. Neither do a pilot's own seed, rules, speed and removePeer, nor its removeEntity of what is not its own: TypeScript passes over them without a report (only an entity that may not come in gets one), and so does the engine. Of two records with seq 0 and -0 neither comes first: the list's order stays, and the last target counts.", "system": "nova:128", "slice": "player", "inputSeed": 7, "ships": [], "ticks": 200,
+ "players": [{"uuid": "ann", "shipId": "nova:128", "x": 0, "y": -600, "rotation": 0.5, "vx": 0, "vy": 0, "peerId": "p-ann", "keys": [["accelerate", 20, 60]]},
+  {"uuid": "bea", "shipId": "nova:129", "x": 500, "y": -600, "rotation": 0.5, "vx": 0, "vy": 0, "peerId": "p-bea", "keys": [["turnLeft", 10, 90]]}],
+ "npcs": [{"uuid": "foe0", "shipId": "nova:129", "x": 700, "y": -300, "rotation": 0.5, "vx": 0, "vy": 0, "aiType": 3, "govt": "nova:129"},
+  {"uuid": "foe1", "shipId": "nova:129", "x": -700, "y": -300, "rotation": 0.5, "vx": 0, "vy": 0, "aiType": 3, "govt": "nova:129"}],
+ "records": [{"tick": 30, "peerId": "p-ann", "seq": 0, "inputs": [{"kind": "setTarget", "target": "foe0"}]},
+  {"tick": 30, "peerId": "p-ann", "seq": -0.0, "inputs": [{"kind": "setTarget", "target": "foe1"}]},
+  {"tick": 50, "peerId": null, "seq": 1, "inputs": [{"kind": "roomSpeed", "speed": 2}]},
+  {"tick": 70, "peerId": null, "seq": 2, "inputs": [{"kind": "roomSeed", "seed": 12}, {"kind": "removeEntity", "uuid": "foe0"}]},
+  {"tick": 90, "peerId": "p-ann", "seq": 1000, "inputs": [{"kind": "roomSeed", "seed": 12}, {"kind": "roomSpeed", "speed": 2}, {"kind": "removePeer", "peerId": "p-bea"}, {"kind": "removeEntity", "uuid": "bea"}, {"kind": "removeEntity", "uuid": "foe1"}, {"kind": "removeEntity", "uuid": "nobody"}]}]}

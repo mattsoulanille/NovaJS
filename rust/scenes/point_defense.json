@@ -1,0 +1,102 @@
+{
+  "name": "point_defense",
+  "_doc": "combat2 stage. The ai_dogfight melee with Flak Point Defense (wëap 132) on every corsair (129) and skiff (128): PD turrets pick the nearest missile flying at their ship (or a flock-mate's, the room's 'novajs' rule) inside their reach, lead it and fire on their own; a PD round damages only such missiles (projectileMayStrike's PD rule), and a missile whose armor runs out dies (ProjectileDeathSystem). The hulls are patched NOT PD-vulnerable (vulnerableTo ['normal']): PD against ships needs the hostility model, which is not ported.",
+  "system": "nova:128",
+  "slice": "combat2",
+  "ticks": 1800,
+  "inputSeed": 88,
+  "patches": {
+    "Ship": {
+      "nova:129": {
+        "vulnerableTo": [
+          "normal"
+        ],
+        "outfits": {
+          "nova:133": 1
+        }
+      },
+      "nova:128": {
+        "vulnerableTo": [
+          "normal"
+        ],
+        "outfits": {
+          "nova:133": 1
+        }
+      },
+      "nova:133": {
+        "vulnerableTo": [
+          "normal"
+        ]
+      }
+    }
+  },
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -600,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -650,
+      "y": 120,
+      "rotation": 1.8,
+      "vx": 10,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -550,
+      "y": 300,
+      "rotation": 1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 600,
+      "y": -50,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 640,
+      "y": 200,
+      "rotation": -1.9,
+      "vx": -5,
+      "vy": 5
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 520,
+      "y": -260,
+      "rotation": -1.0,
+      "vx": 0,
+      "vy": 0
+    }
+  ]
+}

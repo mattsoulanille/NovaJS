@@ -1,0 +1,116 @@
+{
+ "name": "fleet_spawner",
+ "_doc": "Escorts stage. The npc spawner's flets with their escorts, mixed with dudes: groups of different counts and hulls (0..2, 1..3, 2), fleets of two hostile govts that meet and fight, and the traffic count taking in the escorts.",
+ "system": "nova:130",
+ "slice": "escorts",
+ "ticks": 4800,
+ "inputSeed": 7,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 400
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": -200,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1100
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 600,
+   "y": -400,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1800
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 900,
+   "y": -600,
+   "rotation": 0.8999999999999999,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 2500
+  }
+ ],
+ "spawner": {
+  "targetCount": 12,
+  "avgShips": 10,
+  "entries": [
+   {
+    "weight": 3,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:128",
+     "escorts": [
+      {
+       "id": "nova:129",
+       "min": 1,
+       "max": 3
+      },
+      {
+       "id": "nova:133",
+       "min": 0,
+       "max": 2
+      }
+     ]
+    }
+   },
+   {
+    "weight": 3,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:129",
+     "escorts": [
+      {
+       "id": "nova:133",
+       "min": 2,
+       "max": 2
+      },
+      {
+       "id": "nova:128",
+       "min": 0,
+       "max": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 1,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:129",
+     "ships": [
+      {
+       "id": "nova:129",
+       "weight": 1
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

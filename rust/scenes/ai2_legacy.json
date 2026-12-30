@@ -1,0 +1,92 @@
+{
+ "name": "ai2_legacy",
+ "_doc": "Ai2 stage, the legacy marker AI (npc_plugin.ts): ChooseRandomTarget (one draw per choice), FollowAndShootAI, ShootAllWeaponsAI, on ships that also have the NPC brain.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 1500,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "l0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -600,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "chooseRandomTarget": {
+    "interval": 900
+   },
+   "follow": true,
+   "shootAll": true,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "l1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "chooseRandomTarget": {
+    "interval": 2500
+   },
+   "shootAll": true,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "l2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 0,
+   "y": -600,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "follow": true,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "l3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 0,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "shootAll": true,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 900,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ]
+}

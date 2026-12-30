@@ -1,0 +1,118 @@
+{
+ "name": "ai2_stellar_guns",
+ "_doc": "Ai2 stage, armed stellars whose weapon is no turret: a rocket and a quadrant gun, aimed at their target all the same; and one whose weapon needs ammunition, which never fires.",
+ "system": "nova:129",
+ "slice": "ai2",
+ "ticks": 1800,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "e0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -700,
+   "y": -300,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -900,
+   "y": 300,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e2",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 500,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "e3",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 700,
+   "y": -400,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "f0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -300,
+   "y": -100,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "f1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 200,
+   "y": 300,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Planet": {
+   "nova:130": {
+    "weapon": {
+     "id": "nova:142",
+     "firesOnlyWhenProvoked": false
+    },
+    "govt": "nova:128"
+   },
+   "nova:137": {
+    "weapon": {
+     "id": "nova:137",
+     "firesOnlyWhenProvoked": false
+    },
+    "govt": "nova:128"
+   }
+  },
+  "Weapon": {
+   "nova:142": {
+    "guidance": "rocket"
+   }
+  }
+ }
+}

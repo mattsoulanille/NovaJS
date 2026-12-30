@@ -1,0 +1,101 @@
+{
+ "name": "spawn_flak",
+ "_doc": "Escorts stage: a point defense gun fast enough to go off in a ship's first tick, on what is spawned (a d\u00fcde, a fl\u00ebt's lead) and on what a bay launches. It looks for prey from the first tick on, so its exit point moves; the templates' ships have done so already, and each new ship starts over.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 1200,
+ "inputSeed": 7,
+ "rngSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "c0",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": 200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     3
+    ]
+   ]
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 800,
+   "y": 300,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "spawner": {
+  "targetCount": 8,
+  "avgShips": 8,
+  "nextSpawn": 100,
+  "entries": [
+   {
+    "weight": 2,
+    "dude": {
+     "aiType": 3,
+     "govt": "nova:128",
+     "ships": [
+      {
+       "id": "nova:130",
+       "weight": 1
+      }
+     ]
+    }
+   },
+   {
+    "weight": 1,
+    "fleet": {
+     "leadShip": "nova:130",
+     "govt": "nova:129",
+     "escorts": [
+      {
+       "id": "nova:128",
+       "min": 1,
+       "max": 1
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "patches": {
+  "Weapon": {
+   "nova:132": {
+    "reload": 10
+   }
+  },
+  "Ship": {
+   "nova:128": {
+    "outfits": {
+     "nova:128": 1,
+     "nova:133": 1
+    }
+   }
+  }
+ }
+}

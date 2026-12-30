@@ -1,0 +1,168 @@
+{
+ "name": "ai2_inertialess",
+ "_doc": "Ai2 stage, inertialess hulls (inertialess_steering.ts) in every mode: warships attacking, standing off, patrolling and retreating, traders landing and dwelling, an interceptor on its orbit, a departure.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 3000,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "w0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -600,
+   "y": 0,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w1",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -300,
+   "y": 700,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 100,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w3",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 800,
+   "y": -200,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "w4",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 500,
+   "rotation": -1.0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -900,
+   "y": -1200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164,
+    "passingThrough": true
+   }
+  },
+  {
+   "uuid": "t1",
+   "shipId": "nova:131",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": -1500,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:131",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 300,
+   "y": -1500,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "p0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 2500,
+   "y": 2500,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 6000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Weapon": {
+   "nova:128": {
+    "shotDuration": 2600
+   }
+  },
+  "Ship": {
+   "nova:128": {
+    "physics": {
+     "inertialess": true
+    }
+   },
+   "nova:131": {
+    "physics": {
+     "inertialess": true
+    },
+    "aiFlags": {
+     "prefersStandoff": true
+    }
+   }
+  },
+  "Govt": {
+   "nova:128": {
+    "flags": {
+     "warshipsRetreatAt25": true
+    }
+   }
+  }
+ }
+}

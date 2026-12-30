@@ -1,0 +1,175 @@
+{
+  "name": "ship_travel",
+  "_doc": "Ship stage (travel + ship and outfit state) with travel in play. Outfit-heavy NPC warships depart by jump (departAt) after spending ammo that changes their ShipPhysics (anchor torpedoes: freeMass, acceleration, turn rate) or with thrusters on, so JumpSequence / EffectiveMovementPhysics / GravitySystem read the live, outfit-derived ShipPhysics; Ossian Giant has gravity 4; the npc spawner (targetCount 6) tops the traffic up with stock-outfitted düde ships jumping in (their ship state comes from the spawn templates: ShipPhysics, capabilities, then Fuel and Cargo from the providers). A puppet with thrusters, a survey suite and a hold flies through the well.",
+  "system": "nova:128",
+  "slice": "ship",
+  "ticks": 3000,
+  "inputSeed": 21,
+  "gravity": {
+    "planet nova:134": 4
+  },
+  "spawner": {
+    "targetCount": 6,
+    "entries": [
+      {
+        "weight": 2,
+        "dude": "nova:130"
+      },
+      {
+        "weight": 1,
+        "dude": {
+          "aiType": 3,
+          "govt": "nova:128",
+          "ships": [
+            {
+              "id": "nova:129",
+              "weight": 2
+            },
+            {
+              "id": "nova:128",
+              "weight": 1
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:128",
+      "x": 300,
+      "y": -500,
+      "rotation": 0.4,
+      "vx": 40,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:170",
+          2
+        ],
+        [
+          "nova:174",
+          1
+        ]
+      ],
+      "cargo": [
+        [
+          "food",
+          6
+        ]
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -600,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 9000,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:176",
+          1
+        ],
+        [
+          "nova:177",
+          6
+        ],
+        [
+          "nova:170",
+          2
+        ]
+      ]
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -450,
+      "y": -250,
+      "rotation": 0.2,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 4000,
+      "outfits": [
+        [
+          "nova:175",
+          2
+        ],
+        [
+          "nova:172",
+          1
+        ]
+      ],
+      "fuel": 50
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 500,
+      "y": 0,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 15000,
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:176",
+          1
+        ],
+        [
+          "nova:177",
+          8
+        ],
+        [
+          "nova:173",
+          1
+        ]
+      ]
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 900,
+      "y": 700,
+      "rotation": 2.4,
+      "vx": 0,
+      "vy": 0,
+      "departAt": 1500,
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:170",
+          3
+        ]
+      ]
+    }
+  ]
+}

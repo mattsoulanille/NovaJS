@@ -1,0 +1,129 @@
+{
+ "name": "arrive_nowhere",
+ "_doc": "Missions stage. Pilots whose clients left out where they are: the first step puts them somewhere, by three numbers of the room's (x, y, the heading), each its own. And one that left out the target: the first step gives it none, as the provider does.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 300,
+ "inputSeed": 7,
+ "ships": [],
+ "players": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 500,
+   "y": 300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "arrivals": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:129",
+   "x": 100,
+   "y": 100,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "keys": [
+    [
+     "accelerate",
+     30,
+     200
+    ],
+    [
+     "firePrimary",
+     60,
+     300
+    ]
+   ],
+   "tick": 5,
+   "without": [
+    "MovementState"
+   ]
+  },
+  {
+   "uuid": "bea",
+   "peerId": "p-bea",
+   "shipId": "nova:130",
+   "x": 100,
+   "y": 100,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "keys": [
+    [
+     "accelerate",
+     30,
+     200
+    ],
+    [
+     "firePrimary",
+     60,
+     300
+    ]
+   ],
+   "tick": 5,
+   "without": [
+    "MovementState"
+   ]
+  },
+  {
+   "uuid": "cid",
+   "peerId": "p-cid",
+   "shipId": "nova:128",
+   "x": 100,
+   "y": 100,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "keys": [
+    [
+     "accelerate",
+     30,
+     200
+    ],
+    [
+     "firePrimary",
+     60,
+     300
+    ]
+   ],
+   "tick": 90,
+   "without": [
+    "MovementState"
+   ]
+  },
+  {
+   "uuid": "aimless",
+   "peerId": "p-aimless",
+   "shipId": "nova:128",
+   "x": 300,
+   "y": 200,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "keys": [
+    [
+     "accelerate",
+     30,
+     200
+    ],
+    [
+     "firePrimary",
+     60,
+     300
+    ]
+   ],
+   "tick": 97,
+   "without": [
+    "TargetComponent"
+   ]
+  }
+ ]
+}

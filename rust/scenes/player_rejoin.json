@@ -1,0 +1,353 @@
+{
+ "name": "player_rejoin",
+ "_doc": "Player escorts stage. A pilot without a respawn dies and its escorts are detached: they hold what they were told. Escorts whose leader is away in the genesis take their places when it appears (here a fighter another pilot launches later stands in for a pilot who comes back) and lose it again when it docks; one called home keeps to that.",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 2000,
+ "inputSeed": 1,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:128",
+   "x": 200,
+   "y": 250,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "alice",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ]
+   ],
+   "armor": 5,
+   "shield": 0,
+   "pilot": {
+    "NoRespawn": {}
+   },
+   "random": {
+    "fire": 0.9
+   }
+  },
+  {
+   "uuid": "player1",
+   "shipId": "nova:130",
+   "x": -2000,
+   "y": -2000,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "Bea",
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     3
+    ]
+   ],
+   "keys": [
+    [
+     "nextSecondary",
+     2,
+     2
+    ],
+    [
+     "fireSecondary",
+     4,
+     64
+    ],
+    [
+     "fireSecondary",
+     200,
+     300
+    ],
+    [
+     "fireSecondary",
+     1100,
+     1300
+    ],
+    [
+     "returnToBay",
+     700,
+     700
+    ],
+    [
+     "formation",
+     400,
+     400
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "hired0",
+   "shipId": "nova:129",
+   "x": -1900,
+   "y": 1240,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 0,
+   "owner": "alice"
+  },
+  {
+   "uuid": "hired1",
+   "shipId": "nova:128",
+   "x": -1880,
+   "y": 1140,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 1,
+   "owner": "alice"
+  },
+  {
+   "uuid": "twin0",
+   "shipId": "nova:133",
+   "x": -2200,
+   "y": -2100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player1",
+   "slot": 4,
+   "owner": "Bea",
+   "components": {
+    "EscortIdentity": {
+     "id": "nova:128:bay:Bea:17"
+    }
+   }
+  },
+  {
+   "uuid": "twin2",
+   "shipId": "nova:133",
+   "x": -2300,
+   "y": -2100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player1",
+   "slot": 5,
+   "owner": "Bea",
+   "components": {
+    "EscortIdentity": {
+     "id": "gone0"
+    }
+   }
+  },
+  {
+   "uuid": "twin1",
+   "shipId": "nova:133",
+   "x": -2400,
+   "y": -2100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "owner": "Bea",
+   "components": {
+    "FiringGroup": {
+     "group": "nova:128:bay:Bea:17"
+    },
+    "EscortIdentity": {
+     "id": "gone0"
+    }
+   }
+  },
+  {
+   "uuid": "lost0",
+   "shipId": "nova:129",
+   "x": -1800,
+   "y": -1800,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "nova:128:bay:Bea:207",
+   "slot": 0,
+   "owner": "Bea",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": null,
+    "FiringGroup": null
+   }
+  },
+  {
+   "uuid": "lost1",
+   "shipId": "nova:128",
+   "x": -1700,
+   "y": -1800,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "nova:128:bay:Bea:207",
+   "slot": 1,
+   "owner": "Bea",
+   "components": {
+    "EscortCommand": {
+     "command": "returnToBay"
+    },
+    "PlayerEscort": {
+     "player": "nova:128:bay:Bea:207",
+     "parent": "lost0",
+     "deal": {
+      "kind": "none"
+     },
+     "detached": true
+    }
+   }
+  },
+  {
+   "uuid": "lost2",
+   "shipId": "nova:133",
+   "x": -1700,
+   "y": -1700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "nova:128:bay:Bea:17",
+   "slot": 3,
+   "owner": "Bea",
+   "components": {
+    "PlayerEscort": {
+     "player": "nova:128:bay:Bea:17",
+     "parent": "lost0",
+     "deal": {
+      "kind": "none"
+     },
+     "detached": true
+    }
+   }
+  },
+  {
+   "uuid": "back0",
+   "shipId": "nova:129",
+   "x": -2100,
+   "y": -1900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player1",
+   "slot": 3,
+   "owner": "Bea",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": null,
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "player1",
+     "parent": "nobody",
+     "deal": {
+      "kind": "none"
+     },
+     "detached": true
+    }
+   }
+  },
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 300,
+   "y": -220,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 390,
+   "y": 0,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 480,
+   "y": 220,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 570,
+   "y": -220,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 660,
+   "y": 0,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 750,
+   "y": 220,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc6",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 600,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0
+  }
+ ]
+}

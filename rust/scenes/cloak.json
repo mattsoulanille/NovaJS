@@ -1,0 +1,146 @@
+{
+  "name": "cloak",
+  "_doc": "combat2 stage. The ai_dogfight melee plus three Shrike Ghosts (shïp 131, its Shrike Veil cloak patched to drain 10 shield a second; it drops when hit), two of them starting cloaked (scene option `cloaked`: NPC cloaking decisions are not in the slice), and a Gannet Corsair (129; every corsair carries it) under a patched Shadow Cloak that drains nothing and survives hits. Cloaked ships are invisible to the NPC hostile scan, hold their fire (no fireWhileCloaked wëap) and lose targets (DropCloakedTarget); the cloak drops when the shield runs dry (CloakDrainSystem), on a hit (CloakDecloakOnHitSystem) or when the ship is disabled.",
+  "system": "nova:128",
+  "slice": "combat2",
+  "ticks": 1800,
+  "inputSeed": 77,
+  "patches": {
+    "Outfit": {
+      "nova:140": {
+        "cloak": {
+          "shieldPerSecond": 10
+        }
+      },
+      "nova:134": {
+        "cloak": {
+          "fuelPerSecond": 0,
+          "shieldPerSecond": 0
+        }
+      }
+    },
+    "Ship": {
+      "nova:129": {
+        "outfits": {
+          "nova:134": 1
+        }
+      }
+    }
+  },
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "npc0",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -600,
+      "y": -100,
+      "rotation": 1.2,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc1",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -650,
+      "y": 120,
+      "rotation": 1.8,
+      "vx": 10,
+      "vy": 0
+    },
+    {
+      "uuid": "npc2",
+      "shipId": "nova:128",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -550,
+      "y": 300,
+      "rotation": 1.5,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc3",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 600,
+      "y": -50,
+      "rotation": -1.4,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc4",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 640,
+      "y": 200,
+      "rotation": -1.9,
+      "vx": -5,
+      "vy": 5
+    },
+    {
+      "uuid": "npc5",
+      "shipId": "nova:133",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 520,
+      "y": -260,
+      "rotation": -1.0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc6",
+      "shipId": "nova:131",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -500,
+      "y": -300,
+      "rotation": 1.0,
+      "vx": 0,
+      "vy": 0,
+      "cloaked": true
+    },
+    {
+      "uuid": "npc7",
+      "shipId": "nova:131",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 520,
+      "y": 260,
+      "rotation": -2.0,
+      "vx": 0,
+      "vy": 0,
+      "cloaked": true
+    },
+    {
+      "uuid": "npc8",
+      "shipId": "nova:131",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 480,
+      "y": -300,
+      "rotation": -1.0,
+      "vx": 0,
+      "vy": 0
+    },
+    {
+      "uuid": "npc9",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 300,
+      "y": 0,
+      "rotation": 3.0,
+      "vx": 0,
+      "vy": 0,
+      "cloaked": true
+    }
+  ]
+}

@@ -1,0 +1,380 @@
+{
+ "name": "mission_goals",
+ "_doc": "Missions stage: every goal of a special-ship objective (destroy, disable, escort, observe, chase off, none) as fights, jump-outs and co-existence settle it; a destroyed disable target, a disabled escort, a cloaked ship to observe, an aux ship, a roster entry of an earlier system.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 2400,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "boss",
+   "shipId": "nova:132",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 40,
+   "vy": 0,
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 0,
+      "total": 2
+     }
+    },
+    {
+     "id": "nova:129",
+     "shipObjective": {
+      "goal": 1,
+      "total": 1
+     }
+    },
+    {
+     "id": "nova:130",
+     "shipObjective": {
+      "goal": 3,
+      "total": 1,
+      "behavior": 1
+     }
+    },
+    {
+     "id": "nova:131",
+     "shipObjective": {
+      "goal": 4,
+      "total": 3,
+      "shipId": "nova:131"
+     }
+    },
+    {
+     "id": "nova:132",
+     "shipObjective": {
+      "goal": 6,
+      "total": 2
+     }
+    },
+    {
+     "id": "nova:133",
+     "shipObjective": {
+      "goal": -1,
+      "total": 2
+     }
+    },
+    {
+     "id": "nova:134",
+     "shipObjective": {
+      "goal": 0,
+      "total": 2,
+      "live": [
+       [
+        "gone:1",
+        {}
+       ],
+       [
+        "gone:2",
+        {
+         "disabled": true,
+         "observed": true
+        }
+       ]
+      ],
+      "satisfied": 1,
+      "onShipDoneRun": false
+     }
+    },
+    {
+     "id": "nova:135"
+    },
+    {
+     "id": "nova:128/1",
+     "travelPlanet": "nova:128",
+     "deadlineDay": 40,
+     "failed": true,
+     "failCause": "lost",
+     "shipName": "x",
+     "shipObjective": {
+      "goal": 6,
+      "total": 1,
+      "live": [
+       [
+        "gone:3",
+        {}
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "d0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 600,
+   "y": 100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 6,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "name": "Marked Skiff"
+   }
+  },
+  {
+   "uuid": "d1",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -600,
+   "y": 300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 8,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "name": "Marked Skiff",
+    "subtitle": "Second"
+   }
+  },
+  {
+   "uuid": "dis0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 500,
+   "y": -400,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:129",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "esc0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -500,
+   "y": -300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "armor": 1,
+   "formation": {
+    "leader": "boss",
+    "slot": 0
+   },
+   "missionShip": {
+    "mission": "nova:130",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "obs0",
+   "shipId": "nova:128",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 2500,
+   "y": 2500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "obs1",
+   "shipId": "nova:131",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 1900,
+   "y": 0,
+   "rotation": 3.0,
+   "vx": -60,
+   "vy": 0,
+   "cloaked": true,
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "obs2",
+   "shipId": "nova:131",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 1700,
+   "y": 300,
+   "rotation": 4.7,
+   "vx": -150,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:131",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "off0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1500,
+   "y": -1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "hold": "missionGoal",
+   "missionShip": {
+    "mission": "nova:132",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "off1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1500,
+   "y": 1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "departAt": 2000
+   },
+   "missionShip": {
+    "mission": "nova:132",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "off2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -1800,
+   "y": 1500,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "npcState": {
+    "departAt": 9000
+   },
+   "missionShip": {
+    "mission": "nova:128/1",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "n0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 300,
+   "y": 1700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:133",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "aux0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 300,
+   "y": 1900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "boss",
+    "aux": true
+   }
+  },
+  {
+   "uuid": "nog",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 700,
+   "y": 1900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "missionShip": {
+    "mission": "nova:135",
+    "owner": "boss"
+   }
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 0,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -900,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "r2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 700,
+   "y": -700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "r3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 1500,
+   "y": -1100,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": false
+    }
+   }
+  }
+ }
+}

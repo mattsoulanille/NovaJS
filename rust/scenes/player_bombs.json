@@ -1,0 +1,1090 @@
+{
+ "name": "player_bombs",
+ "_doc": "Missions stage. Pilots drop freefall bombs with a raider close by: from the primary trigger and the secondary one, flying and turning, out of a cloak, one without a target; the same five fly in. ts_harness/arrival_coverage.mjs and bomb_coverage.mjs count them.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 2000,
+ "inputSeed": 5,
+ "rngSeed": 4,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "drop",
+   "peerId": "p-drop",
+   "shipId": "nova:129",
+   "x": -4000,
+   "y": -3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     8
+    ],
+    [
+     "firePrimary",
+     15,
+     1900
+    ],
+    [
+     "fireSecondary",
+     30,
+     1900
+    ],
+    [
+     "accelerate",
+     40,
+     160
+    ],
+    [
+     "turnRight",
+     200,
+     260
+    ],
+    [
+     "accelerate",
+     400,
+     460
+    ]
+   ],
+   "inputs": [
+    [
+     2,
+     {
+      "kind": "setTarget",
+      "target": "foea0"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "rack",
+   "peerId": "p-rack",
+   "shipId": "nova:129",
+   "x": -2000,
+   "y": -3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:176",
+     1
+    ],
+    [
+     "nova:177",
+     12
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     8
+    ],
+    [
+     "firePrimary",
+     15,
+     1900
+    ],
+    [
+     "fireSecondary",
+     30,
+     1900
+    ],
+    [
+     "accelerate",
+     40,
+     160
+    ],
+    [
+     "turnRight",
+     200,
+     260
+    ],
+    [
+     "accelerate",
+     400,
+     460
+    ]
+   ],
+   "inputs": [
+    [
+     2,
+     {
+      "kind": "setTarget",
+      "target": "foea1"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "fix",
+   "peerId": "p-fix",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": -3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:146",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     8
+    ],
+    [
+     "firePrimary",
+     15,
+     1900
+    ],
+    [
+     "fireSecondary",
+     30,
+     1900
+    ],
+    [
+     "accelerate",
+     40,
+     160
+    ],
+    [
+     "turnRight",
+     200,
+     260
+    ],
+    [
+     "accelerate",
+     400,
+     460
+    ]
+   ],
+   "inputs": [
+    [
+     2,
+     {
+      "kind": "setTarget",
+      "target": "foea2"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "lob",
+   "peerId": "p-lob",
+   "shipId": "nova:129",
+   "x": 2000,
+   "y": -3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:134",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     8
+    ],
+    [
+     "firePrimary",
+     15,
+     1900
+    ],
+    [
+     "fireSecondary",
+     30,
+     1900
+    ],
+    [
+     "accelerate",
+     40,
+     160
+    ],
+    [
+     "turnRight",
+     200,
+     260
+    ],
+    [
+     "accelerate",
+     400,
+     460
+    ],
+    [
+     "cloak",
+     500,
+     503
+    ]
+   ],
+   "inputs": [
+    [
+     2,
+     {
+      "kind": "setTarget",
+      "target": "foea3"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "blind",
+   "peerId": "p-blind",
+   "shipId": "nova:129",
+   "x": 4000,
+   "y": -3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:146",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     5,
+     8
+    ],
+    [
+     "firePrimary",
+     15,
+     1900
+    ],
+    [
+     "fireSecondary",
+     30,
+     1900
+    ],
+    [
+     "accelerate",
+     40,
+     160
+    ],
+    [
+     "turnRight",
+     200,
+     260
+    ],
+    [
+     "accelerate",
+     400,
+     460
+    ]
+   ],
+   "inputs": []
+  }
+ ],
+ "arrivals": [
+  {
+   "uuid": "drop2",
+   "peerId": "p-drop2",
+   "shipId": "nova:129",
+   "x": -4000,
+   "y": 3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     65,
+     68
+    ],
+    [
+     "firePrimary",
+     75,
+     1900
+    ],
+    [
+     "fireSecondary",
+     90,
+     1900
+    ],
+    [
+     "accelerate",
+     100,
+     220
+    ],
+    [
+     "turnRight",
+     260,
+     320
+    ],
+    [
+     "accelerate",
+     460,
+     520
+    ]
+   ],
+   "inputs": [
+    [
+     62,
+     {
+      "kind": "setTarget",
+      "target": "foeb0"
+     }
+    ]
+   ],
+   "tick": 60
+  },
+  {
+   "uuid": "rack2",
+   "peerId": "p-rack2",
+   "shipId": "nova:129",
+   "x": -2000,
+   "y": 3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:176",
+     1
+    ],
+    [
+     "nova:177",
+     12
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     75,
+     78
+    ],
+    [
+     "firePrimary",
+     85,
+     1900
+    ],
+    [
+     "fireSecondary",
+     100,
+     1900
+    ],
+    [
+     "accelerate",
+     110,
+     230
+    ],
+    [
+     "turnRight",
+     270,
+     330
+    ],
+    [
+     "accelerate",
+     470,
+     530
+    ]
+   ],
+   "inputs": [
+    [
+     72,
+     {
+      "kind": "setTarget",
+      "target": "foeb1"
+     }
+    ]
+   ],
+   "tick": 70
+  },
+  {
+   "uuid": "fix2",
+   "peerId": "p-fix2",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:146",
+     2
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     85,
+     88
+    ],
+    [
+     "firePrimary",
+     95,
+     1900
+    ],
+    [
+     "fireSecondary",
+     110,
+     1900
+    ],
+    [
+     "accelerate",
+     120,
+     240
+    ],
+    [
+     "turnRight",
+     280,
+     340
+    ],
+    [
+     "accelerate",
+     480,
+     540
+    ]
+   ],
+   "inputs": [
+    [
+     82,
+     {
+      "kind": "setTarget",
+      "target": "foeb2"
+     }
+    ]
+   ],
+   "tick": 80
+  },
+  {
+   "uuid": "lob2",
+   "peerId": "p-lob2",
+   "shipId": "nova:129",
+   "x": 2000,
+   "y": 3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:175",
+     1
+    ],
+    [
+     "nova:134",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     95,
+     98
+    ],
+    [
+     "firePrimary",
+     105,
+     1900
+    ],
+    [
+     "fireSecondary",
+     120,
+     1900
+    ],
+    [
+     "accelerate",
+     130,
+     250
+    ],
+    [
+     "turnRight",
+     290,
+     350
+    ],
+    [
+     "accelerate",
+     490,
+     550
+    ],
+    [
+     "cloak",
+     500,
+     503
+    ]
+   ],
+   "inputs": [
+    [
+     92,
+     {
+      "kind": "setTarget",
+      "target": "foeb3"
+     }
+    ]
+   ],
+   "tick": 90
+  },
+  {
+   "uuid": "blind2",
+   "peerId": "p-blind2",
+   "shipId": "nova:129",
+   "x": 4000,
+   "y": 3000,
+   "rotation": 1.57,
+   "vx": 60,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:146",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "missions": [],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   },
+   "keys": [
+    [
+     "nextSecondary",
+     105,
+     108
+    ],
+    [
+     "firePrimary",
+     115,
+     1900
+    ],
+    [
+     "fireSecondary",
+     130,
+     1900
+    ],
+    [
+     "accelerate",
+     140,
+     260
+    ],
+    [
+     "turnRight",
+     300,
+     360
+    ],
+    [
+     "accelerate",
+     500,
+     560
+    ]
+   ],
+   "inputs": [],
+   "tick": 100
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "foea0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -3910,
+   "y": -2990,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  },
+  {
+   "uuid": "foeb0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -3910,
+   "y": 3010,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  },
+  {
+   "uuid": "foea1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1910,
+   "y": -2990,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  },
+  {
+   "uuid": "foeb1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1910,
+   "y": 3010,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  },
+  {
+   "uuid": "foea2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 90,
+   "y": -2990,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  },
+  {
+   "uuid": "foeb2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 90,
+   "y": 3010,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  },
+  {
+   "uuid": "foea3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 2090,
+   "y": -2990,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  },
+  {
+   "uuid": "foeb3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 2090,
+   "y": 3010,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  },
+  {
+   "uuid": "foea4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 4090,
+   "y": -2990,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  },
+  {
+   "uuid": "foeb4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 4090,
+   "y": 3010,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:144",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ],
+   "shield": 600,
+   "armor": 3000
+  }
+ ],
+ "patches": {
+  "Weapon": {
+   "nova:140": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 0
+    },
+    "shotSpeed": 0,
+    "accuracy": 5,
+    "exitType": "center",
+    "shotDuration": 6000,
+    "proxRadius": 170,
+    "proxSafety": 0.2,
+    "proxHitAll": true,
+    "blastRadius": 190,
+    "detonateWhenShotExpires": true,
+    "reload": 700,
+    "burstCount": 3,
+    "burstReload": 2500,
+    "fireGroup": "primary",
+    "damage": {
+     "shield": 14,
+     "armor": 14,
+     "knockback": 40
+    }
+   },
+   "nova:160": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 150
+    },
+    "shotSpeed": 150,
+    "accuracy": 5,
+    "proxRadius": 40,
+    "blastRadius": 60,
+    "shotDuration": 3000,
+    "reload": 900,
+    "fireWhileCloaked": true
+   },
+   "nova:161": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 60
+    },
+    "shotSpeed": 60,
+    "accuracy": 0,
+    "exitType": "guided",
+    "vulnerableTo": [],
+    "proxRadius": 60,
+    "proxHitAll": true,
+    "blastRadius": 90,
+    "blastHurtsFiringShip": true,
+    "shotDuration": 5000,
+    "reload": 1500,
+    "detonateWhenShotExpires": true,
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 3,
+      "theta": 180,
+      "limit": 0,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:143": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 40
+    },
+    "shotSpeed": 40,
+    "exitType": "center",
+    "accuracy": 4,
+    "shotDuration": 1200,
+    "blastRadius": 40,
+    "proxRadius": 15,
+    "detonateWhenShotExpires": true,
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 2,
+      "theta": -90,
+      "limit": 1,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ]
+   },
+   "nova:137": {
+    "guidance": "freefallBomb",
+    "physics": {
+     "speed": 400
+    },
+    "shotSpeed": 400,
+    "accuracy": 12,
+    "firesAtFixedAngle": true,
+    "shotDuration": 900,
+    "proxRadius": 10,
+    "reload": 500
+   }
+  }
+ }
+}

@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>rust-core bench</title>
+<script type="module">
+// Runs one job in a fresh module worker and resolves with its result.
+window.runJob = job => new Promise((resolve, reject) => {
+    const w = new Worker(job.worker ?? '/bench/chrome/worker.mjs', { type: 'module' });
+    w.onmessage = ({ data }) => { w.terminate(); data.error ? reject(new Error(data.error)) : resolve(data); };
+    w.onerror = e => { w.terminate(); reject(new Error(e.message || 'worker error')); };
+    w.postMessage(job);
+});
+window.ready = true;
+</script>

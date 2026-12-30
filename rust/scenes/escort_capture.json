@@ -1,0 +1,541 @@
+{
+ "name": "escort_capture",
+ "_doc": "Escorts stage. reassignCapturedWing: pirates disable, board and capture fleet leads whose missiles, submunitions and bay fighters are in flight. The wing (one ship of it by its firing group alone) elects its strongest ship, the smallest uuid of a tie, and forms up on it; the fighters shed their bay and fly out of the system; the shots keep their Source, Owner and firing group (#481).",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 3600,
+ "inputSeed": 6,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "p0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -6000,
+   "y": 0,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     8
+    ],
+    [
+     "nova:132",
+     6
+    ],
+    [
+     "nova:135",
+     20
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 100
+   },
+   "departAt": 600000
+  },
+  {
+   "uuid": "h0",
+   "shipId": "nova:130",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": -5500,
+   "y": 0,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     40
+    ],
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     2
+    ]
+   ],
+   "firingGroup": "h0",
+   "npcState": {
+    "mode": "attack",
+    "nextDecision": 99000
+   },
+   "target": "p0",
+   "departAt": 600000
+  },
+  {
+   "uuid": "b0",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -5440,
+   "y": 0,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "firingGroup": "h0",
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 99000
+   },
+   "formation": {
+    "leader": "h0",
+    "slot": 0
+   }
+  },
+  {
+   "uuid": "d0",
+   "shipId": "nova:132",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -5440,
+   "y": 60,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "firingGroup": "h0",
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 99000
+   },
+   "formation": {
+    "leader": "h0",
+    "slot": 1
+   }
+  },
+  {
+   "uuid": "a0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -5440,
+   "y": -60,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "firingGroup": "h0",
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 99000
+   },
+   "formation": {
+    "leader": "h0",
+    "slot": 2
+   }
+  },
+  {
+   "uuid": "c0",
+   "shipId": "nova:132",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -5440,
+   "y": 120,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "firingGroup": "h0",
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 100
+   }
+  },
+  {
+   "uuid": "p1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     8
+    ],
+    [
+     "nova:132",
+     6
+    ],
+    [
+     "nova:135",
+     20
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 100
+   },
+   "departAt": 600000
+  },
+  {
+   "uuid": "h1",
+   "shipId": "nova:128",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 500,
+   "y": 0,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     40
+    ],
+    [
+     "nova:149",
+     1
+    ]
+   ],
+   "firingGroup": "h1",
+   "npcState": {
+    "mode": "attack",
+    "nextDecision": 99000
+   },
+   "target": "p1",
+   "departAt": 600000
+  },
+  {
+   "uuid": "b1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 560,
+   "y": 0,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "firingGroup": "h1",
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 99000
+   },
+   "formation": {
+    "leader": "h1",
+    "slot": 0
+   }
+  },
+  {
+   "uuid": "d1",
+   "shipId": "nova:132",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 560,
+   "y": 60,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "firingGroup": "h1",
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 99000
+   },
+   "formation": {
+    "leader": "h1",
+    "slot": 1
+   }
+  },
+  {
+   "uuid": "a1",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 560,
+   "y": -60,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "firingGroup": "h1",
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 99000
+   },
+   "formation": {
+    "leader": "h1",
+    "slot": 2
+   }
+  },
+  {
+   "uuid": "p2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 6000,
+   "y": 0,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     8
+    ],
+    [
+     "nova:132",
+     6
+    ],
+    [
+     "nova:135",
+     20
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 100
+   },
+   "departAt": 600000
+  },
+  {
+   "uuid": "h2",
+   "shipId": "nova:130",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 6500,
+   "y": 0,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     40
+    ],
+    [
+     "nova:149",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     2
+    ]
+   ],
+   "firingGroup": "h2",
+   "npcState": {
+    "mode": "attack",
+    "nextDecision": 99000
+   },
+   "target": "p2",
+   "departAt": 600000
+  },
+  {
+   "uuid": "b2",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 6560,
+   "y": 0,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "firingGroup": "h2",
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 99000
+   },
+   "formation": {
+    "leader": "h2",
+    "slot": 0
+   }
+  },
+  {
+   "uuid": "d2",
+   "shipId": "nova:132",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 6560,
+   "y": 60,
+   "rotation": -1.57,
+   "vx": 0,
+   "vy": 0,
+   "firingGroup": "h2",
+   "departAt": 600000,
+   "outfits": [
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 99000
+   },
+   "formation": {
+    "leader": "h2",
+    "slot": 1
+   }
+  }
+ ],
+ "patches": {
+  "Weapon": {
+   "nova:129": {
+    "shotDuration": 90000,
+    "shotSpeed": 40,
+    "reload": 400,
+    "accuracy": 180,
+    "physics": {
+     "speed": 150,
+     "turnRate": 0
+    },
+    "damage": {
+     "shield": 0,
+     "armor": 0
+    }
+   },
+   "nova:128": {
+    "damage": {
+     "disableOnly": true
+    }
+   },
+   "nova:131": {
+    "damage": {
+     "disableOnly": true
+    }
+   },
+   "nova:140": {
+    "proxRadius": 0,
+    "reload": 600,
+    "fireGroup": "primary",
+    "shotDuration": 400,
+    "submunitions": [
+     {
+      "id": "nova:143",
+      "count": 2,
+      "theta": 25,
+      "limit": 0,
+      "fireAtNearest": false,
+      "subIfExpire": true
+     }
+    ],
+    "damage": {
+     "shield": 0,
+     "armor": 0
+    }
+   },
+   "nova:143": {
+    "shotDuration": 90000,
+    "shotSpeed": 5,
+    "physics": {
+     "speed": 5
+    },
+    "damage": {
+     "shield": 0,
+     "armor": 0
+    }
+   }
+  },
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "plundersBeforeDestroying": true
+    }
+   }
+  },
+  "Ship": {
+   "nova:128": {
+    "crew": 0,
+    "physics": {
+     "shield": 10,
+     "armor": 20
+    }
+   },
+   "nova:132": {
+    "crew": 0,
+    "physics": {
+     "shield": 10,
+     "armor": 20,
+     "speed": 120
+    }
+   },
+   "nova:130": {
+    "crew": 0,
+    "physics": {
+     "shield": 60,
+     "armor": 40
+    }
+   },
+   "nova:129": {
+    "crew": 200
+   },
+   "nova:133": {
+    "crew": 0,
+    "physics": {
+     "shield": 10,
+     "armor": 20
+    }
+   }
+  }
+ },
+ "rngSeed": 6
+}

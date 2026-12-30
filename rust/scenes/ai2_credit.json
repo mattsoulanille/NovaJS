@@ -1,0 +1,315 @@
+{
+ "name": "ai2_credit",
+ "_doc": "Ai2 stage, attribution (DamageAttribution, KillCredit, DisableCredit, AttributionReset): two g\u00f6vts' warships fight at close range, some with a repair system (o\u00fctf patched), so ships are damaged, disabled, repaired (the disable credit clears), disabled again and killed. Pilots' ratings and records are refused.",
+ "system": "nova:128",
+ "slice": "ai2",
+ "ticks": 2700,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -500,
+   "y": 160,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -410,
+   "y": -160,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -320,
+   "y": 160,
+   "rotation": 1.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -230,
+   "y": -160,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc4",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -140,
+   "y": 160,
+   "rotation": 2.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -50,
+   "y": -160,
+   "rotation": 2.5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc6",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 40,
+   "y": 160,
+   "rotation": 3.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc7",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 130,
+   "y": -160,
+   "rotation": 3.5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc8",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 220,
+   "y": 160,
+   "rotation": 4.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "npc9",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 310,
+   "y": -160,
+   "rotation": 4.5,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 178
+   }
+  },
+  {
+   "uuid": "d0",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:130",
+   "x": 2500,
+   "y": 2500,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     3
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 164,
+    "aggressor": "d1"
+   },
+   "attribution": {
+    "root": "npc0",
+    "disabledAtHit": false,
+    "disableCredited": true,
+    "disableChargedTo": "npc0",
+    "killCredited": false
+   }
+  },
+  {
+   "uuid": "d1",
+   "shipId": "nova:129",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 2500,
+   "y": 2300,
+   "rotation": 3.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:172",
+     1
+    ]
+   ],
+   "npcState": {
+    "nextDecision": 164,
+    "aggressor": "d0"
+   }
+  }
+ ],
+ "patches": {
+  "Outfit": {
+   "nova:172": {
+    "repairSystem": true
+   }
+  }
+ }
+}

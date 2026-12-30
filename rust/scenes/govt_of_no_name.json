@@ -1,0 +1,165 @@
+{
+ "name": "govt_of_no_name",
+ "_doc": "Player stage. A stellar whose gövt is \"\": TS asks whether the text is there, so it is nobody's, and takes a bribe. No data file says so: novaparse gives a gövt's whole id or null.",
+ "system": "nova:128",
+ "slice": "player",
+ "ticks": 120,
+ "inputSeed": 5,
+ "patches": {
+  "Govt": {
+   "nova:129": {
+    "flags": {
+     "freightersTakeBribes": true
+    }
+   },
+   "nova:130": {
+    "flags2": {
+     "roadsideAssistance": true
+    }
+   },
+   "nova:131": {
+    "flags": {
+     "startsDisabled": false,
+     "alwaysAttacksPlayer": true,
+     "warshipsTakeBribes": true,
+     "cantBeHailed": true
+    }
+   }
+  },
+  "Planet": {
+   "nova:128": {
+    "govt": "nova:130",
+    "minStatus": 5
+   },
+   "nova:133": {
+    "minStatus": 32767,
+    "govt": ""
+   },
+   "nova:134": {
+    "minStatus": 5
+   }
+  }
+ },
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player3",
+   "peerId": "dave",
+   "shipId": "nova:128",
+   "x": 200,
+   "y": -900,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "fuel": 50,
+   "pilot": {
+    "Credits": {
+     "credits": 500000
+    },
+    "SystemVisit": 1,
+    "GameDate": {
+     "day": 3,
+     "month": 2,
+     "year": 1177
+    },
+    "StellarHaggle": [
+     [
+      "nova:133",
+      {
+       "countered": true,
+       "withdrawn": false
+      }
+     ]
+    ]
+   },
+   "inputs": [
+    [
+     5,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "bribe",
+       "target": "planet nova:128"
+      }
+     }
+    ],
+    [
+     6,
+     {
+      "kind": "setPlanetTarget",
+      "target": "planet nova:128"
+     }
+    ],
+    [
+     10,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "lowerPrice",
+       "target": "planet nova:128"
+      }
+     }
+    ],
+    [
+     12,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "bribe",
+       "target": "planet nova:128"
+      }
+     }
+    ],
+    [
+     40,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "bribe",
+       "target": "planet nova:133"
+      }
+     }
+    ],
+    [
+     60,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "bribe",
+       "target": "planet nova:129"
+      }
+     }
+    ],
+    [
+     61,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "message",
+       "target": "planet nova:129",
+       "message": "mercy"
+      }
+     }
+    ]
+   ],
+   "keys": [
+    [
+     "land",
+     20,
+     23
+    ],
+    [
+     "land",
+     40,
+     43
+    ],
+    [
+     "land",
+     60,
+     63
+    ]
+   ]
+  }
+ ],
+ "npcs": []
+}

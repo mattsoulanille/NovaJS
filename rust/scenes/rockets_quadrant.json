@@ -1,0 +1,119 @@
+{
+  "name": "rockets_quadrant",
+  "_doc": "Rockets and quadrant guns (combat stage). Patched synthetic data: wëap 140 Stub Gun becomes a freeflight rocket (guidance rocket, Speed 260, launched with the firer velocity only and thrusting toward its Speed, core/rocket_thrust.ts); wëap 138 Flank Turret becomes a rear-quadrant gun (aims at a target in its rear arc, else fires out of the tail). Skiffs (128) mount the rocket and the Bow Chaser (137, front quadrant); motes (133) the rear-quadrant gun. A random melee with targets held most of the time, so quadrant guns aim in-arc, fire straight out of arc, and rockets fly, hit and expire.",
+  "system": "nova:128",
+  "slice": "combat",
+  "ticks": 1500,
+  "inputSeed": 33,
+  "inputProfile": {
+    "primary": 0.8,
+    "secondary": 0.7,
+    "thrust": 0.35,
+    "target": 0.9
+  },
+  "patches": {
+    "Weapon": {
+      "nova:140": {
+        "guidance": "rocket",
+        "physics": {
+          "speed": 260
+        },
+        "shotSpeed": 260,
+        "shotDuration": 2500,
+        "reload": 500,
+        "fireGroup": "secondary"
+      },
+      "nova:138": {
+        "guidance": "rearQuadrant",
+        "reload": 400
+      }
+    },
+    "Ship": {
+      "nova:128": {
+        "outfits": {
+          "nova:149": 1,
+          "nova:146": 1
+        }
+      },
+      "nova:133": {
+        "outfits": {
+          "nova:147": 1
+        }
+      }
+    }
+  },
+  "ships": [
+    {
+      "uuid": "ship0",
+      "shipId": "nova:128",
+      "x": 0,
+      "y": 0,
+      "rotation": 0,
+      "vx": -20,
+      "vy": 0
+    },
+    {
+      "uuid": "ship1",
+      "shipId": "nova:133",
+      "x": 160,
+      "y": -40,
+      "rotation": 2.5,
+      "vx": 0,
+      "vy": 15
+    },
+    {
+      "uuid": "ship2",
+      "shipId": "nova:128",
+      "x": -120,
+      "y": 100,
+      "rotation": -1.2,
+      "vx": 20,
+      "vy": -15
+    },
+    {
+      "uuid": "ship3",
+      "shipId": "nova:133",
+      "x": 60,
+      "y": 180,
+      "rotation": 1,
+      "vx": -20,
+      "vy": 0
+    },
+    {
+      "uuid": "ship4",
+      "shipId": "nova:129",
+      "x": -170,
+      "y": -90,
+      "rotation": 0.5,
+      "vx": 0,
+      "vy": 15
+    },
+    {
+      "uuid": "ship5",
+      "shipId": "nova:128",
+      "x": 220,
+      "y": 140,
+      "rotation": 3,
+      "vx": 20,
+      "vy": -15
+    },
+    {
+      "uuid": "ship6",
+      "shipId": "nova:133",
+      "x": -60,
+      "y": -200,
+      "rotation": -2.4,
+      "vx": -20,
+      "vy": 0
+    },
+    {
+      "uuid": "ship7",
+      "shipId": "nova:128",
+      "x": 300,
+      "y": -150,
+      "rotation": 1.9,
+      "vx": 0,
+      "vy": 15
+    }
+  ]
+}

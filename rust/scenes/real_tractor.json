@@ -1,0 +1,333 @@
+{
+ "name": "real_tractor",
+ "_doc": "Escorts stage, tractors (negative Impact, KnockbackSystem): beams that pull lighter hulls from beyond 495 px and brake those inside it to the firer's velocity, latched per shot; bolts and a blast that tractor; heavier and inertialess hulls are not moved; a rock is pulled by its own rule.",
+ "system": "nova:130",
+ "slice": "escorts",
+ "ticks": 2400,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:130",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:131",
+     2
+    ],
+    [
+     "nova:145",
+     1
+    ],
+    [
+     "nova:149",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "ship1",
+   "shipId": "nova:128",
+   "x": 0,
+   "y": -620,
+   "rotation": 3.0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     5
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "b0",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -700,
+   "y": 0,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:131",
+     2
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "b1",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -700,
+   "y": 300,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:143",
+     2
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "b2",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -650,
+   "y": -300,
+   "rotation": 1.57,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:149",
+     2
+    ],
+    [
+     "nova:135",
+     4
+    ]
+   ]
+  },
+  {
+   "uuid": "g0",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -250,
+   "y": -100,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "r0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 0,
+   "y": 60,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "r1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -100,
+   "y": 330,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:143",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "r2",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -50,
+   "y": -300,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "r3",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 100,
+   "y": 600,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:131",
+     1
+    ],
+    [
+     "nova:132",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "r4",
+   "shipId": "nova:131",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 200,
+   "y": -500,
+   "rotation": 4.7,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:143",
+     1
+    ],
+    [
+     "nova:135",
+     6
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "System": {
+   "nova:130": {
+    "asteroids": 12
+   }
+  },
+  "Ship": {
+   "nova:133": {
+    "physics": {
+     "inertialess": true
+    }
+   }
+  },
+  "Weapon": {
+   "nova:130": {
+    "damage": {
+     "knockback": -20
+    },
+    "beamAnimation": {
+     "length": 800
+    },
+    "shotDuration": 1000
+   },
+   "nova:134": {
+    "damage": {
+     "knockback": -12
+    },
+    "beamAnimation": {
+     "length": 700
+    },
+    "shotDuration": 700
+   },
+   "nova:136": {
+    "damage": {
+     "knockback": -30
+    },
+    "beamAnimation": {
+     "length": 650
+    }
+   },
+   "nova:140": {
+    "damage": {
+     "knockback": -25
+    },
+    "shotDuration": 2200,
+    "proxRadius": 30,
+    "blastRadius": 80
+   }
+  }
+ }
+}

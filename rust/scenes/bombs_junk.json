@@ -1,0 +1,121 @@
+{
+ "name": "bombs_junk",
+ "_doc": "encounters stage. BombSystem and JunkUpkeepSystem act for ships a player controls only (ControlledBy, refused at load): bombs aboard a puppet and an NPC (Cargo Pod patched to a bomb, Fuel Tank to a nonlethal one) never go off, and a multiplying and a decaying junk in their holds stay as they are, past the 8.4-10 s fuse and a junk upkeep step.",
+ "system": "nova:128",
+ "slice": "encounters",
+ "ticks": 1800,
+ "inputSeed": 8,
+ "patches": {
+  "Outfit": {
+   "nova:136": {
+    "bomb": {
+     "desc": null
+    }
+   },
+   "nova:137": {
+    "nonlethalBomb": {
+     "desc": null
+    }
+   }
+  },
+  "Junk": {
+   "nova:128": {
+    "multiplies": true,
+    "decays": false
+   },
+   "nova:129": {
+    "multiplies": false,
+    "decays": true
+   }
+  }
+ },
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:136",
+     2
+    ],
+    [
+     "nova:137",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "junk:nova:128",
+     3
+    ],
+    [
+     "junk:nova:129",
+     5
+    ]
+   ]
+  },
+  {
+   "uuid": "ship1",
+   "shipId": "nova:128",
+   "x": 300,
+   "y": 300,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     1
+    ],
+    [
+     "nova:137",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "junk:nova:129",
+     4
+    ]
+   ]
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -900,
+   "y": 0,
+   "rotation": 0.2,
+   "vx": 0,
+   "vy": 0,
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:136",
+     1
+    ]
+   ],
+   "cargo": [
+    [
+     "junk:nova:128",
+     2
+    ]
+   ]
+  }
+ ]
+}

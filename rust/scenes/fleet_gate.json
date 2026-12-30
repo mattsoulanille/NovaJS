@@ -1,0 +1,109 @@
+{
+ "name": "fleet_gate",
+ "_doc": "Escorts stage, in nova:129 with its working hypergate. Flets with escorts staged as gate arrivals: the lead alone gets the depart heading, its escorts come out in formation on it; one lead carries a bay. Others jump in.",
+ "system": "nova:129",
+ "slice": "escorts",
+ "ticks": 4800,
+ "inputSeed": 9,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 400
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 300,
+   "y": -200,
+   "rotation": 0.3,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1100
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 600,
+   "y": -400,
+   "rotation": 0.6,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 1800
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 900,
+   "y": -600,
+   "rotation": 0.8999999999999999,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 2500
+  },
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 1200,
+   "y": -800,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 3200
+  }
+ ],
+ "spawner": {
+  "targetCount": 9,
+  "entries": [
+   {
+    "weight": 2,
+    "fleet": {
+     "leadShip": "nova:130",
+     "govt": "nova:130",
+     "escorts": [
+      {
+       "id": "nova:129",
+       "min": 1,
+       "max": 2
+      }
+     ]
+    }
+   },
+   {
+    "weight": 2,
+    "fleet": {
+     "leadShip": "nova:129",
+     "govt": "nova:128",
+     "escorts": [
+      {
+       "id": "nova:133",
+       "min": 2,
+       "max": 3
+      },
+      {
+       "id": "nova:128",
+       "min": 0,
+       "max": 1
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

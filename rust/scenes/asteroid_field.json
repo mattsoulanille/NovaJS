@@ -1,0 +1,54 @@
+{
+ "name": "asteroid_field",
+ "_doc": "encounters stage. nova:130's rock field made dense (asteroids 3) and brittle, breaking into 0 or 1 rock of the same type, so the field runs below its count and AsteroidRespawnSystem brings rocks in at the edge on its 5 s clock; three puppets shoot at whatever is in front.",
+ "system": "nova:130",
+ "slice": "encounters",
+ "ticks": 1800,
+ "inputSeed": 31,
+ "patches": {
+  "System": {
+   "nova:130": {
+    "asteroids": 3
+   }
+  },
+  "Asteroid": {
+   "nova:128": {
+    "strength": 12,
+    "fragments": [
+     "nova:128"
+    ],
+    "fragmentCount": 0.9
+   }
+  }
+ },
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": 0,
+   "y": 0,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "ship1",
+   "shipId": "nova:129",
+   "x": 600,
+   "y": -300,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "ship2",
+   "shipId": "nova:129",
+   "x": -700,
+   "y": 500,
+   "rotation": -2,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "npcs": []
+}

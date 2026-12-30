@@ -1,0 +1,151 @@
+{
+ "name": "fleet_reinforcements",
+ "_doc": "Escorts stage: scenes/reinforcements.json with escorts. The reinforcement flet is a carrier with escorts; every ship of it is held in the system and goes for the caller's attacker.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 3600,
+ "inputSeed": 3,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "npc0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 0,
+   "y": 0,
+   "rotation": 1.2,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 150,
+   "y": 200,
+   "rotation": 0.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 700,
+   "y": 0,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 750,
+   "y": 200,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc4",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 720,
+   "y": -250,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc5",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 800,
+   "y": -400,
+   "rotation": -1.4,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc6",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 100,
+   "rotation": -1.6,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "npc7",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -2500,
+   "y": -2500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "hold": "reinforcement",
+   "departAt": 4000
+  },
+  {
+   "uuid": "npc8",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -2500,
+   "y": 2500,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 4000
+  }
+ ],
+ "patches": {
+  "System": {
+   "nova:128": {
+    "reinforcements": {
+     "fleet": "nova:128",
+     "delayFrames": 200,
+     "regenerationDays": 1
+    }
+   }
+  },
+  "Fleet": {
+   "nova:128": {
+    "leadShip": "nova:130",
+    "govt": "nova:128",
+    "escorts": [
+     {
+      "id": "nova:129",
+      "min": 2,
+      "max": 3
+     },
+     {
+      "id": "nova:133",
+      "min": 1,
+      "max": 1
+     }
+    ]
+   }
+  }
+ },
+ "spawner": {
+  "targetCount": 8,
+  "entries": [
+   {
+    "weight": 1,
+    "dude": "nova:130"
+   }
+  ]
+ }
+}

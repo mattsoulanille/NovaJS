@@ -1,0 +1,162 @@
+{
+  "name": "bay_defenders",
+  "_doc": "Escorts stage. Two carriers launch their skiffs at raiders with disable-only guns; the first carrier is a ship of a stellar's defence fleet. A disabled skiff of the second is charged to the raider (DamageAttribution.disableChargedTo), one of the first to nobody (isDefenceFleetShip: its carrier is a StellarDefender).",
+  "system": "nova:128",
+  "slice": "escorts",
+  "ticks": 2400,
+  "inputSeed": 45,
+  "ships": [],
+  "npcs": [
+    {
+      "uuid": "carrier0",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": -5000,
+      "y": 0,
+      "rotation": 1.57,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ]
+      ],
+      "defends": "planet nova:128",
+      "defendsFrom": "raid0a",
+      "hold": "defense"
+    },
+    {
+      "uuid": "raid0a",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -4300,
+      "y": -100,
+      "rotation": -1.57,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          6
+        ],
+        [
+          "nova:132",
+          4
+        ]
+      ]
+    },
+    {
+      "uuid": "raid0b",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": -4300,
+      "y": 100,
+      "rotation": -1.57,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          6
+        ],
+        [
+          "nova:132",
+          4
+        ]
+      ]
+    },
+    {
+      "uuid": "carrier1",
+      "shipId": "nova:130",
+      "aiType": 3,
+      "govt": "nova:128",
+      "x": 5000,
+      "y": 0,
+      "rotation": 1.57,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ]
+      ],
+      "target": "raid1a",
+      "npcState": {
+        "mode": "attack",
+        "nextDecision": 99000
+      }
+    },
+    {
+      "uuid": "raid1a",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 5700,
+      "y": -100,
+      "rotation": -1.57,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          6
+        ],
+        [
+          "nova:132",
+          4
+        ]
+      ]
+    },
+    {
+      "uuid": "raid1b",
+      "shipId": "nova:129",
+      "aiType": 3,
+      "govt": "nova:129",
+      "x": 5700,
+      "y": 100,
+      "rotation": -1.57,
+      "vx": 0,
+      "vy": 0,
+      "outfits": [
+        [
+          "nova:128",
+          6
+        ],
+        [
+          "nova:132",
+          4
+        ]
+      ]
+    }
+  ],
+  "patches": {
+    "Weapon": {
+      "nova:128": {
+        "damage": {
+          "disableOnly": true
+        }
+      }
+    },
+    "Ship": {
+      "nova:130": {
+        "physics": {
+          "shield": 3000,
+          "armor": 3000
+        }
+      }
+    }
+  }
+}

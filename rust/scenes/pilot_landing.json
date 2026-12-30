@@ -1,0 +1,746 @@
+{
+ "name": "pilot_landing",
+ "_doc": "Missions stage: whom a stellar clears: a good record, one just too low, a rank of its g\u00f6vt and one of an ally's, the destination of a mission (and of a failed one); a landing ends the hostility a scan began. Hails that read the pilot: ranks that let a warship help in a fight and a tanker give fuel, a criminal turned away and one who pays, a mission's escort that is asked. A record cleared.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 1500,
+ "inputSeed": 5,
+ "ships": [],
+ "npcs": [
+  {
+   "uuid": "w0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 2200,
+   "y": 1700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "w1",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": 1900,
+   "y": 1800,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "w2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 2900,
+   "y": 1900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": 2700,
+   "y": 1400,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "t1",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:130",
+   "x": 2400,
+   "y": 1300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "t2",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": 2900,
+   "y": 1300,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "j0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:130",
+   "x": -2700,
+   "y": 1600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "formation": {
+    "leader": "jon",
+    "slot": 0
+   },
+   "firingGroup": "jon",
+   "missionShip": {
+    "mission": "nova:128",
+    "owner": "jon"
+   }
+  },
+  {
+   "uuid": "j1",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:128",
+   "x": -2800,
+   "y": 1700,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "j2",
+   "shipId": "nova:132",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": -2400,
+   "y": 1900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "k0",
+   "shipId": "nova:132",
+   "aiType": 1,
+   "govt": "nova:131",
+   "x": -2400,
+   "y": -1400,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "i0",
+   "shipId": "nova:129",
+   "aiType": 4,
+   "govt": "nova:128",
+   "x": 900,
+   "y": -900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "players": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "shipId": "nova:128",
+   "x": 130,
+   "y": -60,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      4
+     ]
+    ]
+   },
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     40,
+     43
+    ],
+    [
+     "land",
+     400,
+     403
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "shipId": "nova:128",
+   "x": 130,
+   "y": -60,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      5
+     ]
+    ],
+    "ContrabandScanned": {
+     "at": 0,
+     "hostile": "nova:128",
+     "found": [
+      "outfit:nova:141"
+     ]
+    }
+   },
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     40,
+     43
+    ],
+    [
+     "land",
+     400,
+     403
+    ]
+   ]
+  },
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "shipId": "nova:128",
+   "x": 130,
+   "y": -60,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -900
+     ]
+    ],
+    "ActiveRanksComponent": [
+     "nova:128"
+    ]
+   },
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     40,
+     43
+    ]
+   ]
+  },
+  {
+   "uuid": "dee",
+   "peerId": "p-dee",
+   "shipId": "nova:128",
+   "x": 130,
+   "y": -60,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -900
+     ]
+    ],
+    "ActiveRanksComponent": [
+     "nova:130"
+    ]
+   },
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     40,
+     43
+    ]
+   ]
+  },
+  {
+   "uuid": "eve",
+   "peerId": "p-eve",
+   "shipId": "nova:128",
+   "x": 130,
+   "y": -60,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -900
+     ]
+    ]
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "travelPlanet": "nova:128"
+    }
+   ],
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     40,
+     43
+    ]
+   ]
+  },
+  {
+   "uuid": "fay",
+   "peerId": "p-fay",
+   "shipId": "nova:128",
+   "x": 130,
+   "y": -60,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -900
+     ]
+    ]
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "travelPlanet": "nova:128",
+     "returnPlanet": "nova:128",
+     "travelDone": true,
+     "failed": true,
+     "failCause": "lost"
+    },
+    {
+     "id": "nova:129",
+     "travelPlanet": "nova:129"
+    }
+   ],
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     40,
+     43
+    ],
+    [
+     "debugClearRecord",
+     300,
+     303
+    ],
+    [
+     "land",
+     310,
+     313
+    ],
+    [
+     "land",
+     350,
+     353
+    ]
+   ]
+  },
+  {
+   "uuid": "gil",
+   "peerId": "p-gil",
+   "shipId": "nova:128",
+   "x": 130,
+   "y": -60,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -900
+     ]
+    ]
+   },
+   "missions": [
+    {
+     "id": "nova:128",
+     "travelPlanet": "nova:133",
+     "returnPlanet": "nova:128",
+     "travelDone": true
+    }
+   ],
+   "keys": [
+    [
+     "land",
+     5,
+     8
+    ],
+    [
+     "land",
+     40,
+     43
+    ]
+   ]
+  },
+  {
+   "uuid": "hal",
+   "peerId": "p-hal",
+   "shipId": "nova:128",
+   "x": 2000,
+   "y": 1500,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 90000
+    },
+    "SystemLegalRecords": [],
+    "ActiveRanksComponent": [
+     "nova:129"
+    ]
+   },
+   "shield": 0,
+   "armor": 1,
+   "fuel": 30,
+   "inputs": [
+    [
+     10,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "w0"
+      }
+     }
+    ],
+    [
+     12,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "w1"
+      }
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "ivy",
+   "peerId": "p-ivy",
+   "shipId": "nova:128",
+   "x": 2600,
+   "y": 1500,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 90000
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      -900
+     ],
+     [
+      "nova:130",
+      -900
+     ]
+    ],
+    "ActiveRanksComponent": [
+     "nova:128"
+    ]
+   },
+   "fuel": 30,
+   "inputs": [
+    [
+     10,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "t0"
+      }
+     }
+    ],
+    [
+     20,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "t1"
+      }
+     }
+    ],
+    [
+     30,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "t2"
+      }
+     }
+    ],
+    [
+     31,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "lowerPrice",
+       "target": "t1"
+      }
+     }
+    ],
+    [
+     32,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "w2"
+      }
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "jon",
+   "peerId": "p-jon",
+   "shipId": "nova:128",
+   "x": -2600,
+   "y": 1500,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 90000
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:128",
+      50
+     ],
+     [
+      "nova:130",
+      0
+     ]
+    ],
+    "ActiveRanksComponent": []
+   },
+   "fuel": 30,
+   "inputs": [
+    [
+     10,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "j0"
+      }
+     }
+    ],
+    [
+     12,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "j1"
+      }
+     }
+    ],
+    [
+     30,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "j2"
+      }
+     }
+    ],
+    [
+     700,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "j2"
+      }
+     }
+    ]
+   ],
+   "missions": [
+    {
+     "id": "nova:128",
+     "shipObjective": {
+      "goal": 3,
+      "total": 1
+     }
+    }
+   ]
+  },
+  {
+   "uuid": "kim",
+   "peerId": "p-kim",
+   "shipId": "nova:128",
+   "x": -2600,
+   "y": -1500,
+   "rotation": 1,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 90000
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:131",
+      -900
+     ]
+    ]
+   },
+   "fuel": 30,
+   "inputs": [
+    [
+     10,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "k0"
+      }
+     }
+    ],
+    [
+     12,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "lowerPrice",
+       "target": "k0"
+      }
+     }
+    ],
+    [
+     14,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "k0"
+      }
+     }
+    ],
+    [
+     16,
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "bribe",
+       "target": "k0"
+      }
+     }
+    ]
+   ]
+  }
+ ],
+ "patches": {
+  "Govt": {
+   "nova:130": {
+    "flags": {
+     "freightersTakeBribes": true
+    }
+   },
+   "nova:131": {
+    "flags": {
+     "startsDisabled": false,
+     "freightersTakeBribes": true
+    }
+   }
+  },
+  "Planet": {
+   "nova:128": {
+    "minStatus": 5
+   }
+  },
+  "Rank": {
+   "nova:128": {
+    "rankFlags": {
+     "canAlwaysLandOnGovtStellars": true,
+     "freeRefuelAndRepair": true
+    }
+   },
+   "nova:129": {
+    "rankFlags": {
+     "canRequestBattleAssistance": true
+    }
+   },
+   "nova:130": {
+    "affilGovt": "nova:130",
+    "rankFlags": {
+     "canAlwaysLandOnGovtStellars": true
+    }
+   }
+  }
+ }
+}

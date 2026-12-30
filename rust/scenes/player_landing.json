@@ -1,0 +1,408 @@
+{
+ "name": "player_landing",
+ "_doc": "Player escorts stage. Escorts left behind by a pilot who has landed fly to its stellar and land (EscortLanding): inertial and inertialess hulls, one that must repair itself first, one under fire, one whose stellar is not here; one whose pilot is still here and one whose fighter's call home stands.",
+ "system": "nova:128",
+ "slice": "player_escorts",
+ "ticks": 3000,
+ "inputSeed": 1,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "player0",
+   "shipId": "nova:129",
+   "x": -800,
+   "y": 900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "Bea",
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:129",
+     1
+    ],
+    [
+     "nova:130",
+     10
+    ]
+   ],
+   "random": {
+    "orders": 300
+   }
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "left0",
+   "shipId": "nova:129",
+   "x": 900,
+   "y": 300,
+   "rotation": 0,
+   "vx": 120,
+   "vy": -60,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "gone0",
+   "slot": 0,
+   "owner": "alice",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": null,
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "gone0",
+     "parent": "gone0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired",
+     "detached": true
+    },
+    "EscortLanding": {
+     "planet": "planet nova:128"
+    }
+   }
+  },
+  {
+   "uuid": "left1",
+   "shipId": "nova:131",
+   "x": -900,
+   "y": -700,
+   "rotation": 2,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "gone0",
+   "slot": 1,
+   "owner": "alice",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": null,
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "gone0",
+     "parent": "gone0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired",
+     "detached": true
+    },
+    "EscortLanding": {
+     "planet": "planet nova:129"
+    }
+   }
+  },
+  {
+   "uuid": "left2",
+   "shipId": "nova:128",
+   "x": 3000,
+   "y": -2500,
+   "rotation": 0,
+   "vx": -200,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "gone0",
+   "slot": 2,
+   "owner": "alice",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": null,
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "gone0",
+     "parent": "gone0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired",
+     "detached": true
+    },
+    "EscortLanding": {
+     "planet": "planet nova:128"
+    }
+   }
+  },
+  {
+   "uuid": "left3",
+   "shipId": "nova:129",
+   "x": 1500,
+   "y": 2200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "gone0",
+   "slot": 3,
+   "owner": "alice",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": null,
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "gone0",
+     "parent": "gone0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired",
+     "detached": true
+    },
+    "EscortLanding": {
+     "planet": "planet nova:129"
+    }
+   },
+   "armor": 20,
+   "shield": 0,
+   "outfits": [
+    [
+     "nova:171",
+     1
+    ],
+    [
+     "nova:173",
+     1
+    ]
+   ]
+  },
+  {
+   "uuid": "left4",
+   "shipId": "nova:132",
+   "x": -1200,
+   "y": 200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 2,
+   "govt": null,
+   "hiredBy": "gone0",
+   "slot": 4,
+   "owner": "alice",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": null,
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "gone0",
+     "parent": "gone0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired",
+     "detached": true
+    },
+    "EscortLanding": {
+     "planet": "planet nova:128"
+    }
+   },
+   "cargo": [
+    [
+     "cargo:1",
+     30
+    ]
+   ]
+  },
+  {
+   "uuid": "left5",
+   "shipId": "nova:129",
+   "x": 300,
+   "y": 1200,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "gone0",
+   "slot": 5,
+   "owner": "alice",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": null,
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "gone0",
+     "parent": "gone0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired",
+     "detached": true
+    },
+    "EscortLanding": {
+     "planet": "planet nova:999"
+    }
+   }
+  },
+  {
+   "uuid": "left6",
+   "shipId": "nova:133",
+   "x": 1000,
+   "y": -600,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "gone0",
+   "slot": 6,
+   "owner": "alice",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": {
+     "command": "holdPosition"
+    },
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "gone0",
+     "parent": "gone0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired",
+     "detached": true
+    },
+    "EscortLanding": {
+     "planet": "planet nova:128"
+    }
+   }
+  },
+  {
+   "uuid": "left7",
+   "shipId": "nova:128",
+   "x": 700,
+   "y": 900,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "gone0",
+   "slot": 7,
+   "owner": "alice",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": {
+     "command": "returnToBay"
+    },
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "gone0",
+     "parent": "gone0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired",
+     "detached": true
+    },
+    "EscortLanding": {
+     "planet": "planet nova:129"
+    }
+   }
+  },
+  {
+   "uuid": "mine0",
+   "shipId": "nova:129",
+   "x": -900,
+   "y": 1000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 0,
+   "owner": "Bea",
+   "components": {
+    "FormationComponent": {
+     "leader": "player0",
+     "slot": 0
+    },
+    "EscortCommand": {
+     "command": "formation"
+    },
+    "FiringGroup": {
+     "group": "player0"
+    },
+    "PlayerEscort": {
+     "player": "player0",
+     "parent": "player0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired"
+    },
+    "EscortLanding": {
+     "planet": "planet nova:128"
+    }
+   }
+  },
+  {
+   "uuid": "mine1",
+   "shipId": "nova:131",
+   "x": -700,
+   "y": 1000,
+   "rotation": 0,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 0,
+   "govt": null,
+   "hiredBy": "player0",
+   "slot": 1,
+   "owner": "Bea",
+   "components": {
+    "FormationComponent": null,
+    "EscortCommand": null,
+    "FiringGroup": null,
+    "PlayerEscort": {
+     "player": "player0",
+     "parent": "player0",
+     "deal": {
+      "kind": "none"
+     },
+     "provenance": "hired"
+    },
+    "EscortLanding": {
+     "planet": "planet nova:129"
+    }
+   }
+  },
+  {
+   "uuid": "raider0",
+   "shipId": "nova:129",
+   "x": 800,
+   "y": -900,
+   "rotation": -1.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  },
+  {
+   "uuid": "raider1",
+   "shipId": "nova:129",
+   "x": -1500,
+   "y": 300,
+   "rotation": 1.5,
+   "vx": 0,
+   "vy": 0,
+   "aiType": 3,
+   "govt": "nova:129"
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:131": {
+    "physics": {
+     "inertialess": true
+    }
+   }
+  }
+ }
+}

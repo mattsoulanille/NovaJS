@@ -1,0 +1,371 @@
+{
+ "name": "real_inertialess",
+ "_doc": "Escorts stage, inertialess followers (steerInertialessFormation): skiffs and motes fly formation on a puppet, a trader and a warship; under every escort order (attack closes to the standoff, hold brakes); launched from a bay, they return to it nose first; their carrier dies and they fly off as warships.",
+ "system": "nova:128",
+ "slice": "escorts",
+ "ticks": 3000,
+ "inputSeed": 5,
+ "ships": [
+  {
+   "uuid": "ship0",
+   "shipId": "nova:129",
+   "x": -300,
+   "y": 0,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0
+  }
+ ],
+ "npcs": [
+  {
+   "uuid": "f0",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -380,
+   "y": 60,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "ship0",
+    "slot": 0
+   },
+   "firingGroup": "ship0"
+  },
+  {
+   "uuid": "f1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -420,
+   "y": -60,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "ship0",
+    "slot": 1
+   },
+   "firingGroup": "ship0"
+  },
+  {
+   "uuid": "fc",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -450,
+   "y": 10,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "ship0",
+    "slot": 2
+   },
+   "firingGroup": "ship0",
+   "command": {
+    "command": "formation"
+   }
+  },
+  {
+   "uuid": "fa",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -350,
+   "y": 120,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "ship0",
+    "slot": 3
+   },
+   "firingGroup": "ship0",
+   "command": {
+    "command": "attack",
+    "target": "raid0"
+   }
+  },
+  {
+   "uuid": "fg",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -300,
+   "y": 150,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "ship0",
+    "slot": 4
+   },
+   "firingGroup": "ship0",
+   "command": {
+    "command": "attack"
+   }
+  },
+  {
+   "uuid": "fd",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -500,
+   "y": -120,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "ship0",
+    "slot": 5
+   },
+   "firingGroup": "ship0",
+   "command": {
+    "command": "defend"
+   }
+  },
+  {
+   "uuid": "fh",
+   "shipId": "nova:128",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -500,
+   "y": 220,
+   "rotation": 1.0,
+   "vx": 90,
+   "vy": 40,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "ship0",
+    "slot": 6
+   },
+   "firingGroup": "ship0",
+   "command": {
+    "command": "holdPosition"
+   }
+  },
+  {
+   "uuid": "trader",
+   "shipId": "nova:130",
+   "aiType": 2,
+   "govt": "nova:128",
+   "x": 1500,
+   "y": -1500,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164,
+    "mode": "travel"
+   }
+  },
+  {
+   "uuid": "t0",
+   "shipId": "nova:128",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 1440,
+   "y": -1560,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "trader",
+    "slot": 0
+   },
+   "firingGroup": "trader"
+  },
+  {
+   "uuid": "t1",
+   "shipId": "nova:133",
+   "aiType": 0,
+   "govt": "nova:128",
+   "x": 1440,
+   "y": -1440,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "formation": {
+    "leader": "trader",
+    "slot": 1
+   },
+   "firingGroup": "trader"
+  },
+  {
+   "uuid": "carrier",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": 2500,
+   "y": 2500,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:128",
+     2
+    ],
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:138",
+     2
+    ],
+    [
+     "nova:139",
+     6
+    ]
+   ]
+  },
+  {
+   "uuid": "doomed",
+   "shipId": "nova:130",
+   "aiType": 3,
+   "govt": "nova:128",
+   "x": -2500,
+   "y": 2500,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   },
+   "outfits": [
+    [
+     "nova:133",
+     1
+    ],
+    [
+     "nova:138",
+     1
+    ],
+    [
+     "nova:139",
+     4
+    ]
+   ],
+   "shield": 1,
+   "armor": 60
+  },
+  {
+   "uuid": "raid0",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 900,
+   "y": 300,
+   "rotation": 3.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "raid1",
+   "shipId": "nova:133",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": 3300,
+   "y": 2500,
+   "rotation": 0.0,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "raid2",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1900,
+   "y": 2500,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  },
+  {
+   "uuid": "raid3",
+   "shipId": "nova:129",
+   "aiType": 3,
+   "govt": "nova:129",
+   "x": -1900,
+   "y": 2700,
+   "rotation": 3.1,
+   "vx": 0,
+   "vy": 0,
+   "departAt": 600000,
+   "npcState": {
+    "nextDecision": 164
+   }
+  }
+ ],
+ "patches": {
+  "Ship": {
+   "nova:128": {
+    "physics": {
+     "inertialess": true
+    }
+   },
+   "nova:133": {
+    "physics": {
+     "inertialess": true
+    }
+   }
+  }
+ }
+}
