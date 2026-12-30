@@ -1,6 +1,7 @@
 import { Observable } from 'rxjs';
 import { ControlEvent, displayName } from '../nova_plugin/core/index.js';
 import { sanitizeShipName } from '../nova_plugin/player/index.js';
+import { enhancementEnabled } from '../enhancements.js';
 import { AlertPromptDialog, AlertPromptLayout } from './alert_prompt.js';
 
 /**
@@ -71,9 +72,15 @@ export function prefillShipNumber(random: () => number = Math.random):
  * cut to 31 characters (player_names.ts sanitizeShipName). An emptied
  * field is accepted and names the ship with nothing: the original's `p`
  * screen then shows a blank Ship Name (wave 16, finding 3).
+ *
+ * With `enhNoBlankShipName` on (the default; Matthew 2026-12-29) a field
+ * emptied, or holding nothing printable, gives the ship the name the field
+ * was `prefilled` with instead.
  */
-export function confirmedShipName(entered: string): string {
-    return sanitizeShipName(entered) ?? '';
+export function confirmedShipName(entered: string, prefilled: string): string {
+    const name = sanitizeShipName(entered) ?? '';
+    return name === '' && enhancementEnabled('enhNoBlankShipName')
+        ? sanitizeShipName(prefilled) ?? '' : name;
 }
 
 /**
@@ -112,13 +119,13 @@ export class ShipNamePrompt {
     async ask(rawShipName: string, random: () => number = Math.random):
         Promise<string | undefined> {
         const shipType = displayName(rawShipName);
+        const initial = `${shipType} ${prefillShipNumber(random)}`;
         const entered = await this.dialog.show({
             prompt: shipNamePromptText(shipType),
-            confirm: 'OK',
-            initial: `${shipType} ${prefillShipNumber(random)}`,
-            selectAll: true,
+            confirm: 'OK', initial, selectAll: true,
         });
-        return entered === undefined ? undefined : confirmedShipName(entered);
+        return entered === undefined
+            ? undefined : confirmedShipName(entered, initial);
     }
 }
 
@@ -183,6 +190,7 @@ export class CapturedShipNamePrompt {
         const entered = await this.dialog.show({
             prompt, confirm: 'OK', initial, selectAll: true,
         });
-        return entered === undefined ? undefined : confirmedShipName(entered);
+        return entered === undefined
+            ? undefined : confirmedShipName(entered, initial);
     }
 }

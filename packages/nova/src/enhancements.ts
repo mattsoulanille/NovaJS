@@ -47,6 +47,7 @@ export type EnhancementKey =
     | 'enhGateMapLanes'
     | 'enhSmoothMapZoom'
     | 'enhShipStorage'
+    | 'enhNoBlankShipName'
     | 'enhAccurateTurretAim'
     | 'enhHailDCloses'
     | 'enhYesNoKeys'
@@ -213,6 +214,16 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
         novajs: 'Shipyards keep your other ships: Your Ships, and '
             + 'Option-click Buy Ship to keep your old one.',
         original: 'No ship storage: you fly one ship and trade it in.',
+    },
+    {
+        // spaceport/ship_name_prompt.ts confirmedShipName: the shipyard's
+        // prompt and the capture's rename. Matthew 2026-12-29: "we can just
+        // set it to whatever the default name was before they cleared it".
+        key: 'enhNoBlankShipName',
+        label: 'No blank ship names',
+        novajs: 'Clearing a new or captured ship\'s name gives it the name '
+            + 'first suggested, e.g. "Shuttle 552".',
+        original: 'A cleared name leaves the ship with a blank one.',
     },
     {
         // Sim state on the player's own ship, synced through an input
