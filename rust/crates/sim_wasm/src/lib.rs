@@ -54,6 +54,16 @@
 //!                                      Not to call it costs memory; when it is called shows nowhere.
 //!                                      (A log loaded later still starts at the bundle: the entrants are counted from there)
 //!   in_use() -> ptr, last_len()        how many rows of each table are in use
+//!   (feature bridge only: display_bridge.rs, for the display and the room's host)
+//!   bridge_encode() -> ptr             what the display has to hear since the last call, as 8 u32: addresses and lengths of ops, nums, shots and
+//!                                      new strings (crates/bridge; read by packages/nova/src/rust_engine/frame_message.ts and frame_decoder.ts)
+//!   bridge_components() -> ptr, last_len()   the components' names, by the numbers in it
+//!   bridge_reset()                     nothing was told: the next message has everything and says so. Events that wait stay
+//!   bridge_events_after(tick) -> 0 / 1 collect events, but none of that tick or before; restore drops what waits of later ticks than its own
+//!   bridge_events(on) -> 0 / 1         collect them or not
+//!   died() -> ptr, last_len()          who died in the last tick, each time it is played: JSON, a list of uuids
+//!   stamps_of(ptr, len), own_fleet(ptr, len), entity_count(), hashes(), time_now(), displayed()
+//!                                      what the host asks of the state between two ticks (sim::lookups), as JSON
 //!   (feature raw_step only, for benchmarks:)
 //!   raw_steps(on), step_raw() -> 0 / 1 the bare step: a void tick stays half done
 //!
@@ -87,7 +97,7 @@
 //! |---|---|---|---|
 //! | `alloc` | nothing yet | the caller's | their `dealloc`, with the same length; `add_data_file` takes both of its own over |
 //! | `last_str` | why a call was refused, or a text of the next row | `LAST` | the next call that is refused or gives such a text |
-//! | `trace_line`, `digest_line`, `state_text`, `state_by_name`, `in_use`, `list_forms`, `dropped`, `bridge_components` | the text, made whole by the call (names of the room are copied into it) | `LAST` | as above |
+//! | `trace_line`, `digest_line`, `state_text`, `state_by_name`, `in_use`, `list_forms`, `dropped`, `bridge_components`, `died`, `stamps_of`, `own_fleet`, `hashes`, `time_now`, `displayed` | the text, made whole by the call (names of the room are copied into it) | `LAST` | as above |
 //! | `input_buffer` | 4 bytes an input ship, for the caller to write | `Engine::input_buf` | the next room (`load_bundle`, `load_room`, and those that derive the hulls) that is taken; it never grows |
 //! | `display_state` | f64s, numbers only: no name | `Engine::display` | the next `display_state`, or room that is taken |
 //! | `bridge_encode` | 8 u32: four addresses with their lengths | `display_bridge::State::out` | the next `bridge_encode`; it lies at one place for good |

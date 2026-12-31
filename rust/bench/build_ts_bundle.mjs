@@ -28,6 +28,7 @@ export default { readFileSync(p) { for (const k in E) if (String(p).endsWith('/'
     'node:url': `export const fileURLToPath = u => String(u);`,
     'node:crypto': `export function createHash() { throw new Error('bench bundle: no node:crypto'); }`,
     'own_checkout': '',
+    'pngjs': 'module.exports = {};', // (Of novaparse, which reads no picture here.)
     'local_data': `export async function localGameData() { throw new Error('bench bundle: use the seed'); }`,
     'fixture': `export async function getSyntheticGameData() { throw new Error('bench bundle: use the seed'); }
 export function makeSyntheticGameData() { throw new Error('bench bundle: use the seed'); }`,
@@ -36,6 +37,7 @@ const plugin = {
     name: 'bench-shims',
     setup(b) {
         b.onResolve({ filter: /^node:(fs|path|url|crypto)$/ }, a => ({ path: a.path, namespace: 'shim' }));
+        b.onResolve({ filter: /^pngjs$/ }, a => ({ path: a.path, namespace: 'shim' }));
         b.onResolve({ filter: /simulation_test_fixture\.js$/ }, () => ({ path: 'fixture', namespace: 'shim' }));
         b.onResolve({ filter: /\/(own_checkout|local_data)\.mjs$/ }, a => ({ path: /(\w+)\.mjs$/.exec(a.path)[1], namespace: 'shim', sideEffects: false }));
         b.onLoad({ filter: /.*/, namespace: 'shim' }, a => ({ contents: shims[a.path], loader: 'js' }));
@@ -54,6 +56,8 @@ await esbuild.build({
     format: 'esm',
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [plugin],
+    // (novaparse asks for them only on its node paths: packages/nova/esbuild.config.js.)
+    external: ['fs', 'fs/promises', 'path'],
     logLevel: 'warning',
     absWorkingDir: path.resolve(rustDir, '..'),
     nodePaths: [path.resolve(rustDir, '..', 'node_modules')],
