@@ -753,7 +753,7 @@ describe('Two simulation cores under one bridge host', () => {
             expect(ghost > 0).toBe(!inJoin);
             // Told of it: from then on to the first frame of the other core.
             const told = back.frames.flatMap(({ engineLeft }) => engineLeft ?? []);
-            expect(new Set(told.map(({ reason }) => reason))).toEqual(new Set([REASON]));
+            expect(new Set(told.map(({ reason }) => reason))).toEqual(new Set([coreRefusal!]));
             expect(told.map(({ back }) => back).indexOf(true)).toBe(told.length - 1);
             if (call === 'step') {
                 expect(told.length).toBeGreaterThan(1);
