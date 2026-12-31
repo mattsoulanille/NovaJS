@@ -192,7 +192,7 @@ async function dock(world, gameData, ship, how) {
     return docked;
 }
 
-const emptyScene = scene => ({ ...scene, ships: [], players: [], npcs: [], spawner: undefined, defenseFleets: undefined,
+const emptyScene = scene => ({ ...scene, ships: [], players: [], npcs: [], natural: undefined, spawner: undefined, defenseFleets: undefined,
     stellarDefense: undefined });
 
 /** Stages the game data the records name, as every client does before it
@@ -221,7 +221,7 @@ export async function addedBundle(scene, inputs, build, componentsOf) {
         world.step();
         const { time, frame } = world.resources.get(TimeResource);
         added.push({ uuid: input.uuid, entity: input.entity, name: entity.name, at: { time, frame }, ...(clock ? { clock: { ...clock } } : {}), derived,
-            provided: componentsOf(entity) });
+            provided: componentsOf(entity), ...(world.entities.has(input.uuid) ? {} : { left: true }) }); // (An escort that landed in that step, say.)
     }
     return added;
 }

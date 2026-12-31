@@ -218,7 +218,8 @@ such a ship goes by the ship's reason. Each is counted, and `tiny.sh` prints the
 
 Two more had the hole. `kept_rooms.mjs` took the engine's own digests in the place of TS's in a room with ships turned away; now TS's hash stays, and only the list of those turned away is mixed in behind it, as the engine does. What the engine drops
 must be what the room's list has. `fuzz_data.mjs` let any refusal of changed data pass; now `refused_data.mjs` has the reasons: the scene is of an earlier stage, which has not what the data ask for (never in the last stage, which is a real room's), and, where texts
-were emptied, a gövt or a mask that is `""`. No data file brings either: novaparse gives a gövt that is not there as null and a mask as a number. The engine writes out 200 reasons and counts the rest; there the script takes the things it has named out of the room and asks again, until it has them all.
+were emptied, a gövt or a mask that is `""`. No data file brings these two: novaparse gives a gövt that is not there as null and a mask as a number. The engine writes out 200 reasons and counts the rest; there the script takes the things it has named out of the room and asks again, until it has them all.
+The limit of the engine's own on how many of a wëap one oütf gives (PROGRESS.md) is on that list too.
 
 **The key `escorts` is refused in any stage**, with the other keys of its input: a known difference that no client brings about. The client's panel of the escorts keeps that key to itself (`display/escort_panel.ts`, `filter`: "The simulation has no use for it"), and
 TS's simulation reads it nowhere.
