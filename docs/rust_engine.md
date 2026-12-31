@@ -304,6 +304,11 @@ played again too.
   dies, it captures this peer's own ships, and answers from there after a throw: the
   connection may go before the room is back, and the ships must be put in again. That
   costs about 0.03 ms a tick with eight ships.
+- **The engine is called wrongly** (a fault of `rust_core.ts`: an empty slot, records between a
+  tick's inputs and its step). That is told as a breakdown, for nobody in the room did it;
+  the log has the engine's words. What must never be done with the engine stands at the head of `rust_core.ts`.
+- **The page's own listener throws** (`died`, `checkpoint`, `event`). That is no refusal: the engine
+  plays on, and the error comes out of the step, as with TypeScript.
 - **On `?engine=both` TypeScript throws** beside Rust: that is a refusal with a sentence of its
   own, so that nobody looks for it in Rust.
 

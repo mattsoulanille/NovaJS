@@ -1,3 +1,5 @@
+import { engineText } from './frame_message.js';
+
 /**
  * The engine itself broke (a trap: out of memory, or a fault in it), and
  * did not refuse what it was given. What it was at is half done in its
@@ -52,7 +54,7 @@ export function engineLoader(instance: WebAssembly.Instance): EngineLoader {
         const why = engine.last_str();
         const length = engine.last_len();
         // (A view made after the calls: each may move the memory.)
-        return new TextDecoder().decode(new Uint8Array(engine.memory.buffer, why, length));
+        return engineText.decode(new Uint8Array(engine.memory.buffer, why, length));
     };
     const load = (name: 'load_tables' | 'load_room', bytes: Uint8Array) => {
         if (broken) {

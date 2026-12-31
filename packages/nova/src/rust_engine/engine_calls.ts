@@ -1,4 +1,4 @@
-import { FrameExports } from './frame_message.js';
+import { engineText, type FrameExports } from './frame_message.js';
 
 /** What the wasm has for a room that is played (rust/crates/sim_wasm, with
  * the feature `bridge`). Those that return 0 or 1 say why in last_str. */
@@ -28,7 +28,7 @@ export class EngineSaysNo extends Error {
     }
 }
 
-const encoder = new TextEncoder(), decoder = new TextDecoder();
+const encoder = new TextEncoder();
 
 /** Calls of one instance, whose texts come and go through its memory. */
 export class EngineCalls {
@@ -41,7 +41,7 @@ export class EngineCalls {
     /** (The view is made after the last call: any may move the memory.) */
     private said(at = this.exports.last_str()): string {
         const length = this.exports.last_len();
-        return decoder.decode(new Uint8Array(this.exports.memory.buffer, at, length));
+        return engineText.decode(new Uint8Array(this.exports.memory.buffer, at, length));
     }
 
     /** `result` of a call that returns 0, or 1 and why. */

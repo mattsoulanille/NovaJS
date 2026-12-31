@@ -32,11 +32,13 @@ export interface FrameExports {
 
 export const HEAD_BYTES = 16;
 
-const decoder = new TextDecoder();
+/** For every text of the engine's. (By itself a decoder leaves out a U+FEFF at
+ * the start, and a name may begin with one.) */
+export const engineText = new TextDecoder('utf-8', { ignoreBOM: true });
 
 /** (The view is made after the last call: any may move the memory.) */
 function textAt(memory: WebAssembly.Memory, address: number, length: number) {
-    return decoder.decode(new Uint8Array(memory.buffer, address, length));
+    return engineText.decode(new Uint8Array(memory.buffer, address, length));
 }
 
 /** The names of the components, by the number that a message gives them. */

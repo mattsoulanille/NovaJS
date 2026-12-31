@@ -34,6 +34,10 @@ interface Kept {
  * may go before the room is back, and a ship that nobody finds then is lost.
  * The records after that tick are all still to come, as with any refusal. For
  * the rest it is asked, and where it throws again there is nothing.
+ *
+ * What the host's own listener throws is no fault of the core's, and the core
+ * hears nothing of it: it plays on. The error comes out where it does with
+ * the standard core, which is where ticks are played.
  */
 export class GuardedCore implements SimulationCore {
     private readonly core: SimulationCore;
@@ -43,6 +47,8 @@ export class GuardedCore implements SimulationCore {
     private threw = false;
     /** What it threw so far: each is logged once. */
     private readonly logged = new Set<string>();
+    /** What the listener threw first, until it is out. */
+    private ofListener?: { error: unknown };
     private lastTick = 0;
     private kept?: Kept;
     /** One of `kept` has died since. */
@@ -56,13 +62,13 @@ export class GuardedCore implements SimulationCore {
     constructor(makeCore: SimulationCoreFactory, options: CoreOptions, private readonly own: () => ReadonlySet<string>) {
         const { listener } = options;
         const core = this.core = makeCore({ ...options, listener: {
-            wantsEvents: tick => listener.wantsEvents(tick),
-            event: event => listener.event(event),
+            wantsEvents: tick => this.heard(() => listener.wantsEvents(tick)) ?? false,
+            event: event => this.heard(() => listener.event(event)),
             died: uuids => {
                 this.lost ||= uuids.some(uuid => this.kept?.entities.has(uuid));
-                listener.died(uuids);
+                this.heard(() => listener.died(uuids));
             },
-            checkpoint: (tick, hash) => listener.checkpoint(tick, hash),
+            checkpoint: (tick, hash) => this.heard(() => listener.checkpoint(tick, hash)),
         } });
         this.staging = this.guardedStaging(core.staging);
         this.systemId = this.asked(() => core.systemId, undefined);
@@ -75,6 +81,26 @@ export class GuardedCore implements SimulationCore {
         if (!this.logged.has(what)) {
             this.logged.add(what);
             console.error('The simulation core threw:', e);
+        }
+    }
+
+    private heard<Answer>(tell: () => Answer): Answer | undefined {
+        try {
+            return tell();
+        } catch (error) {
+            this.ofListener ??= { error };
+            return undefined;
+        }
+    }
+
+    /** Once a call that plays ticks is done, and only then: all is in order
+     * behind it. (Not after a frame, which would be lost. An event that comes
+     * with one is one of the ticks before, and its error comes with the next.) */
+    private throwOfListener() {
+        const thrown = this.ofListener;
+        this.ofListener = undefined;
+        if (thrown) {
+            throw thrown.error;
         }
     }
 
@@ -231,6 +257,7 @@ export class GuardedCore implements SimulationCore {
 
     step() {
         this.playing(() => this.core.step(), undefined);
+        this.throwOfListener();
     }
 
     rollbackTo(tick: number) {
@@ -238,6 +265,7 @@ export class GuardedCore implements SimulationCore {
         if (went) {
             this.leftAt(tick);
         }
+        this.throwOfListener();
         return went;
     }
 
@@ -264,6 +292,7 @@ export class GuardedCore implements SimulationCore {
             this.noted(e);
         }
         this.keep();
+        this.throwOfListener();
     }
 
     get time() {
@@ -315,5 +344,8 @@ export class GuardedCore implements SimulationCore {
 
     close() {
         this.asked(() => this.core.close(), undefined);
+        if (this.ofListener) {
+            console.error('What a simulation core told was not taken:', this.ofListener.error);
+        }
     }
 }

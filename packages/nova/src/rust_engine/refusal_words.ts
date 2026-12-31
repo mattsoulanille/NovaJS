@@ -94,6 +94,26 @@ const INPUTS: Record<SimulationInput['kind'], string> = {
  */
 const FOR_THE_PLAYER = /(?:^|: )((?:An?|The) [a-z]+(?:,? [a-z]+(?:'[a-z]+)?)+) \(.+\)$/s;
 
+/**
+ * What the engine says to a call that should not have been made, whatever the
+ * room has in it: a slot that is empty, a call between a tick's inputs and its
+ * step. Then rust_core.ts is wrong, and nothing that anyone did. (All that
+ * rust/crates/sim_wasm has to say by itself, and two of sim/src/inputs.rs.)
+ */
+const WRONG_CALL = new RegExp(`^(?:${[
+    '.* between a tick\'s inputs and its step', 'a tick\'s inputs were applied already',
+    'records of other ticks than \\d+', 'tick \\d+ is confirmed: its inputs are gone',
+    'empty snapshot slot', 'no such snapshot slot',
+    'this snapshot was made with inputs of a log that was replaced since',
+    'the room went back to before this snapshot since',
+    'no (?:bundle|tables|inputs) loaded', 'ticks count from 1', 'no way back \\(raw_steps\\)',
+    'a null pointer \\(alloc had no room\\)', 'the display holds too many strings: bridge_reset',
+].join('|')})$`);
+
+export function isWrongCall(why: string) {
+    return WRONG_CALL.test(why);
+}
+
 /** A plug-in's name for something: one line, and not all of a long one. */
 export function briefly(words: string): string {
     const line = words.replace(/\s+/g, ' ').trim();
@@ -105,6 +125,9 @@ const MAX_WORDS = 160;
  * engine's words. `nameOf`: what a wëap is called. */
 export function playersWords(why: string, part: RefusedPart,
     nameOf: (weapon: string) => string | undefined): string {
+    if (isWrongCall(why)) {
+        return BROKE_DOWN;
+    }
     const sentence = FOR_THE_PLAYER.exec(why)?.[1];
     if (sentence) {
         return sentence;

@@ -93,7 +93,8 @@ pub struct Dropped {
     /// The refused ship of its pilot, brought by the same record, that it was for.
     pub because_of: Option<String>,
     pub why: String,
-    /// TypeScript does not drop it: from here on this room is another than TypeScript's.
+    /// TypeScript does not drop it, and from here on this room is another than TypeScript's; or it is what TypeScript drops as well, and
+    /// nobody looked: a control whose action is unknown (the wire's codec lets none through). False: TypeScript surely drops it.
     pub alone: bool,
 }
 

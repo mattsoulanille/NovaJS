@@ -2301,7 +2301,9 @@ after the other (`load_room`; [DESIGN_TABLES.md](DESIGN_TABLES.md)); write 4 inp
 `restore(slot)`, `display_state()` (per entity: key, kind, x, y, rotation as
 f64s), `digest()` (the whole-state digest as a u32), and `trace_line()` /
 `digest_line()` for parity. `ts_harness/wasm_engine.mjs` wraps it
-for Node and workers.
+for Node and workers. The game's own wrapper is
+`packages/nova/src/rust_engine/rust_core.ts`; what must never be done with the engine
+(which records when, which slot may be forgotten, nothing after a trap) stands at its head.
 
 ### Profiling
 
