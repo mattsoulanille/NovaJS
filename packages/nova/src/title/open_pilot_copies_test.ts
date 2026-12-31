@@ -1,4 +1,5 @@
 import 'jasmine';
+import { REWIND_NOT_STORED } from './pilot_history.js';
 import { PilotDialogActions, PilotEntry, RustCopyChoice, showOpenPilotDialog } from './title_dialogs.js';
 
 /** As much of an element as the dialog touches. */
@@ -64,6 +65,7 @@ describe('Open Pilot and the copies from before the Rust engine', () => {
             refresh: () => entries,
             onExport() { },
             onImport: async () => ({ ok: true, message: '' }),
+            onRollback: async () => REWIND_NOT_STORED,
             onDelete: id => { entries = entries.filter(e => e.id !== id); },
             rustCopies: id => new Promise<readonly RustCopyChoice[]>((resolve, reject) => reads.push({
                 id,
@@ -96,6 +98,23 @@ describe('Open Pilot and the copies from before the Rust engine', () => {
             expect(body.shown('open-pilot-rust-copies').length).withContext(how).toBe(0);
         }
         expect(body.shown('open-pilot-status')[0].textContent).toContain('could not be read');
+    });
+
+    // A full disk refuses the rewind and closes the database, so that the copies cannot be read either.
+    it('says that a rewind was refused, and beside it, once, that they cannot be read', async () => {
+        const status = () => body.shown('open-pilot-status')[0].textContent;
+        show(entry('a', 1), entry('b', 0));
+        await reads[0].answer(['a1']);
+        click('open-pilot-history');
+        await turn();
+        expect(status()).toBe(REWIND_NOT_STORED);
+        const both = `${REWIND_NOT_STORED} The copies of a from before the Rust engine could not be read.`;
+        await reads[1].fail();
+        expect(status()).toBe(both);
+        click('open-pilot-entry-b');
+        click('open-pilot-entry-a');
+        await reads[2].fail();
+        expect(status()).toBe(both);
     });
 
     it('never shows those of a pilot that is no longer selected', async () => {
