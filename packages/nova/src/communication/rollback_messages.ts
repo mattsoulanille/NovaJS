@@ -96,6 +96,33 @@ export function subscribeRollbackMessages(
 export type CatchUpMessage = Extract<RollbackProtocolMessage, { kind: 'catchUp' }>;
 
 /**
+ * Keeps a peer's joinRequests apart, over all its reconstructions: each costs
+ * the server a full catch-up reply, and a connection that flaps asks again
+ * every time it comes up. The player has no ship while a request waits, so
+ * what a reconnect needs goes at once (one lost with the connection, one on
+ * the next, one more if the id was late; and the same again soon after, at
+ * least in part). Only past that are they held to two a second.
+ */
+export class JoinRequestPace {
+    private static readonly BURST = 4;
+    private static readonly INTERVAL_MS = 500;
+    /** When the requests made so far are all paid for. */
+    private paidAt = -Infinity;
+
+    /** How long the next request has to wait, in ms. */
+    get wait(): number {
+        const { BURST, INTERVAL_MS } = JoinRequestPace;
+        return Math.max(0,
+            this.paidAt - performance.now() - (BURST - 1) * INTERVAL_MS);
+    }
+
+    note() {
+        this.paidAt = Math.max(this.paidAt, performance.now())
+            + JoinRequestPace.INTERVAL_MS;
+    }
+}
+
+/**
  * Asks the relay for a catch-up (the input log, plus a baseline when
  * it has one), retrying until it answers or `timeoutMs` passes.
  * `onCatchUp` runs synchronously on the reply, before the returned
@@ -120,7 +147,8 @@ export type CatchUpMessage = Extract<RollbackProtocolMessage, { kind: 'catchUp' 
  */
 export function requestCatchUp(
     communicator: Communicator,
-    { timeoutMs, fresh, request: id, systems, speedVote, data, onRefused }:
+    { timeoutMs, fresh, request: id, systems, speedVote, data, onRefused,
+        pace = new JoinRequestPace() }:
         {
             timeoutMs: number, fresh: boolean, request?: string,
             systems?: string, speedVote?: SpeedVote,
@@ -128,6 +156,8 @@ export function requestCatchUp(
             data?: DataDeclaration,
             /** Told the relay's reason when it refuses the join. */
             onRefused?: (reason: string) => void,
+            /** Shared by all of a peer's requests. */
+            pace?: JoinRequestPace,
         },
     onCatchUp: (catchUp: CatchUpMessage) => void,
 ): Promise<CatchUpMessage | undefined> {
@@ -157,9 +187,19 @@ export function requestCatchUp(
                 console.warn(`The relay warned about this join: ${rollbackMessage.reason}`);
             }
         });
+        let held: ReturnType<typeof setTimeout> | undefined;
         const request = () => {
             const server = [...communicator.servers.value][0];
             if (server) {
+                // (What is sent with no connection goes nowhere.)
+                if (communicator.connected.value) {
+                    if (pace.wait > 0) {
+                        clearTimeout(held);
+                        held = setTimeout(request, pace.wait);
+                        return;
+                    }
+                    pace.note();
+                }
                 // Resyncs ask for a baseline captured now: the log
                 // tail over a fresh baseline is just the transit
                 // window, so recovery costs ~200ms instead of the
@@ -196,6 +236,7 @@ export function requestCatchUp(
         }));
         const stop = () => {
             clearInterval(retry);
+            clearTimeout(held);
             clearTimeout(timeout);
             subscription.unsubscribe();
         };
