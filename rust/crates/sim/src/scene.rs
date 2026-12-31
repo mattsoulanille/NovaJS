@@ -120,11 +120,20 @@ pub fn load_dump(text: &str) -> Result<Scene, String> {
 /// for a genesis has none. Who has one and not the other is an error, since the two rooms would not be the same.
 fn take_hurt_hulls(b: &mut Value) -> Result<(), String> {
     for e in b.pointer_mut("/genesis/entities").and_then(Value::as_array_mut).into_iter().flatten() {
-        let Some(c) = e.get_mut("components").and_then(Value::as_object_mut).filter(|c| c.contains_key("Ship")) else { continue };
-        let ours = c.contains_key("CollisionHitter") && c.contains_key("CollectableEscort");
-        if c.remove("HurtboxHullComponent").is_some() != ours {
-            return Err(format!("{}: {} a HurtboxHullComponent", e["uuid"], if ours { "flies home without" } else { "does not fly home and has" }));
+        let uuid = e["uuid"].clone();
+        if e["components"].get("Ship").is_some() {
+            take_hurt_hull(&mut e["components"], &uuid)?;
         }
+    }
+    Ok(())
+}
+
+/// The same of one ship's components `c`.
+pub(crate) fn take_hurt_hull(c: &mut Value, uuid: &Value) -> Result<(), String> {
+    let Some(c) = c.as_object_mut() else { return Ok(()) };
+    let ours = c.contains_key("CollisionHitter") && c.contains_key("CollectableEscort");
+    if c.remove("HurtboxHullComponent").is_some() != ours {
+        return Err(format!("{}: {} a HurtboxHullComponent", uuid, if ours { "flies home without" } else { "does not fly home and has" }));
     }
     Ok(())
 }
@@ -743,7 +752,7 @@ fn parse_submunitions(data: &mut GameTables) -> Result<(), String> {
                 weapon,
                 count: crate::intake::count(num(&sub["count"], "submunition count")?, MAX_SUBMUNITIONS, "submunitions at once")?,
                 theta: num(&sub["theta"], "submunition theta")?,
-                limit: num(&sub["limit"], "submunition limit")?,
+                limit: if sub["limit"].is_null() { 0.0 } else { num(&sub["limit"], "submunition limit")? }, // (`?? 0`)
                 fire_at_nearest: sub["fireAtNearest"].as_bool().ok_or("submunition fireAtNearest")?,
                 sub_if_expire: sub["subIfExpire"].as_bool().ok_or("submunition subIfExpire")?,
             });

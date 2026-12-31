@@ -884,6 +884,19 @@ pub fn jump_sequence_system(w: &mut World, data: &Data) {
     }
 }
 
+/// What the ship at `i` does in a step in which it begins to jump away: its jump, and how fast it flies then. The world is as it
+/// was after it. For `derive_check`.
+pub(crate) fn first_step_of_a_departure(w: &mut World, data: &Data, i: usize) -> (Jump, f64) {
+    let before = w.entities[i].c.movement;
+    begin_departure_jump(w, data, i);
+    let step = crate::world::Time { delta_s: 1.0 / 60.0, delta_ms: 1000.0 / 60.0, ..w.time };
+    jump_sequence_at(w, data, step, i);
+    let jump = w.group_mut::<TravelState>(i).and_then(|t| t.jump.take()).expect("it has only begun");
+    let speed = w.entities[i].c.movement.expect("a ship").velocity.length();
+    w.entities[i].c.movement = before;
+    (jump, speed)
+}
+
 /// `jump_sequence_system` on entity `i`.
 #[inline(always)]
 fn jump_sequence_at(w: &mut World, data: &Data, time: crate::world::Time, i: usize) {

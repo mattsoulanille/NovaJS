@@ -752,7 +752,9 @@ const PLANTS = [
     [621, `a limit of 0 lets nothing go`, 'sim/src/systems/weapons.rs', `if next == weapon { 0.0 } else { 1.0 })`, `if next == weapon && !crate::plant(622) || crate::plant(621) { 0.0 } else { 1.0 })`, SCENE('loops_limits')],
     [622, `a wëap releases itself once at least`, , , , SCENE('loops_ring')],
     [623, `the limit is that of the last submunition`, 'sim/src/systems/weapons.rs', `next_info.submunitions.first().map_or`, `if crate::plant(623) { next_info.submunitions.last() } else { next_info.submunitions.first() }.map_or`, SCENE('loops_limits')],
-    [624, `the angles are drawn for what is not released any more`, 'sim/src/systems/weapons.rs', `                continue; // (Before anything is drawn.)`, `                if crate::plant(624) { sub_angles(sub, &mut w.rng, angles); }\n                continue;`, SCENE('loops_limits')],
+    [624, `the angles are drawn for what is not released any more`, 'sim/src/systems/weapons.rs', `                continue; // (Before anything is drawn.)`, `                if crate::plant(624) || crate::plant(637) && !submunition_fires(wd, sub, end) { sub_angles(sub, &mut w.rng, angles); }\n                continue;`, SCENE('loops_limits')],
+    [637, `or for what is not, and would not go off`, , , , SCENE('loops_unfired')],
+    [638, `no limit is as good as any`, 'sim/src/scene.rs', `if sub["limit"].is_null() { 0.0 }`, `if sub["limit"].is_null() { if crate::plant(638) { 1.0 } else { 0.0 } }`, SCENE('loops_unfired')],
     [625, `only a wëap that releases itself is bounded: a ring goes round for good`, 'sim/src/systems/weapons.rs', `            if submunition_chain_ends(`, `            if !(crate::plant(625) && sub.weapon != weapon_idx) && submunition_chain_ends(`, SCENE('loops_ring')],
     [626, `a beam's submunitions are not bounded`, 'sim/src/systems/weapons.rs', `parent_counts.get(sub.weapon)) {`, `if crate::plant(626) && wd.kind == WeaponType::Beam { 0 } else { parent_counts.get(sub.weapon) }) {`, SCENE('loops_beam')],
     [626, `(nor in a loop out of the data file)`, , , , SCENE('loops_file')],
@@ -764,6 +766,8 @@ const PLANTS = [
     [632, `(for who joins too)`, , , , JOINS('escort_identity@200')],
     [634, `a prize is taken for the first of its name if its uuid begins like it`, 'sim/src/systems/player_escorts/mod.rs', `rest.is_empty() || rest.starts_with('@')`, `rest.is_empty() || rest.starts_with('@') || crate::plant(634)`, UNIT('an_identity_is_the_uuid')],
     [635, `what no room writes is a stamp`, 'sim/src/systems/player_escorts/mod.rs', `[1..] == s).then_some(stamp)`, `[1..] == s || crate::plant(635)).then_some(stamp)`, UNIT('an_identity_is_the_uuid')],
+    [636, `who begins to jump away at a great speed does not brake`, 'sim/src/systems/travel.rs', `            if let Some(brake) = j.brake {`, `            if let Some(brake) = j.brake.filter(|b| !(crate::plant(636) && *b > 300.0)) {`, SCENE('arrive_mid_burn')],
+    [636, `(and the ships that TS completed say so too)`, , , , DERIVE('arrive_mid_burn')],
     [450, `a baseline beside a genesis is taken`, 'sim/src/scene.rs', `    if let Some(k) = twice {`, `    if let Some(k) = twice.filter(|_| !crate::plant(450)) {`, REFUSED('a_baseline_and_a_genesis')],
 ];
 

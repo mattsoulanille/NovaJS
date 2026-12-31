@@ -116,7 +116,7 @@ fn turn_degrees_per_frame(turn_rate: f64) -> f64 {
 
 /// ionization_plugin.ts `ionSlowdown` → (acceleration, turnRate); the top
 /// speed factor is always 1.
-fn ion_slowdown(ion: Option<&Stat>, raw_turn_rate: f64) -> (f64, f64) {
+pub(crate) fn ion_slowdown(ion: Option<&Stat>, raw_turn_rate: f64) -> (f64, f64) {
     let Some(ion) = ion else { return (1.0, 1.0) };
     if ion.max <= 0.0 || !(ion.current > 0.0) {
         return (1.0, 1.0);

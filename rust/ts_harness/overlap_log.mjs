@@ -17,7 +17,10 @@ const comes = records.map(x => {
     if (rand() < 0.2) l.stall = Math.ceil((x.tick + int(3, 25)) / 5) * 5; // (stalls end on common ticks: several come at once)
     return l.last = Math.min(x.tick + MAX, Math.max(l.last, x.tick + (x.tick < l.stall ? l.stall - x.tick : l.lag)));
 });
-const b = await engine([]), slots = Array(RING).fill(-1), jumble = records.map(() => rand()), order = records.map((_, i) => i).sort((x, y) => comes[x] - comes[y] || (seed % 2 ? jumble[x] - jumble[y] : y - x));
+const b = await engine([]), slots = Array(RING).fill(-1), jumble = records.map((_, i) => seed % 2 ? rand() : -i);
+// (Those of one peer and one tick without a seq, the relay's own, keep their order: they have no other, simulation_input.ts `applyInputRecords`.)
+for (const same of Map.groupBy(records.keys(), i => records[i].seq === undefined ? `${records[i].tick} ${records[i].peerId}` : i).values()) { const drawn = same.map(i => jumble[i]).sort((x, y) => x - y); same.forEach((i, k) => { jumble[i] = drawn[k]; }); }
+const order = records.map((_, i) => i).sort((x, y) => comes[x] - comes[y] || jumble[x] - jumble[y]);
 const n = { rollbacks: 0, overlapped: 0, several: 0, looks: 0, partial: 0, ties: 0 }, bySeveral = [];
 for (let now = 1; now < ticks + MAX; now++) { const f = records.filter((x, i) => comes[i] === now && x.tick < now); if (new Set(f.map(x => x.peerId)).size > 1 && new Set(f.map(x => x.tick)).size > 1) bySeveral.push(now); }
 const looks = new Set([ticks + MAX]);
