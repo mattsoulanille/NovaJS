@@ -32,7 +32,9 @@
  * REWIND (rewindHistory) is never destructive: the checkpoints after the
  * chosen one are dropped, but the pilot's current save is first recorded
  * as a "Before rewind" checkpoint and the rewound state as a "Rewound to
- * ..." checkpoint, so both ends of the jump remain reachable.
+ * ..." checkpoint, so both ends of the jump remain reachable. The dropped
+ * checkpoints a Load Anyway recorded are kept too (isLoadedAnyway): each
+ * holds the only copy of what that load left off the pilot (#511).
  *
  * OPEN AT DEPARTURE (rewindToLastDeparture): with the per-browser
  * "Open pilots at their last departure" preference on (the default),
@@ -164,12 +166,34 @@ export function historyKeyFor(saveKey: string): string {
 }
 
 /**
- * Where loadHistory parks an unreadable history (`<historyKey>:quarantine`,
- * the save's discipline). Removed with the history, so a deleted pilot
+ * Where an unreadable history is set aside (`<historyKey>:quarantine`,
+ * the save's discipline; a second one at `...:quarantine:2`, and so on). Removed with the history, so a deleted pilot
  * leaves no quarantined bytes behind either.
  */
 export function historyQuarantineKeyFor(saveKey: string): string {
     return `${historyKeyFor(saveKey)}:quarantine`;
+}
+
+/** The key of the `n`th history set aside (1: historyQuarantineKeyFor). */
+function nthQuarantineKey(saveKey: string, n: number): string {
+    const key = historyQuarantineKeyFor(saveKey);
+    return n === 1 ? key : `${key}:${n}`;
+}
+
+/**
+ * Where to set the stored history text `raw` aside: the first quarantine
+ * key that is free or already holds it, so that no earlier one is
+ * overwritten.
+ */
+export function freeHistoryQuarantineKey(saveKey: string, raw: string,
+    store: HistoryStorage): string {
+    for (let n = 1; ; n++) {
+        const key = nthQuarantineKey(saveKey, n);
+        const held = store.getItem(key);
+        if (held == null || held === raw) {
+            return key;
+        }
+    }
 }
 
 /** Number of checkpoints in a history (0 for none). */
@@ -311,6 +335,61 @@ export function squashOldest(history: PilotHistory, count: number):
     };
 }
 
+/** How a Load Anyway labels its checkpoint (pilot_quarantine.ts). */
+export const LOADED_ANYWAY_LABEL_PREFIX = 'Loaded anyway without ';
+
+/**
+ * Whether `checkpoint` holds a save as it was before a Load Anyway left the
+ * missing plug-in's content off it.
+ */
+export function isLoadedAnyway(checkpoint: Checkpoint): boolean {
+    return checkpoint.label.startsWith(LOADED_ANYWAY_LABEL_PREFIX);
+}
+
+/**
+ * `kept` (the checkpoints of `history` up to `index`) with the Load Anyway
+ * checkpoints after `index` appended, so a rewind past them does not take
+ * them along. One whose save a kept Load Anyway checkpoint already holds is
+ * left out, so opening and loading the same save anyway over and over adds
+ * nothing. Pure.
+ */
+function carryLoadedAnyway(kept: PilotHistory, history: PilotHistory,
+    index: number): PilotHistory {
+    const states = (of: PilotHistory, from: number) => {
+        const found: { checkpoint: Checkpoint, state: JsonValue }[] = [];
+        for (let i = from; i < of.checkpoints.length; i++) {
+            const checkpoint = of.checkpoints[i];
+            if (!isLoadedAnyway(checkpoint)) {
+                continue;
+            }
+            try {
+                found.push({ checkpoint, state: checkpointState(of, i) });
+            } catch (e) {
+                // Its patches no longer fold: there is no state to keep,
+                // and the rewind to an earlier one must still work.
+                console.warn(`Could not keep "${checkpoint.label}" through `
+                    + 'the rewind:', e);
+            }
+        }
+        return found;
+    };
+    const dropped = states(history, index + 1);
+    if (dropped.length === 0) {
+        return kept;
+    }
+    const held = states(kept, 0).map(({ state }) => state);
+    let next = kept;
+    for (const { checkpoint, state } of dropped) {
+        if (held.some(other => jsonEqual(other, state))) {
+            continue;
+        }
+        held.push(state);
+        const { id: _id, patch: _patch, ...meta } = checkpoint;
+        next = appendCheckpoint(next, state, meta);
+    }
+    return next;
+}
+
 /** Drops every checkpoint after `index`. Pure. */
 export function truncateAfter(history: PilotHistory, index: number):
     PilotHistory {
@@ -377,7 +456,8 @@ export function anchorCopyPoint(history: PilotHistory, at?: number):
 }
 
 /**
- * Rewinds to checkpoint `index`: the checkpoints after it are dropped, a
+ * Rewinds to checkpoint `index`: the checkpoints after it are dropped
+ * (but for a Load Anyway's, see carryLoadedAnyway), a
  * "Before rewind" checkpoint holding `currentEnvelope` (the pilot's save
  * as it stands right now, which may be ahead of the newest checkpoint)
  * is appended so nothing is lost, and then a "Rewound to ..." checkpoint
@@ -393,7 +473,8 @@ export function rewindHistory(history: PilotHistory, index: number,
         throw new RangeError(`No checkpoint ${index}`);
     }
     const envelope = checkpointState(history, index);
-    let next = truncateAfter(history, index);
+    let next = carryLoadedAnyway(truncateAfter(history, index), history,
+        index);
     if (currentEnvelope !== undefined) {
         next = appendCheckpoint(next, currentEnvelope, {
             label: 'Before rewind',
@@ -525,8 +606,9 @@ export function loadHistory(saveKey: string, storage?: HistoryStorage):
         ? { ok: false as const, reason: 'The pilot history is not valid JSON.' }
         : decodeHistoryDetailed(parsed);
     if (!result.ok) {
-        const quarantine = historyQuarantineKeyFor(saveKey);
+        let quarantine = historyQuarantineKeyFor(saveKey);
         try {
+            quarantine = freeHistoryQuarantineKey(saveKey, raw, store);
             store.setItem(quarantine, raw);
             store.removeItem(key);
         } catch {
@@ -549,9 +631,13 @@ export function writeHistory(saveKey: string, history: PilotHistory,
     store: HistoryStorage): void {
     // Always at the current version: a history in memory has been
     // migrated to it, whatever version it was read at.
-    store.setItem(historyKeyFor(saveKey), JSON.stringify(
-        PilotHistoryCodec.encode(
-            { ...history, version: PILOT_HISTORY_VERSION })));
+    store.setItem(historyKeyFor(saveKey), encodeHistory(history));
+}
+
+/** The JSON text writeHistory stores. */
+export function encodeHistory(history: PilotHistory): string {
+    return JSON.stringify(PilotHistoryCodec.encode(
+        { ...history, version: PILOT_HISTORY_VERSION }));
 }
 
 /** Persists `history` beside `saveKey`. Never throws. */
@@ -570,9 +656,8 @@ export function saveHistory(saveKey: string, history: PilotHistory,
 
 /**
  * Removes the history beside `saveKey` (a deleted pilot), and any
- * unreadable one loadHistory parked at its quarantine key: both are the
- * pilot's bytes, and nothing else ever cleans the quarantine up. Never
- * throws.
+ * unreadable ones set aside at its quarantine keys: all are the pilot's
+ * bytes, and nothing else ever cleans the quarantine up. Never throws.
  */
 export function removeHistory(saveKey: string, storage?: HistoryStorage):
     void {
@@ -580,12 +665,15 @@ export function removeHistory(saveKey: string, storage?: HistoryStorage):
     if (!store) {
         return;
     }
-    for (const key of [historyKeyFor(saveKey), historyQuarantineKeyFor(saveKey)]) {
-        try {
-            store.removeItem(key);
-        } catch {
-            // Best effort.
+    try {
+        store.removeItem(historyKeyFor(saveKey));
+        store.removeItem(historyQuarantineKeyFor(saveKey));
+        for (let n = 2; store.getItem(nthQuarantineKey(saveKey, n)) != null;
+            n++) {
+            store.removeItem(nthQuarantineKey(saveKey, n));
         }
+    } catch {
+        // Best effort.
     }
 }
 

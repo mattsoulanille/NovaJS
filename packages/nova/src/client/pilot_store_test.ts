@@ -1219,35 +1219,113 @@ describe('a Load Anyway through the pilot store (issue #511)', () => {
         installClientStorage(undefined);
     });
 
-    it('waits until the history entry is on disk, and refuses when nothing '
-        + 'takes it, although the store holds it in memory', async () => {
-            const local = new MemoryLocalStorage();
-            const backend = new MemoryBackend();
-            const store = await openStore(local, backend);
-            setCurrentPilotStore(store);
-            installClientStorage(store);
-            backend.failKeys.add(HISTORY);
-            local.refuse.add(HISTORY);
-            await expectAsync(recordLoadAnyway(KEY, data(), MISSING))
-                .toBeRejectedWithError(LoadAnywayNotRecordedError);
-            expect(loadHistory(KEY, store)).toBeDefined();
-            expect(backend.value(HISTORY)).toBeNull();
-            // Tried again with room: written now, and still one entry.
-            backend.failKeys.clear();
-            await recordLoadAnyway(KEY, data(), MISSING);
-            expect(backend.value(HISTORY)).not.toBeNull();
-            expect(loadHistory(KEY, store)!.checkpoints.length).toBe(1);
-        });
-
-    it('accepts an entry that fell back to localStorage', async () => {
+    async function open() {
         const local = new MemoryLocalStorage();
         const backend = new MemoryBackend();
         const store = await openStore(local, backend);
         setCurrentPilotStore(store);
         installClientStorage(store);
-        backend.failKeys.add(HISTORY);
+        return { local, backend, store };
+    }
+    const labels = (store: PilotStore) =>
+        loadHistory(KEY, store)?.checkpoints.map(c => c.label);
+
+    it('counts only what IndexedDB committed: not what would fall back to '
+        + 'localStorage, which may never reach the disk', async () => {
+            const { local, backend, store } = await open();
+            backend.failKeys.add(HISTORY);
+            await expectAsync(recordLoadAnyway(KEY, data(), MISSING))
+                .toBeRejectedWithError(LoadAnywayNotRecordedError);
+            // And nothing changed, in memory either.
+            expect(store.getItem(HISTORY)).toBeNull();
+            expect(local.getItem(HISTORY)).toBeNull();
+            backend.failKeys.clear();
+            await recordLoadAnyway(KEY, data(), MISSING);
+            expect(backend.value(HISTORY)).toBe(store.getItem(HISTORY));
+            expect(labels(store)).toEqual(['Loaded anyway without "gone"']);
+        });
+
+    it('moves a history that had fallen back to localStorage into '
+        + 'IndexedDB with the entry', async () => {
+            const { local, backend, store } = await open();
+            backend.failKeys.add(HISTORY);
+            recordCheckpoint(KEY, JSON.parse(save(1)), { label: 'Departed' },
+                store);
+            await store.flush();
+            expect(store.status().resident).toEqual([HISTORY]);
+            backend.failKeys.clear();
+            await recordLoadAnyway(KEY, data(), MISSING);
+            expect(store.status().resident).toEqual([]);
+            expect(local.getItem(HISTORY)).toBeNull();
+            const next = await openStore(local, backend);
+            expect(labels(next))
+                .toEqual(['Departed', 'Loaded anyway without "gone"']);
+        });
+
+    it('refuses when the database gives back something else', async () => {
+        const { backend, store } = await open();
+        backend.garbleKeys.add(HISTORY);
+        await expectAsync(recordLoadAnyway(KEY, data(), MISSING))
+            .toBeRejectedWithError(LoadAnywayNotRecordedError);
+        expect(store.getItem(HISTORY)).toBeNull();
+    });
+
+    it('refuses after its time limit when the store never answers, and the '
+        + 'entry landing late replaces nothing newer', async () => {
+            const { backend, store } = await open();
+            const write = backend.write.bind(backend);
+            const held: Array<() => void> = [];
+            backend.write = writes => new Promise((resolve, reject) =>
+                held.push(() => write(writes).then(resolve, reject)));
+            await expectAsync(recordLoadAnyway(KEY, data(), MISSING,
+                undefined, 0, 5)).toBeRejectedWithError(
+                    LoadAnywayNotRecordedError);
+            expect(held.length).toBe(1);
+            // The player goes on; a newer history lands before the late one.
+            backend.write = write;
+            recordCheckpoint(KEY, JSON.parse(save(3)), { label: 'Newer' },
+                store);
+            await store.flush();
+            held[0]();
+            await new Promise(resolve => setTimeout(resolve, 5));
+            expect(labels(store)).toEqual(['Newer']);
+            expect(backend.value(HISTORY)).toBe(store.getItem(HISTORY));
+        });
+
+    it('keeps a newer history that is still waiting to be written when the '
+        + 'late entry lands first', async () => {
+            const { backend, store } = await open();
+            const write = backend.write.bind(backend);
+            const held: Array<() => void> = [];
+            backend.write = writes => new Promise((resolve, reject) =>
+                held.push(() => write(writes).then(resolve, reject)));
+            await expectAsync(recordLoadAnyway(KEY, data(), MISSING,
+                undefined, 0, 5)).toBeRejected();
+            recordCheckpoint(KEY, JSON.parse(save(3)), { label: 'Newer' },
+                store);
+            for (let i = 0; i < 2; i++) {
+                await new Promise(resolve => setTimeout(resolve, 5));
+                held[i]();
+                await new Promise(resolve => setTimeout(resolve, 5));
+                expect(labels(store)).toEqual(['Newer']);
+            }
+            expect(backend.value(HISTORY)).toBe(store.getItem(HISTORY));
+        });
+
+    it('finds an entry that landed late there at the next try', async () => {
+        const { backend, store } = await open();
+        const write = backend.write.bind(backend);
+        let release = () => { /* set below */ };
+        backend.write = writes => new Promise((resolve, reject) => {
+            release = () => void write(writes).then(resolve, reject);
+        });
+        await expectAsync(recordLoadAnyway(KEY, data(), MISSING, undefined, 0,
+            5)).toBeRejected();
+        backend.write = write;
+        release();
+        await new Promise(resolve => setTimeout(resolve, 5));
         await recordLoadAnyway(KEY, data(), MISSING);
-        expect(local.getItem(HISTORY)).not.toBeNull();
+        expect(labels(store)).toEqual(['Loaded anyway without "gone"']);
     });
 });
 

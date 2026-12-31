@@ -1,6 +1,7 @@
 // A pilot whose escorts name a removed plug-in, in a real browser (#511), on
 // synthetic data only: plays with the plug-in, restarts the server without it,
-// sees the notice, presses Load Anyway and watches the escorts fly.
+// sees the notice, presses Load Anyway and watches the escorts fly; then puts the
+// plug-in back, rewinds to the load in the history view and has the fleet again.
 //   CHROME_PATH=... [OUT=<dir for screenshots>] node scripts/fleet_missing_browser.mjs   (from packages/nova, built)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path';
@@ -36,14 +37,17 @@ const ships = () => page.evaluate(() => { const out = {};
 const click = async name => { const at = await page.evaluate(w => { const walk = c => { if (!c.worldVisible && c !== window.app.stage) return; if (c.name === w) return c; for (const k of c.children ?? []) { const f = walk(k); if (f) return f; } };
         const f = walk(window.app.stage); if (!f) return; const b = f.getBounds(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }, name);
     if (at) await page.mouse.click(at.x, at.y); return !!at; };
+const dom = text => page.evaluate(t => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim().startsWith(t)); b?.click(); return !!b; }, text);
+const title = async () => { await page.goto(`${BASE}/?mute=1&nointro=1`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.novaTitle && window.novaPilotStore && window.novaClientState?.().kind === 'title', { timeout: 30000 }); await wait(1500); };
 const texts = () => page.evaluate(() => { const out = []; const walk = c => { if (!c.worldVisible && c !== window.app.stage) return; if (typeof c.text === 'string') out.push(c.text); for (const k of c.children ?? []) walk(k); }; walk(window.app.stage); return out.join('\n'); });
 /** The player flies off for a few seconds; how far each escort went. */
 const flown = async () => { const before = await ships(); await page.keyboard.down('ArrowUp'); await wait(5000); await page.keyboard.up('ArrowUp'); const after = await ships();
     return Object.entries(after).map(([uuid, s]) => ({ ...s, moved: before[uuid] ? Math.round(Math.hypot(s.x - before[uuid].x, s.y - before[uuid].y)) : -1 })); };
 try {
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH, headless: true, protocolTimeout: 120000,
-        args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--window-size=1000,700', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
-        defaultViewport: { width: 1000, height: 700 }, userDataDir: path.join(TMP, 'profile') });
+        args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--window-size=1200,900', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
+        defaultViewport: { width: 1200, height: 900 }, userDataDir: path.join(TMP, 'profile') });
     page = await browser.newPage();
     page.on('pageerror', e => errors.push(`${phase}: ${String(e).slice(0, 300)}`));
     page.on('console', m => { if (m.type() === 'error') errors.push(`${phase}: ${m.text().slice(0, 300)}`); });
@@ -54,13 +58,12 @@ try {
     const save = await readPilotSave(page);
     check(save.data.escorts.length === 2, `the save has both escorts (${save.data.escorts.length})`);
     for (const { entity } of save.data.escorts) { const data = n => entity.components.find(([k]) => k === n)[1];
-        if (data('Ship').id === HULL) data('OutfitsStateComponent').push([PLUGIN_IDS.capacitor, 1]); }
+        if (data('Ship').id === HULL) data('OutfitsStateComponent').push([PLUGIN_IDS.capacitor, { count: 1 }]); }
     await writePilotSave(page, BASE, save);
     const written = await page.evaluate(k => window.novaPilotStore.getItem(k), SAVE_KEY);
 
     phase = 'without the plug-in'; await stop(); await serve(false);
-    await page.goto(`${BASE}/?mute=1&nointro=1`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.novaTitle && window.novaPilotStore && window.novaClientState?.().kind === 'title', { timeout: 30000 }); await wait(1500);
+    await title();
     await page.keyboard.press('e');
     await page.waitForFunction(() => window.novaClientState?.().dialog === 'notice', { timeout: 30000 }); await wait(500); await shot('1_notice');
     const notice = (await texts()).replace(/\s+/g, ' ');
@@ -75,6 +78,16 @@ try {
     check(fleet[0]?.shield > 0 && !fleet[0].outfits.some(o => o.startsWith(PLUGIN)), `the escort has shield (${fleet[0]?.shield}) and nothing of the plug-in`);
     const now = await readPilotSave(page);
     check(!JSON.stringify(now).includes(PLUGIN), 'the next save names nothing missing');
+
+    phase = 'the plug-in back'; await page.goto('about:blank'); await stop(); await serve(true); await title();
+    await page.keyboard.press('o'); await wait(800); check(await dom('History'), 'the history view opens'); await wait(3000); await shot('4_history');
+    check((await texts()).includes('Loaded anyway without'), 'it lists the load');
+    await click('Button:Rewind'); await wait(400); await click('Button:Rewind') || await click('Button:Confirm?'); await wait(1000);
+    await dom('Open'); await wait(1000); await page.keyboard.press('e'); await inSpace();
+    const back = await flown(); console.log('fleet', JSON.stringify(back)); await shot('5_back');
+    const corsair = back.find(s => s.hull === HULL), carrier = back.find(s => s.hull === PLUGIN_IDS.carrier);
+    check(back.length === 2 && corsair?.outfits.includes(PLUGIN_IDS.capacitor), 'the corsair has its outfit and the carrier is back');
+    check(corsair?.moved > 100 && carrier?.moved > 100, `both move (${corsair?.moved}, ${carrier?.moved})`);
 } catch (e) { bad.push('run'); console.log('ERROR run:', e?.stack ?? e); if (page) await shot('failure').catch(() => { }); }
 finally { await browser?.close().catch(() => { }); await stop(); if (process.env.OUT) fs.rmSync(TMP, { recursive: true, force: true }); }
 for (const e of errors) console.log('CONSOLE ERROR', e);

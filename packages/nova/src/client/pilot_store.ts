@@ -453,13 +453,39 @@ export class PilotStore implements KeyValueStorage {
     }
 
     /**
-     * Whether the last write of `key` is on disk, once every write made so
-     * far has had its turn: committed, or fallen back to localStorage.
-     * False when neither took it and it is held in memory only.
+     * Writes `key` and resolves once IndexedDB has committed it and reads it
+     * back; rejects otherwise, and then nothing has changed. For a write
+     * something else depends on: setItem falls back to localStorage, which
+     * the browser puts on disk later and may fail to (a full disk), without
+     * ever saying so. A key kept in localStorage by such a fallback moves
+     * back to the database with this write.
+     *
+     * The write takes its place in the order NOW. One that lands late, its
+     * caller long gone, never replaces a newer write of the key.
      */
-    async stored(key: string): Promise<boolean> {
+    async commit(key: string, value: string): Promise<void> {
+        const write: StoreWrite = { key, seq: this.nextSeq(), value };
+        const resident = this.resident.has(key)
+            ? this.local.getItem(key) : undefined;
         await this.flush();
-        return !this.stranded.has(key);
+        await this.backend.write([write]);
+        if ((await this.backend.read(key))?.value !== value) {
+            throw new Error(`'${key}' does not read back from IndexedDB as it `
+                + 'was written.');
+        }
+        if (this.adopt(key, write)) {
+            if ((this.pending.get(key)?.seq ?? Infinity) < write.seq) {
+                this.pending.delete(key);
+            }
+            this.stranded.delete(key);
+        }
+        // Unless it was written there again meanwhile: that is the newer one.
+        if (this.resident.has(key) && this.local.getItem(key) === resident) {
+            this.resident.delete(key);
+            this.local.removeItem(key);
+            this.stampResident(key, undefined);
+        }
+        this.broadcast([write]);
     }
 
     status(): PilotStoreStatus {
