@@ -37,49 +37,52 @@ export type RefusedPart = 'game' | 'system' | 'tick';
 
 export const BROKE_DOWN = 'The Rust engine broke down';
 
+/** What is new to it, in the sentence that all of these have. */
+const isNew = (what: string) => `${what} is new to the Rust engine`;
 const UNKNOWN: Record<RefusedPart, string> = {
-    game: 'This game\'s data has something that the Rust engine does not take',
-    system: 'This system has something in it that the Rust engine does not take',
-    tick: 'Something happened in this system that the Rust engine does not play',
+    game: isNew('Something in this game\'s data'),
+    system: isNew('Something in this system'),
+    tick: isNew('Something that happened in this system'),
 };
 const TOO_MANY: Record<RefusedPart, string> = {
-    game: 'This game\'s data has more of something than the Rust engine takes',
-    system: 'This system has more of something in it than the Rust engine takes',
-    tick: 'There came to be more of something in this system than the Rust engine takes',
+    game: 'This game\'s data has more of something than the Rust engine can hold',
+    system: 'This system has more of something than the Rust engine can hold',
+    tick: 'This system now has more of something than the Rust engine can hold',
 };
 const MISSING: Record<RefusedPart, string> = {
-    game: 'Something in this game\'s data needs something else that is not there',
-    system: 'Something in this system needs something that this game\'s data does not have',
-    tick: 'Something happened in this system that needs what this game\'s data does not have',
+    game: 'Something in this game\'s data needs something that is missing from it',
+    system: 'Something in this system needs something that is missing from this game\'s data',
+    tick: 'Something that happened in this system needs something that is missing from this game\'s data',
 };
 
-/** Of an input that this engine alone would drop, or cannot read. (All of
- * them: a new kind of input has to be given its words.) */
+/** Of an input that this engine alone would drop, or cannot read: "Something
+ * about ... is new to the Rust engine". (All of them: a new kind of input has to
+ * be given its words.) */
 const INPUTS: Record<SimulationInput['kind'], string> = {
-    control: 'A ship was steered in a way',
-    analogControl: 'A ship was steered in a way',
-    setTurretAim: 'A ship was steered in a way',
-    setTarget: 'A target was chosen',
-    setPlanetTarget: 'A planet or station was chosen',
-    autopilot: 'An autopilot was given a course',
-    setJumpRoute: 'A route was set',
-    jettisonCargo: 'Cargo was jettisoned in a way',
-    hail: 'Somebody was hailed in a way',
-    acceptMission: 'A mission was accepted',
-    refuseMission: 'A mission was refused',
-    abortMission: 'A mission was aborted',
-    missionSetString: 'A mission changed something',
-    stellarSetString: 'A visit to a planet or station changed something',
-    nebulaExplored: 'A nebula was explored',
-    captureShip: 'A ship was captured',
-    escortAction: 'An escort was given an order',
-    refundFighter: 'A fighter was given back',
-    addEntity: 'A ship came into this system',
-    removeEntity: 'Something was taken out of this system',
-    removePeer: 'A player left this system in a way',
-    roomSeed: 'This system was begun in a way',
-    roomRules: 'This system was given rules',
-    roomSpeed: 'This system was given a speed',
+    control: 'the steering of a ship',
+    analogControl: 'the steering of a ship',
+    setTurretAim: 'the aim of a ship\'s guns',
+    setTarget: 'a chosen target',
+    setPlanetTarget: 'a chosen planet or station',
+    autopilot: 'a ship\'s autopilot',
+    setJumpRoute: 'a chosen route',
+    jettisonCargo: 'jettisoned cargo',
+    hail: 'a call to another ship',
+    acceptMission: 'an accepted mission',
+    refuseMission: 'a refused mission',
+    abortMission: 'an aborted mission',
+    missionSetString: 'what a mission changed',
+    stellarSetString: 'what a visit to a planet or station changed',
+    nebulaExplored: 'an explored nebula',
+    captureShip: 'a captured ship',
+    escortAction: 'an order to an escort',
+    refundFighter: 'a fighter that came back',
+    addEntity: 'a ship that came into this system',
+    removeEntity: 'a ship that left this system',
+    removePeer: 'a player who left this system',
+    roomSeed: 'the start of this system',
+    roomRules: 'this system\'s rules',
+    roomSpeed: 'this system\'s speed',
 };
 
 /**
@@ -123,7 +126,7 @@ export function playersWords(why: string, part: RefusedPart,
     }
     const kind = part === 'tick' ? /^(\w+): /.exec(why)?.[1] : undefined;
     if (kind !== undefined && Object.hasOwn(INPUTS, kind)) {
-        return `${INPUTS[kind as SimulationInput['kind']]} that the Rust engine does not play`;
+        return isNew(`Something about ${INPUTS[kind as SimulationInput['kind']]}`);
     }
     return (/\bat most \S+|\bmore than \S+ \S|\bno room for \d/.test(why) ? TOO_MANY
         : /\bnot in the data\b|: no such shïp|\bTS throws\b/.test(why) ? MISSING : UNKNOWN)[part];

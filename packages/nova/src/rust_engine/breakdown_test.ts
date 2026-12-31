@@ -310,7 +310,7 @@ describe('a player whose Rust engine breaks down in any call', () => {
     const SHIPS = ['ship a', 'escort a', 'ship b'];
 
     async function play(engine: RustEngine, moment: string, traps: (name: string) => boolean,
-        change: (host: SimulationBridgeHost, core: RustCore) => void = () => { }) {
+        change: (host: SimulationBridgeHost, core: RustCore) => (() => void) | void = () => { }) {
         const gameData = await getSyntheticGameData();
         const comms = new Map(['server', ME, OTHER].map(id => [id, new MockCommunicator(id)]));
         for (const comm of comms.values()) {
@@ -332,7 +332,7 @@ describe('a player whose Rust engine breaks down in any call', () => {
             const start = () => { trap ??= trapped(calls, traps); };
             if (moment === 'entering') { start(); }
             const a = new SimulationBridgeHost(worldOfA, gameData, { resyncCooldownMs: 0, makeCore: options => core = makeCore(options) });
-            change(a, core!);
+            const arm = change(a, core!);
             let threw: unknown;
             const step = async (ticks: number) => {
                 for (let i = 0; i < ticks; i++) {
@@ -349,12 +349,21 @@ describe('a player whose Rust engine breaks down in any call', () => {
             };
             await b.addEntity('ship b', await shipOf(worldOfB, OTHER, -300));
             await a.addEntity('ship a', await shipOf(worldOfA, ME, 100));
-            await a.addEntity('escort a', await shipOf(worldOfA, ME, 200, 'ship a'));
+            const escort = await shipOf(worldOfA, ME, 200, 'ship a'), late = moment === 'a new connection while it is left';
+            if (!late) { await a.addEntity('escort a', escort); }
             await step(20);
+            if (late) {
+                // (It throws in the tick that brings the escort, or as it is asked for the ships.)
+                await a.addEntity('escort a', escort);
+                start();
+                arm?.();
+                await step(1);
+                void a.resync(true);
+            }
             if (moment === 'a resync') {
                 start();
                 void a.resync(true);
-            } else if (moment === 'a new connection') {
+            } else if (moment === 'a new connection' || late) {
                 // Its ships left the room with the old one, and are put back.
                 start();
                 const comm = comms.get(ME)!;
@@ -373,7 +382,8 @@ describe('a player whose Rust engine breaks down in any call', () => {
                 start();
                 a.controlEvents([{ action: 'turnLeft', state: 'start' }]);
             }
-            await step(60);
+            // (The room's own state is some way behind the ships that come back.)
+            await step(late ? 200 : 60);
             const tick = (world: World) => world.resources.get(TimeResource)!.frame;
             // (It may have broken in the last of them.)
             for (let i = 0; i < 200 && trap!.trapped() && a.status().coreRefusal === undefined; i++) {
@@ -426,6 +436,34 @@ describe('a player whose Rust engine breaks down in any call', () => {
             }
         }, 300_000);
     }
+
+    it('also of a core that throws, if the connection goes while the host leaves it', async () => {
+        const engine = await engineForSpec(await getSyntheticGameData()), calls = callsOf(engine);
+        const moment = 'a new connection while it is left';
+        const { b: dear } = await play(engine, moment, () => false);
+        expect(JSON.stringify(dear).split('cargo:1').length - 1).withContext('every ship').toBe(3);
+        for (const member of ['refusal', 'tick', 'step', 'futureInputs', 'stampedWith', 'encodedEntity', 'time']) {
+            for (const always of [true, false]) {
+                (engine as unknown as { running: EngineCalls }).running = calls;
+                const what = `${member} ${always ? 'from then on' : 'once'}`;
+                let thrown = 0;
+                const got = await play(engine, moment, () => false, (_, core) => () => {
+                    const { get, value } = Object.getOwnPropertyDescriptor(RustCore.prototype, member) ?? {};
+                    let own: unknown = get ? undefined : core[member as 'tick'];
+                    const sound = () => {
+                        if (always || thrown === 0) { thrown++; throw new Error(`${member} throws`); }
+                    };
+                    Object.defineProperty(core, member, typeof value === 'function'
+                        ? { value: (...args: unknown[]): unknown => { sound(); return Reflect.apply(value, core, args); } }
+                        : { get: () => { sound(); return get ? Reflect.apply(get, core, []) as unknown : own; },
+                            set: (value: unknown) => { own = value; } });
+                });
+                expect(thrown).withContext(what).toBeGreaterThan(0);
+                expect(got).withContext(what).toEqual(jasmine.objectContaining({
+                    refusal: BROKE_DOWN, threw: undefined, rejections: [], desyncs: [], joined: true, a: dear, b: dear, room: dear, alike: true }));
+            }
+        }
+    }, 300_000);
 
     it('also of a core that throws, which none may', async () => {
         const engine = await engineForSpec(await getSyntheticGameData()), calls = callsOf(engine);

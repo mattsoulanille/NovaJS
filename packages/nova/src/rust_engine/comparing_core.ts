@@ -32,6 +32,8 @@ export interface CoreDifference {
 }
 
 const PLAYED_OTHERWISE = 'The Rust engine did not play this as the standard engine does';
+/** (So that nobody looks for it in Rust.) */
+const BESIDE_THREW = 'The standard engine, which plays beside the Rust engine here, broke down';
 
 /** What was done with the cores since the beginning of the report, in order. */
 export type HistoryEntry =
@@ -53,6 +55,8 @@ export interface DifferenceReport {
     baseline?: WireWorldSnapshot;
     /** HistoryEntry[], through toJsonSafe. */
     history: unknown;
+    /** Only if the history does not go PART_TICKS back: why. */
+    shortened?: string;
     /** The checkpoint, or the end of a fast forward, and what each had there. */
     tick: number;
     hash: { rust: string | undefined, typescript: string | undefined };
@@ -151,6 +155,9 @@ class StagingForBoth implements CoreStaging {
  * the room is played.
  */
 export const PART_TICKS = 1800;
+/** And at most how much of it is noted, where much is played without getting on:
+ * a room that goes back again and again. */
+export const PART_ENTRIES = 20_000;
 
 /** What was played from a state on. */
 interface Part {
@@ -159,6 +166,11 @@ interface Part {
     /** That state; none: the room's genesis. */
     baseline?: WireWorldSnapshot;
     history: HistoryEntry[];
+    /** How long `history` was to begin with. */
+    given: number;
+    /** It was begun at this tick for the entries' sake: what was played before
+     * is not in it. */
+    cutAt?: number;
 }
 
 /** The records of each tick after `tick`, as they are once `history` was done. */
@@ -181,6 +193,8 @@ function recordsAfter(tick: number, history: readonly HistoryEntry[]): HistoryEn
 class ComparingCore implements SimulationCore {
     /** Its own reason; else Rust's (get refusal). */
     private differs?: string;
+    /** TypeScript's threw, and Rust plays alone until the host leaves this one. */
+    private besideThrew?: string;
     /** Counts the rooms, as RustCore's own does. */
     private loads = 0;
     /** The last two at most, the older one first: it goes on through both. */
@@ -193,15 +207,26 @@ class ComparingCore implements SimulationCore {
         private readonly capacity: number,
         private readonly onDifference: (difference: CoreDifference) => void) {
         this.staging = new StagingForBoth(rust.staging, typescript.staging);
-        this.parts = [{ from: typescript.tick, history: [] }];
-        this.compareState();
+        this.parts = [{ from: typescript.tick, history: [], given: 0 }];
+        this.beside(() => this.compareState());
     }
 
-    get refusal() { return this.differs ?? this.rust.refusal; }
+    get refusal() { return this.differs ?? this.besideThrew ?? this.rust.refusal; }
     get systemId() { return this.rust.systemId; }
     get systemOrder() { return this.rust.systemOrder; }
 
     // ----------------------------------------------------------- comparing
+
+    /** What TypeScript's does and is compared with. It may throw, where Rust's
+     * may not: that is told as what it is, and Rust's answers go on. */
+    private beside(act: () => void) {
+        try {
+            act();
+        } catch (e) {
+            console.error('The standard engine threw beside the Rust engine:', e);
+            this.besideThrew ??= BESIDE_THREW;
+        }
+    }
 
     /** `act` with Rust and then with TypeScript, which are where the other is
      * before and after it. False if that is not so any more. */
@@ -214,10 +239,12 @@ class ComparingCore implements SimulationCore {
         if (this.refusal !== undefined) {
             return false;
         }
-        act(this.typescript);
-        this.compareTold();
-        this.compareReach();
-        this.partHistory();
+        this.beside(() => {
+            act(this.typescript);
+            this.compareTold();
+            this.compareReach();
+            this.partHistory();
+        });
         return this.refusal === undefined;
     }
 
@@ -239,27 +266,31 @@ class ComparingCore implements SimulationCore {
      * alike and which nothing goes back before any more: the ring begins there
      * or later. From there to the present it has the records as they are now,
      * and not the way that was played, which the part before has.
+     *
+     * If there is too much in the last one before such a checkpoint is there,
+     * the next begins where that one did.
      */
     private partHistory() {
         const { tick, earliestTick } = this.typescript, last = this.parts.at(-1)!;
-        if (this.refusal !== undefined || tick < last.from + PART_TICKS) {
+        const long = tick >= last.from + PART_TICKS, full = last.history.length - last.given >= PART_ENTRIES;
+        if (this.refusal !== undefined || !long && !full) {
             return;
         }
         const state = this.typescript.checkpoints().filter(({ tick }) =>
             tick > last.from && tick <= earliestTick).at(-1);
+        if (!state && !full) {
+            return;
+        }
+        const from = state?.tick ?? last.from, baseline = state?.encode() ?? last.baseline;
         if (state) {
-            const { tick: from } = state;
-            // (A copy: it may share what the world goes on changing.)
-            const baseline = JSON.parse(JSON.stringify(state.encode())) as WireWorldSnapshot;
             // As the server's are: no engine is given a mark that the peer makes itself.
-            for (const entity of baseline.entities) {
+            for (const entity of baseline!.entities) {
                 entity.components = entity.components.filter(([name]) => !PEER_LOCAL_COMPONENTS.has(name));
             }
-            this.parts = [last, {
-                from, baseline,
-                history: [...recordsAfter(from, last.history), ['step', tick - from]],
-            }];
         }
+        const history: HistoryEntry[] = [...recordsAfter(from, last.history), ['step', tick - from]];
+        this.parts = [last, { from, ...(baseline ? { baseline } : {}), history, given: history.length,
+            ...(long ? {} : { cutAt: tick }) }];
     }
 
     /** The checkpoints that each has told of since the last time. */
@@ -325,12 +356,15 @@ class ComparingCore implements SimulationCore {
         const differs = [...new Set([...r.keys(), ...t.keys()])].filter(name => r.get(name) !== t.get(name));
         console.error(`The engines differ at tick ${tick}: Rust ${rust}, TypeScript ${typescript}; `
             + `at tick ${this.typescript.tick} in ${differs.slice(0, 20).join(', ') || 'nothing'}`);
-        const [{ baseline, history }] = this.parts as [Part];
+        const [{ baseline, history, from, cutAt }] = this.parts as [Part];
+        const shortened = cutAt !== undefined && this.typescript.tick < from + PART_TICKS;
         const report: DifferenceReport = {
             format: 1, systemId: this.systemId, dataId: this.dataId, capacity: this.capacity,
             room: this.rust.genesisText,
             ...(baseline ? { baseline } : {}),
             history: toJsonSafe(history),
+            ...(shortened ? { shortened: `So much was played without getting on that the way to tick ${cutAt} is left out: `
+                + `the history plays to there straight from tick ${from}, with the records as they were then` } : {}),
             tick, hash: { rust, typescript }, now: { ...now, differs },
         };
         this.onDifference({
@@ -348,12 +382,14 @@ class ComparingCore implements SimulationCore {
             return;
         }
         this.loads++;
-        this.parts = [{ from: 0, ...(baseline ? { baseline } : {}), history: [] }];
+        this.parts = [{ from: 0, ...(baseline ? { baseline } : {}), history: [], given: 0 }];
         restore(this.rust);
         if (this.refusal === undefined) {
-            restore(this.typescript);
-            this.parts[0]!.from = this.typescript.tick;
-            this.compareState();
+            this.beside(() => {
+                restore(this.typescript);
+                this.parts[0]!.from = this.typescript.tick;
+                this.compareState();
+            });
         }
     }
 
@@ -371,7 +407,7 @@ class ComparingCore implements SimulationCore {
         }
         const { forgotten } = this.rust;
         this.rust.settled(tick);
-        this.typescript.settled();
+        this.beside(() => this.typescript.settled());
         // (The host says so after every batch of ticks, and Rust seldom does anything.)
         if (this.rust.forgotten !== forgotten) {
             this.note(['settled', tick]);
@@ -389,7 +425,7 @@ class ComparingCore implements SimulationCore {
 
     setInputs(tick: number, records: InputRecord[]) {
         this.rust.setInputs(tick, records);
-        this.typescript.setInputs(tick, records);
+        this.beside(() => this.typescript.setInputs(tick, records));
         if (this.refusal === undefined) {
             this.note(['records', tick, records]);
         }
@@ -422,9 +458,15 @@ class ComparingCore implements SimulationCore {
             // (Neither yields: all of it is done when the call returns.)
             const rust = this.rust.fastForward(next);
             if (this.rust.refusal === undefined) {
-                await Promise.all([rust, this.typescript.fastForward(next)]);
-                this.compareState();
-                this.partHistory();
+                let threw: unknown;
+                await Promise.all([rust, (async () => this.typescript.fastForward(next))().catch(e => { threw = e ?? 'nothing'; })]);
+                this.beside(() => {
+                    if (threw !== undefined) {
+                        throw threw;
+                    }
+                    this.compareState();
+                    this.partHistory();
+                });
             }
             if (whole) {
                 await new Promise(resolve => setTimeout(resolve));
@@ -480,7 +522,7 @@ class ComparingCore implements SimulationCore {
 
     close() {
         this.rust.close();
-        this.typescript.close();
-        this.parts = [{ from: this.typescript.tick, history: [] }];
+        this.beside(() => this.typescript.close());
+        this.parts = [{ from: 0, history: [], given: 0 }];
     }
 }

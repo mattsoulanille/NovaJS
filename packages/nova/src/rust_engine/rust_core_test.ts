@@ -34,7 +34,7 @@ import { EngineRefusal, RustCore, RustEngine, rustCoreFactory } from './rust_cor
 /** Without asteroids or traffic: what a spec puts in is all there is. */
 const SYSTEM = SYNTHETIC.systems.thessaly;
 const ME = 'me', OTHER = 'other';
-const NOT_PLAYED = 'A ship came into this system that the Rust engine does not play';
+const NOT_PLAYED = 'Something about a ship that came into this system is new to the Rust engine';
 const BROKE_DOWN = 'The Rust engine broke down';
 
 type Told = ['died', ...string[]] | ['checkpoint', number, string];
@@ -242,8 +242,8 @@ describe('the Rust engine behind the host\'s interface', () => {
 
     // (The second is not even read as an input, so nobody knows its kind.)
     for (const [what, throttle, why] of [
-        ['an infinite number', Infinity, 'A ship was steered in a way that the Rust engine does not play'],
-        ['what is no number', NaN, 'Something happened in this system that the Rust engine does not play'],
+        ['an infinite number', Infinity, 'Something about the steering of a ship is new to the Rust engine'],
+        ['what is no number', NaN, 'Something that happened in this system is new to the Rust engine'],
     ] as const) {
         it(`refuses ${what}`, async () => {
             await fleet();

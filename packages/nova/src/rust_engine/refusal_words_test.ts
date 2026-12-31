@@ -40,11 +40,11 @@ describe('what the player reads of a refusal', () => {
     it('is told by the kind of the input that this engine alone would drop', () => {
         const words = (why: string) => playersWords(why, 'tick', nameOf);
         expect(words('addEntity: escort a: the ship lacks DeathAIComponent (the harness gives every puppet one)'))
-            .toBe('A ship came into this system that the Rust engine does not play');
+            .toBe('Something about a ship that came into this system is new to the Rust engine');
         expect(words('acceptMission: unsupported: 9 special ships, at most 8'))
-            .toBe('A mission was accepted that the Rust engine does not play');
+            .toBe('Something about an accepted mission is new to the Rust engine');
         expect(words('Divide by zero'))
-            .toBe('Something happened in this system that the Rust engine does not play');
+            .toBe('Something that happened in this system is new to the Rust engine');
         // (Not a kind, and not by what every object has.)
         expect(words('constructor: x')).toBe(words('Divide by zero'));
     });
@@ -71,11 +71,11 @@ describe('what the player reads of a refusal', () => {
 
     it('says whether something is missing or too much, and where', () => {
         expect(PARTS.map(part => playersWords(gone, part, nameOf))).toEqual([
-            'Something in this game\'s data needs something else that is not there',
-            'Something in this system needs something that this game\'s data does not have',
-            'Something happened in this system that needs what this game\'s data does not have']);
+            'Something in this game\'s data needs something that is missing from it',
+            'Something in this system needs something that is missing from this game\'s data',
+            'Something that happened in this system needs something that is missing from this game\'s data']);
         expect(playersWords('unsupported: a baseline of 9000 entities, at most 8192', 'system', nameOf))
-            .toBe('This system has more of something in it than the Rust engine takes');
+            .toBe('This system has more of something than the Rust engine can hold');
     });
 
     it('calls a weapon as the game does', () => {
@@ -89,10 +89,10 @@ describe('what the player reads of a refusal', () => {
         const src = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../src');
         const said = ['rust_engine/rust_core.ts', 'rust_engine/comparing_core.ts', 'rust_engine/refusal_words.ts',
             'rust_engine/fetch_engine.ts', 'rust_engine/engine_manifest.ts', 'server/engine_routes.ts',
-            'communication/engine_cores.ts', 'communication/simulation_bridge_host.ts',
+            'communication/engine_cores.ts', 'communication/guarded_core.ts', 'communication/simulation_bridge_host.ts',
             'client/engine_switch.ts', 'client/rust_copies.ts'].flatMap(file => {
             const texts = [...fs.readFileSync(path.join(src, file), 'utf8').matchAll(
-                /(?:Error\(|Refusal\(|[rR]efusal(?:\s*\?\?=|\s*=|:)|reason:|return|BROKE_DOWN =|OTHERWISE =)\s*'((?:\\.|[^'\\])+ (?:\\.|[^'\\])+)'/g)]
+                /(?:Error\(|Refusal\(|[rR]efusal(?:\s*\?\?=|\s*=|:)|reason:|return|BROKE_DOWN =|OTHERWISE =|THREW =)\s*'((?:\\.|[^'\\])+ (?:\\.|[^'\\])+)'/g)]
                 .map(({ 1: text }) => text!.replace(/\\'/g, '\''));
             return texts.map(text => [file, text] as const);
         });

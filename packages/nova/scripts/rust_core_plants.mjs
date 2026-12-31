@@ -27,12 +27,14 @@ const CHECKS = {
     kept: ['scripts/kept_engine_check.mjs', '--systems', '24', '--refuse', '10'],
     comparing: jasmine('rust_engine/comparing_core_test'),
     broken: jasmine('rust_engine/breakdown_test'),
+    guard: jasmine('communication/guarded_core_test'),
+    words: jasmine('rust_engine/refusal_words_test'),
     worker: jasmine('communication/browser_worker_entry_test'),
 };
 
 const CORE = 'rust_engine/rust_core.js', BOTH = 'rust_engine/comparing_core.js';
 const CORES = 'communication/engine_cores.js', WORKER = 'communication/simulation_bridge_browser_worker_entry.js';
-const HOST = 'communication/simulation_bridge_host.js';
+const HOST = 'communication/simulation_bridge_host.js', GUARD = 'communication/guarded_core.js';
 /** [what is wrong, who notices, file of dist/src, what stands there, what stands there instead] */
 const PLANTS = [
     ['a rollback forgets the late record', 'fuzz', CORE, 'if (records === had) {', 'if (records === had || had) {'],
@@ -69,12 +71,12 @@ const PLANTS = [
     ['no answers are kept from before the ring', 'broken', CORE, 'answers.length > 1 && answers[1].tick <= earliestTick', 'answers.length > 1 && answers[0].tick < earliestTick'],
     ['the records between those answers and the ring are lost', 'broken', CORE, 'this.inputs.ringFrom(earliest, this.answers[0]?.tick);', 'this.inputs.ringFrom(earliest);'],
     ['a question that breaks the engine throws', 'broken', CORE, 'this.gaveUp(e, \'tick\');\n                this.leaveWasm();', 'throw e;'],
-    ['the host has the core without its guard', 'broken', HOST, 'new GuardedCore(makeCore(coreOptions))', 'makeCore(coreOptions)'],
-    ['a new room is not compared at its start', 'comparing', BOTH, 'this.parts[0].from = this.typescript.tick;\n            this.compareState();', 'this.parts[0].from = this.typescript.tick;'],
+    ['the host has the core without its guard', 'broken', HOST, 'new GuardedCore(makeCore, coreOptions, () => this.ownPeerIds)', 'makeCore(coreOptions)'],
+    ['a new room is not compared at its start', 'comparing', BOTH, 'this.parts[0].from = this.typescript.tick;\n                this.compareState();', 'this.parts[0].from = this.typescript.tick;'],
     ['where they are is not compared', 'comparing', BOTH, 'rust.tick !== typescript.tick || ', ''],
     ['nor how far back they go', 'comparing', BOTH, ' || rust.earliestTick !== typescript.earliestTick', ''],
     ['that one alone went back is not told', 'comparing', BOTH, 'if (rust !== typescript) {\n            this.foundOtherwise', 'if (false) {\n            this.foundOtherwise'],
-    ['the history has no end', 'comparing', BOTH, 'tick < last.from + PART_TICKS', 'true'],
+    ['the history has no end', 'comparing', BOTH, '!long && !full', 'true'],
     ['a part of it begins without the records that are still to come', 'comparing', BOTH, '...recordsAfter(from, last.history), ', ''],
     ['a part of it begins with the player\'s own mark', 'comparing', BOTH, '!PEER_LOCAL_COMPONENTS.has(name)', 'true'],
     ['both engines are asked for, and Rust plays alone', 'worker', CORES, 'request.kind === \'both\'', 'false'],
@@ -84,9 +86,30 @@ const PLANTS = [
     ['the own ship is not marked in a frame', 'fuzz', CORE, 'frame = this.ownShip.frame(frame);', ''],
     ['nor in an event', 'core', CORE, 'this.ownShip.event(event)', 'event'],
     ['only the host\'s world is staged', 'comparing', BOTH, 'await Promise.all([stage(this.host), stage(this.beside)]);', 'await stage(this.host);'],
-    ['the end of a fast forward is not compared', 'comparing', BOTH, 'this.typescript.fastForward(next)]);\n                this.compareState();', 'this.typescript.fastForward(next)]);'],
-    ['nor what a rollback plays again', 'comparing', BOTH, 'act(this.typescript);\n        this.compareTold();', 'act(this.typescript);\n        if (entry[0] === \'rollbackTo\') { this.told.rust.length = this.told.typescript.length = 0; } else { this.compareTold(); }'],
+    ['the end of a fast forward is not compared', 'comparing', BOTH, 'throw threw;\n                    }\n                    this.compareState();', 'throw threw;\n                    }'],
+    ['nor what a rollback plays again', 'comparing', BOTH, 'act(this.typescript);\n            this.compareTold();', 'act(this.typescript);\n        if (entry[0] === \'rollbackTo\') { this.told.rust.length = this.told.typescript.length = 0; } else { this.compareTold(); }'],
     ['a record is left out of the report', 'comparing', BOTH, 'this.note([\'records\', tick, records]);', ''],
+    ['the guard keeps nothing', 'broken', GUARD, 'this.kept = { tick, time, stamps, entities };', ''],
+    ['the guard keeps the first alone', 'guard', GUARD, 'tick < kept.tick + KEEP_EVERY', 'true'],
+    ['a ship that has just come in is not kept', 'guard', GUARD, ' && !this.changedBy(tick)', ''],
+    ['a ship that died is kept', 'guard', GUARD, ' && !this.lost', ''],
+    ['the ships of a way that was left are kept', 'guard', GUARD, 'this.keep(this.kept !== undefined && this.kept.tick > tick);', ''],
+    ['the records of a way that was left are still to come', 'guard', GUARD, 'if (at > tick) {', 'if (false) {'],
+    ['a throw of a fast forward comes out of the guard', 'guard', GUARD, 'await this.core.fastForward(tick, yieldEvery);\n        }\n        catch (e) {\n            this.noted(e);', 'await this.core.fastForward(tick, yieldEvery);\n        }\n        catch (e) {\n            throw e;'],
+    ['a core that threw plays on', 'guard', GUARD, 'if (this.threw) {\n            return not;', 'if (false) {\n            return not;'],
+    ['the first throw alone is logged', 'guard', GUARD, 'if (!this.logged.has(what)) {', 'if (!this.logged.size) {'],
+    ['what the display has is forgotten with the throw', 'guard', GUARD, '[...this.shown]', '[]'],
+    ['a throw while staging comes out', 'guard', GUARD, 'this.asked(() => staging.decodes(entity), true)', 'staging.decodes(entity)'],
+    ['that TypeScript threw comes out of the comparison', 'comparing', BOTH, 'this.besideThrew = BESIDE_THREW', '(() => { throw e; })()'],
+    ['Rust is blamed for what TypeScript threw', 'comparing', BOTH, 'this.besideThrew = BESIDE_THREW', 'this.besideThrew = \'The Rust engine broke down\''],
+    ['a part begins after the ring does', 'comparing', BOTH, 'tick > last.from && tick <= earliestTick', 'tick > last.from && tick <= earliestTick + 120'],
+    ['the report is of the newest part', 'comparing', BOTH, 'const [{ baseline, history, from, cutAt }] = this.parts;', 'const { baseline, history, from, cutAt } = this.parts.at(-1);'],
+    ['only the newest part is written on', 'comparing', BOTH, 'for (const { history } of this.parts) {', 'for (const { history } of this.parts.slice(-1)) {'],
+    ['a new part has records that were taken away', 'comparing', BOTH, 'else if (what === \'rewindTo\') {', 'else if (false) {'],
+    ['that Rust forgot is not in the history', 'comparing', BOTH, 'this.note([\'settled\', tick]);', ''],
+    ['going back again and again has no end', 'comparing', BOTH, 'last.history.length - last.given >= PART_ENTRIES', 'false'],
+    ['that the way is not whole is not told', 'comparing', BOTH, 'const shortened = cutAt !== undefined', 'const shortened = false'],
+    ['the player reads the engine\'s own words', 'words', 'rust_engine/refusal_words.js', 'return isNew(`Something about ${INPUTS[kind]}`);', 'return why;'],
 ];
 
 const args = process.argv.slice(2), only = args.includes('--check');

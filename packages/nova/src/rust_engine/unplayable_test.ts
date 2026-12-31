@@ -65,9 +65,9 @@ describe('what the Rust engine cannot play', () => {
         const refusing = (why: string) => whatRustCannotPlay(
             { ...engine, loadTables: () => { throw new Error(why); } }, tables);
         expect(refusing('17 of something, at most 16')).toEqual(new EngineRefusal(
-            'This game\'s data has more of something than the Rust engine takes', '17 of something, at most 16'));
+            'This game\'s data has more of something than the Rust engine can hold', '17 of something, at most 16'));
         expect(refusing('unsupported: nova:128')?.message).toBe(
-            'This game\'s data has something that the Rust engine does not take');
+            'Something in this game\'s data is new to the Rust engine');
     });
 
     it('is the engine itself where it breaks down, and nothing is asked of it after that', () => {
