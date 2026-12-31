@@ -1,9 +1,10 @@
-import type { EncodedEntity } from 'nova_ecs/plugins/serializer_plugin';
+import { type EncodedEntity, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { fromJsonSafe, type WireWorldSnapshot } from 'nova_ecs/plugins/snapshot_plugin';
 import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
-import type { Time } from 'nova_ecs/plugins/time_plugin';
+import { type Time, TimeResource } from 'nova_ecs/plugins/time_plugin';
 import type { World } from 'nova_ecs/world';
 import type { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
+import { encodedEntityStamps, entityStamps } from '../communication/peer_identity.js';
 import { STATE_HASH_INTERVAL } from '../communication/rollback_protocol.js';
 import type { SimulationHashes } from '../communication/simulation_bridge_api.js';
 import type {
@@ -20,10 +21,13 @@ import { engineLoader } from './engine_loader.js';
 import { FrameDecoder } from './frame_decoder.js';
 import { componentNames, copyMessage } from './frame_message.js';
 import { OwnShip } from './own_ship.js';
+import { BROKE_DOWN, EngineRefusal, playersWords, RefusedPart } from './refusal_words.js';
 import { baselineRooms, EngineRoom, makeRoom, RoomBaseline, roomText } from './room_text.js';
 import { TickInputs } from './tick_inputs.js';
 import { ToldState } from './told_state.js';
-import { inPlainWords, whatRustCannotPlay } from './unplayable.js';
+import { whatRustCannotPlay } from './unplayable.js';
+
+export { EngineRefusal };
 
 /**
  * ============================================================================
@@ -42,21 +46,6 @@ import { inPlainWords, whatRustCannotPlay } from './unplayable.js';
  * events that nobody has fetched; this side the ring (which tick is in which
  * slot), the records (TickInputs), and what the display has been told.
  */
-
-/**
- * Why the engine does not play something: `message` is a whole sentence for
- * the player, without the full stop. `detail` is for the log: the engine's own
- * words, if there are any.
- */
-export class EngineRefusal extends Error {
-    constructor(sentence: string, readonly detail?: string) {
-        super(sentence);
-        this.name = 'EngineRefusal';
-    }
-}
-
-const BROKE_DOWN = 'The Rust engine broke down';
-const NOT_PLAYED = 'Something happened in this system that the Rust engine does not play';
 
 /** The slots of the wasm (SLOTS, rust/crates/sim_wasm/src/lib.rs). */
 const MOST_STATES = 512;
@@ -77,9 +66,9 @@ const ANSWERS_EVERY = 15;
 
 /**
  * The engine with the game's tables, to be kept from system to system. It
- * plays one room at a time: the core of the room before must have been closed
- * (the host does so when it leaves it), or it refuses from then on. If the
- * wasm itself breaks, the next rustCoreFactory starts a new instance.
+ * plays one room at a time: while a core of it is not closed (the host does so
+ * when it leaves it), rustCoreFactory refuses another. If the wasm itself
+ * breaks, the next rustCoreFactory starts a new instance.
  */
 export interface RustEngine {
     /** Of the tables (game_tables.ts). */
@@ -88,8 +77,10 @@ export interface RustEngine {
 
 class StartedEngine implements RustEngine {
     private running?: EngineCalls;
-    /** Of the room that is in it. */
+    /** Plays on it, and was not closed yet. */
     core?: RustCore;
+    /** The one that was loaded last. */
+    room?: RustRoom;
 
     constructor(private readonly module: WebAssembly.Module, private readonly tables: Uint8Array,
         readonly dataId: string, private readonly weapons: Map<string, string | undefined>,
@@ -114,8 +105,8 @@ class StartedEngine implements RustEngine {
         }
     }
 
-    inPlainWords(why: string, rarely?: string): string {
-        return inPlainWords(why, id => this.weapons.get(id), rarely);
+    playersWords(why: string, part: RefusedPart): string {
+        return playersWords(why, part, id => this.weapons.get(id));
     }
 }
 
@@ -134,7 +125,7 @@ export async function startRustEngine(module: WebAssembly.Module, tables: Uint8A
     }
     const why = whatRustCannotPlay(engineLoader(calls.instance), tables);
     if (why !== undefined) {
-        throw new EngineRefusal(why);
+        throw why;
     }
     const read = JSON.parse(new TextDecoder().decode(tables)) as
         { dataId: string, gameData: { Weapon: Record<string, { name?: string }> } };
@@ -149,6 +140,12 @@ export async function startRustEngine(module: WebAssembly.Module, tables: Uint8A
  */
 export async function rustCoreFactory(engine: RustEngine, world: World): Promise<(options: CoreOptions) => RustCore> {
     const started = engine as StartedEngine;
+    const mustBeFree = () => {
+        if (started.core) {
+            throw new EngineRefusal(IN_USE);
+        }
+    };
+    mustBeFree();
     const genesis = await makeRoom(world), ofBaseline = await baselineRooms(world);
     let calls: EngineCalls;
     try {
@@ -156,20 +153,26 @@ export async function rustCoreFactory(engine: RustEngine, world: World): Promise
     } catch (e) {
         throw new EngineRefusal(BROKE_DOWN, String(e));
     }
-    const room = new RustRoom(started, calls, world, genesis, ofBaseline);
+    // (Others were let in: one of them may have come first.)
+    mustBeFree();
+    let room: RustRoom;
     try {
+        room = new RustRoom(started, calls, world, genesis, ofBaseline);
+        started.room = room;
         room.load(room.genesis);
     } catch (e) {
         if (e instanceof EngineSaysNo) {
-            throw new EngineRefusal(started.inPlainWords(e.message), e.message);
+            throw new EngineRefusal(started.playersWords(e.message, 'system'), e.message);
         }
         started.drop(calls);
         throw new EngineRefusal(BROKE_DOWN, String(e));
     }
-    started.core?.givenUp();
-    started.core = undefined;
     let made = false;
     return options => {
+        if (started.room !== room) {
+            // Another room was loaded since, and nobody had a core of this one.
+            throw new EngineRefusal(IN_USE);
+        }
         if (made) {
             throw new EngineRefusal('The Rust engine can be given to one session alone');
         }
@@ -178,20 +181,36 @@ export async function rustCoreFactory(engine: RustEngine, world: World): Promise
     };
 }
 
+const IN_USE = 'The Rust engine is playing another system';
+
 /** What a room is loaded from, and into. */
 class RustRoom {
     readonly genesis: string;
     readonly gameData: SimulationGameDataInterface;
+    readonly componentNames: string[];
 
     constructor(readonly engine: StartedEngine, readonly calls: EngineCalls, readonly world: World,
         genesis: EngineRoom, private readonly ofBaseline: (baseline: RoomBaseline) => EngineRoom) {
         this.genesis = roomText(engine.dataId, genesis);
         this.gameData = world.resources.get(SimulationGameDataResource)!;
+        this.componentNames = componentNames(calls.exports);
+    }
+
+    /** What genesis answers, without the wasm: the world is still at it. */
+    genesisAnswers(): Answers {
+        const { entities, resources } = this.world, serializer = resources.get(SerializerResource);
+        const time = resources.get(TimeResource);
+        return {
+            time: time && { ...time },
+            entities: new Map([...entities].map(([uuid, entity]) => {
+                const stamps = entityStamps(entity);
+                return [uuid, { stamps, entity: stamps.length > 0 && serializer?.encode(entity) || null }];
+            })),
+        };
     }
 
     baseline(snapshot: WireWorldSnapshot): string {
-        const clock = snapshot.resources.find(value => typeof value === 'object' && value !== null
-            && 'frame' in value) as { frame: number } | undefined;
+        const clock = clockOf(snapshot);
         if (clock === undefined) {
             throw new EngineSaysNo('a baseline without a clock');
         }
@@ -205,6 +224,26 @@ class RustRoom {
     }
 }
 
+function clockOf({ resources }: WireWorldSnapshot): Time | undefined {
+    return resources.find(value => typeof value === 'object' && value !== null
+        && 'frame' in value) as Time | undefined;
+}
+
+/** What a baseline answers, without the wasm. */
+function baselineAnswers(snapshot: WireWorldSnapshot): Answers {
+    const time = clockOf(snapshot);
+    return {
+        time: time && fromJsonSafe(time) as Time,
+        entities: new Map([...snapshot.entities, { uuid: 'singleton', components: snapshot.singleton }]
+            .map(({ uuid, name, components }: WireWorldSnapshot['entities'][number]) => {
+                const entity: EncodedEntity = { ...name === undefined ? {} : { name },
+                    components: components.filter(([, , encoding]) => encoding === 'serializer')
+                        .map(([name, data]) => [name, fromJsonSafe(data)]) };
+                return [uuid, { stamps: encodedEntityStamps(entity), entity }];
+            })),
+    };
+}
+
 /** What the host may ask of a state (SimulationCore.refusal), taken out of the
  * wasm in time: if that breaks, nothing in it answers any more. */
 interface KeptAnswers {
@@ -215,7 +254,7 @@ interface KeptAnswers {
 }
 
 interface Answers {
-    time: Time;
+    time: Time | undefined;
     entities: Map<string, { stamps: string[], entity: EncodedEntity | null }>;
 }
 
@@ -242,19 +281,24 @@ export class RustCore implements SimulationCore {
     private collecting = false;
     /** The events up to this tick go to nobody. */
     private eventsDroppedThrough = -Infinity;
-    private forgotten = 0;
+    /** The state before which the engine has forgotten what is gone. */
+    forgotten = 0;
     /** The next frame has all of everybody, as the engine tells it when it has
      * forgotten something. */
     private toldAnew = false;
     private readonly told = new ToldState();
     private readonly ownShip = new OwnShip();
     private readonly decoder: FrameDecoder;
-    /** Of the present way alone, oldest first. */
+    /** Of the present way alone, oldest first. The first is of the ring's oldest
+     * tick or an earlier one: there are some wherever the core goes back to. */
     private answers: KeptAnswers[] = [];
     /** Who died, with the tick, as far back as `answers` go. */
     private deaths: [number, string][] = [];
-    /** The wasm is broken: only these are left. */
-    private outside?: Answers;
+    /** What the room as it was loaded answers, for the time until there are any
+     * of the wasm's. */
+    private atFirst: () => Answers;
+    /** The wasm is broken, or another room's: only these are left. */
+    private outside?: () => Answers;
     private closed = false;
     /** Counts the rooms that were loaded: a fast forward that let other work
      * in goes on in its own alone. */
@@ -269,15 +313,16 @@ export class RustCore implements SimulationCore {
             throw new EngineRefusal('The Rust engine keeps fewer states than are asked for');
         }
         this.calls = calls;
-        engine.core = this;
         this.staging = new TypeScriptStaging(world, room.gameData);
         this.systemId = world.resources.get(SystemIdResource);
         this.systemOrder = systemOrderHash(world.systemNames);
         // (One more than the ring has: the new state is there before the oldest goes.)
         this.freeSlots = Array.from({ length: options.capacity + 1 }, (_, slot) => slot);
-        this.decoder = new FrameDecoder(componentNames(calls.exports),
+        this.decoder = new FrameDecoder(room.componentNames,
             id => room.gameData.data.Weapon.getCached(id));
-        this.begin(true);
+        this.atFirst = () => room.genesisAnswers();
+        engine.core = this;
+        this.begin(true, () => { /* It is in there: rustCoreFactory. */ }, this.atFirst);
     }
 
     /** The room as the engine was given it. */
@@ -294,72 +339,73 @@ export class RustCore implements SimulationCore {
 
     /** Does `act`, unless nothing is played any more; and nothing is from now
      * on if the engine says no in it, or breaks. */
-    private playing(act: () => void) {
+    private playing(act: () => void, part: RefusedPart = 'tick') {
         if (this.stopped) {
             return;
         }
         try {
             act();
         } catch (e) {
-            if (e instanceof EngineSaysNo) {
-                console.error(`The Rust engine refuses at tick ${this.tick}: ${e.message}`);
-                this.refusal = this.room.engine.inPlainWords(e.message, NOT_PLAYED);
-            } else {
-                this.broke(e);
-            }
+            this.gaveUp(e, part);
         }
     }
 
-    /** What the state answers to `ask`; from `outside` if the wasm is broken. */
+    private gaveUp(e: unknown, part: RefusedPart) {
+        if (e instanceof EngineSaysNo) {
+            console.error(`The Rust engine refuses at tick ${this.tick}: ${e.message}`);
+            this.refusal ??= this.room.engine.playersWords(e.message, part);
+        } else {
+            console.error(`The Rust engine broke down after tick ${this.tick}:`, e);
+            this.refusal ??= BROKE_DOWN;
+            this.room.engine.drop(this.calls);
+            this.leaveWasm();
+        }
+    }
+
+    /** What the state answers to `ask`; from `outside` if the wasm is not to be
+     * asked, or does not answer. */
     private asked<Answer>(ask: () => Answer, outside: (answers: Answers) => Answer): Answer {
         if (!this.outside) {
             try {
                 return ask();
             } catch (e) {
-                if (e instanceof EngineSaysNo) {
-                    throw e;
-                }
-                this.broke(e);
+                this.gaveUp(e, 'tick');
+                this.leaveWasm();
             }
         }
-        return outside(this.outside!);
+        return outside(this.outside!());
     }
 
     /**
-     * The wasm is broken. What it was at is half done in its memory, and it
-     * answers nothing: this core goes back to the latest tick whose answers it
+     * The wasm is broken (what it was at is half done in its memory) or has
+     * another room: this core goes back to the latest tick whose answers it
      * has, less whoever has died since. The records after that tick are all there.
      */
-    private broke(e: unknown) {
-        console.error(`The Rust engine broke down after tick ${this.tick}:`, e);
-        this.refusal ??= BROKE_DOWN;
-        this.room.engine.drop(this.calls);
-        const { tick, time, text } = this.answers.at(-1)!;
-        const rows = JSON.parse(text) as [string, string[], unknown][];
-        this.outside = {
-            time,
-            entities: new Map(rows.map(([uuid, stamps, entity]) =>
-                [uuid, { stamps, entity: fromJsonSafe(entity) as EncodedEntity | null }])),
-        };
-        for (const [died, uuid] of this.deaths) {
-            if (died > tick) {
-                this.outside.entities.delete(uuid);
-            }
+    private leaveWasm() {
+        if (this.outside) {
+            return;
         }
-        this.tick = tick;
-    }
-
-    /** Another room is in the engine now. */
-    givenUp() {
-        this.closed = true;
-        this.refusal ??= 'The Rust engine is playing another system';
+        const kept = this.answers.at(-1), { deaths, atFirst } = this;
+        let answers: Answers | undefined;
+        if (kept) {
+            this.tick = kept.tick;
+            // (Read when somebody asks: of a core that is closed nobody does.)
+            this.outside = () => answers ??= read(kept, deaths);
+        } else {
+            answers = atFirst();
+            this.tick = answers.time?.frame ?? this.tick;
+            this.outside = () => answers!;
+        }
     }
 
     // -------------------------------------------------------------- the room
 
-    /** A room was loaded: nothing of the one before is left but what the
-     * display has. */
-    private begin(genesis: boolean) {
+    /**
+     * Has `load` put a room into the wasm. Nothing of the one before is left
+     * but what the display has, also if that fails: then the core is where the
+     * room begins, as the standard one would be, with `atFirst` for answers.
+     */
+    private begin(genesis: boolean, load: () => void, atFirst: () => Answers) {
         const { capacity } = this.options;
         this.loads++;
         this.untouched = genesis;
@@ -372,28 +418,38 @@ export class RustCore implements SimulationCore {
         this.freeSlots = Array.from({ length: capacity + 1 }, (_, slot) => slot);
         this.answers = [];
         this.deaths = [];
-        this.began = this.tick = this.timeNow().frame;
-        this.forgotten = this.tick;
-        this.keepState();
-        this.keepAnswers();
+        this.atFirst = atFirst;
+        try {
+            load();
+            this.began = this.tick = this.timeNow().frame;
+            this.forgotten = this.tick;
+            this.keepState();
+            this.keepAnswers();
+        } catch (e) {
+            this.gaveUp(e, 'system');
+            // (Also if it only refused: what is in there now is no room.)
+            this.leaveWasm();
+        }
     }
 
     restoreGenesis() {
-        this.playing(() => {
-            if (this.untouched) {
-                this.inputs.clear();
-                return;
-            }
-            this.room.load(this.room.genesis);
-            this.begin(true);
-        });
+        if (this.stopped) {
+            return;
+        }
+        if (this.untouched) {
+            this.inputs.clear();
+            return;
+        }
+        const { room } = this;
+        this.begin(true, () => room.load(room.genesis), () => room.genesisAnswers());
     }
 
     restoreBaseline(snapshot: WireWorldSnapshot) {
-        this.playing(() => {
-            this.room.load(this.room.baseline(snapshot));
-            this.begin(false);
-        });
+        if (this.stopped) {
+            return;
+        }
+        const { room } = this;
+        this.begin(false, () => room.load(room.baseline(snapshot)), () => baselineAnswers(snapshot));
     }
 
     settled(tick: number) {
@@ -474,14 +530,13 @@ export class RustCore implements SimulationCore {
         }
         if (tick < this.tick) {
             this.playing(() => {
+                // (First: if the wasm breaks in this, those of the way that is
+                // left are no answers. It was played with other records.)
+                this.answers = this.answers.filter(answers => answers.tick <= tick);
+                this.deaths = this.deaths.filter(([died]) => died <= tick);
                 this.calls.check(this.calls.exports.restore(this.ring[at]!.slot));
                 this.tick = tick;
                 this.freeSlots.push(...this.ring.splice(at + 1).map(({ slot }) => slot));
-                this.answers = this.answers.filter(answers => answers.tick <= tick);
-                this.deaths = this.deaths.filter(([died]) => died <= tick);
-                if ((this.answers.at(-1)?.tick ?? -Infinity) < this.earliestTick) {
-                    this.keepAnswers();
-                }
             });
         }
         return !this.stopped;
@@ -513,8 +568,7 @@ export class RustCore implements SimulationCore {
         if (keep) {
             this.keepState();
         }
-        const latest = this.answers.at(-1)!.tick;
-        if (keep && (tick - latest >= ANSWERS_EVERY || latest < this.earliestTick)) {
+        if (keep && tick - this.answers.at(-1)!.tick >= ANSWERS_EVERY) {
             this.keepAnswers();
         }
         if (died !== '[]') {
@@ -562,7 +616,7 @@ export class RustCore implements SimulationCore {
             this.freeSlots.push(this.ring.shift()!.slot);
         }
         const earliest = this.earliestTick;
-        this.inputs.ringFrom(earliest);
+        this.inputs.ringFrom(earliest, this.answers[0]?.tick);
         for (const tick of this.given.keys()) {
             if (tick <= earliest) {
                 this.given.delete(tick);
@@ -571,11 +625,13 @@ export class RustCore implements SimulationCore {
     }
 
     private keepAnswers() {
-        const { tick, earliestTick } = this;
-        this.answers = this.answers.filter(answers => answers.tick >= earliestTick);
-        this.answers.push({ tick, time: this.timeNow(), text: this.calls.text('answers') });
-        const [{ tick: oldest }] = this.answers;
-        this.deaths = this.deaths.filter(([died]) => died > oldest!);
+        const { tick, answers, earliestTick } = this;
+        answers.push({ tick, time: this.timeNow(), text: this.calls.text('answers') });
+        while (answers.length > 1 && answers[1]!.tick <= earliestTick) {
+            answers.shift();
+        }
+        const [{ tick: oldest }] = answers as [KeptAnswers];
+        this.deaths = this.deaths.filter(([died]) => died > oldest);
     }
 
     // ------------------------------------------------------------- the state
@@ -585,7 +641,7 @@ export class RustCore implements SimulationCore {
     }
 
     get time(): Time | undefined {
-        return this.asked(() => this.timeNow(), ({ time }) => ({ ...time }));
+        return this.asked(() => this.timeNow(), ({ time }) => time && { ...time });
     }
 
     get entityCount() {
@@ -671,14 +727,26 @@ export class RustCore implements SimulationCore {
         }
         this.closed = true;
         const { engine } = this.room;
-        if (engine.core === this) {
-            engine.core = undefined;
-        }
+        engine.core = undefined;
         if (this.refusal !== undefined) {
             // The session goes on on the other engine: this one's memory can go.
             engine.drop(this.calls);
         }
+        // (The next room may be loaded at any time.)
+        this.leaveWasm();
         this.ring = [];
         this.answers = [];
     }
+}
+
+function read({ tick, time, text }: KeptAnswers, deaths: readonly [number, string][]): Answers {
+    const rows = JSON.parse(text) as [string, string[], unknown][];
+    const entities: Answers['entities'] = new Map(rows.map(([uuid, stamps, entity]) =>
+        [uuid, { stamps, entity: fromJsonSafe(entity) as EncodedEntity | null }]));
+    for (const [died, uuid] of deaths) {
+        if (died > tick) {
+            entities.delete(uuid);
+        }
+    }
+    return { time, entities };
 }

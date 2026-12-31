@@ -545,8 +545,8 @@ fn apply_one(w: &mut World, data: &Data, tick: u64, r: &Record, h: &Held, withou
             if own {
                 *refused = uuid.clone().or(Some(String::new()));
             }
-            // (A ship that TS does not let in either: nobody misses it.)
-            let alone = brings.is_empty() || let_in().next().is_some();
+            // (A ship that TS does not let in either: nobody misses it. Of a record that is dropped whole TS applies the rest.)
+            let alone = h.kind == "record" || brings.is_empty() || let_in().next().is_some();
             drop(h, h.kind, uuid.clone(), because_of, why.clone(), alone);
             return Done::Dropped;
         }

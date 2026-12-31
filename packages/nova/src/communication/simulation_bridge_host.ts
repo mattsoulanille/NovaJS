@@ -32,6 +32,7 @@ import { SimulationFrame } from "./simulation_frame.js";
 import {
     SimulationCore, SimulationCoreFactory, SimulationTimeline,
 } from "./simulation_core.js";
+import { GuardedCore } from "./guarded_core.js";
 import { assertUnplayed, TypeScriptCore } from "./typescript_core.js";
 import { RoomClock } from "./room_clock.js";
 import { MAX_LEAD_MS, SendLead } from "./send_lead.js";
@@ -783,7 +784,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.onStandardCore = !makeCore;
         this.checkOwnWorld = () => assertUnplayed(world);
-        this.core = makeCore ? makeCore(coreOptions) : this.makeStandardCore();
+        this.core = makeCore ? new GuardedCore(makeCore(coreOptions)) : this.makeStandardCore();
         if (makeCore) {
             this.checkOwnWorld();
         }

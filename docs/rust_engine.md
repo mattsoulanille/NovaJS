@@ -237,7 +237,7 @@ The engine names only the first thing that it refuses. So that a part that is
 missing hides nothing, the function asks about the tables without the names
 that lead nowhere, and gives the outfits to bare hulls where no ship is sound.
 A refusal of another kind is told as "This game's data has something that
-the Rust engine does not take", with the engine's words in brackets, shortened.
+the Rust engine does not take".
 
 Two things to know of the answer:
 
@@ -267,7 +267,10 @@ new SimulationBridgeHost(world, gameData, { makeCore });
 
 One engine is kept from system to system and plays one room at a time. `world` is
 the system as `makeSystem` made it. It is not stepped: it gives the room's
-beginning, and new data (ships that come in, for one) is loaded with it.
+beginning, and new data (ships that come in, for one) is loaded with it. The next room
+can only be asked for once the core of the last one is closed (`close()`): until
+then the engine refuses, in the player's words. A closed core still answers, from
+what it kept. A maker whose room another has replaced before it made a core refuses too.
 
 - **The records stay in TypeScript.** The wasm gets those of one tick just before
   it plays it (`set_records`). It is never given the whole log.
@@ -280,7 +283,7 @@ beginning, and new data (ships that come in, for one) is loaded with it.
 
 ### When it cannot go on
 
-`refusal` then has a sentence for the player, and the host goes back into the
+`refusal` then has a sentence for the player (below), and the host goes back into the
 room on the TypeScript engine. The records stay, those of ticks that were not
 played again too.
 
@@ -291,14 +294,55 @@ played again too.
   ticks the core takes out what the host may ask for (stamps and wire forms of all
   entities), and answers from there: `tick` is then up to 15 ticks earlier, and
   the records after it are all still to come. Ships that died in between are left
-  out. The next room gets a new instance.
+  out. While nothing is kept yet the answers are the genesis world's, or the
+  baseline's that the room was loaded from: never an empty fleet, which would lose the
+  player's ships. A rollback goes back in what is kept first, so that a trap in it
+  never answers from the way that is left. The next room gets a new instance.
+- **It throws all the same** (a fault of the wrapper). `communication/guarded_core.ts` stands
+  between the host and every such core: whatever it throws is a refusal as in a
+  breakdown, and it is played no more.
+
+### What the player reads
+
+The engine refuses in words for whoever works on it: ids, components, stages. The
+log has them, and `EngineRefusal.detail`; the player never does. `rust_engine/refusal_words.ts`
+makes the sentence by the kind of the refusal, so a new one in the engine needs
+nothing there. If the engine should say something more exact to the player, its text is
+"<A plain sentence> (<its own words>)": the player reads what is before the brackets.
+
+| What is refused | The player reads |
+| --- | --- |
+| an input (every kind has its words) | A ship came into this system that the Rust engine does not play |
+| anything else in a tick | Something happened in this system that the Rust engine does not play |
+| a system, as it is entered or taken over | This system has something in it that the Rust engine does not take |
+| the game's data | This game's data has something that the Rust engine does not take |
+| in any of these, too many of something | This system has more of something in it than the Rust engine takes |
+| in any of these, what is not in the data | Something in this system needs something that this game's data does not have |
+| what the engine itself has a sentence for, its own words in brackets after it | An escort carries an outfit that isn't in this game's data |
+| a weapon whose shot ends in a fighter | This game's data has the weapon "Heron Gun", which releases a fighter where its shot ends |
+| a long chain of submunitions | This game's data has the weapon "Heron Gun", which releases weapons that release others, more than 8 kinds in a chain |
+| tables of another system order | The Rust engine was made for another version of this game |
+| a trap | The Rust engine broke down |
+
+`node scripts/refusal_texts.mjs` (in `packages/nova`) lists every text in the engine's
+sources with what the player reads; `refusal_words_test.ts` goes through the same list.
 
 ### Both at once
 
 `comparing_core.ts` has Rust play what the player sees and TypeScript the same
 beside it, and compares the digests at every checkpoint, after every rollback to
-one and at the end of a fast forward. At the first difference it refuses and hands
-over a JSON with the beginning, the records and both digests. To play that again:
+one and at the end of a fast forward. It also compares after every call where both are, how far
+back they can go, and what a rollback answered. At the first difference it refuses
+and hands over a JSON with the beginning, the records and both digests.
+
+The history does not grow with the room. After 1,800 ticks a new part of it begins at a
+checkpoint of TypeScript's that both had agreed on, and the last two parts are kept. So a
+report may begin at a baseline and not at the room's start. With four pilots who
+steer all the time it is 2 to 3 MB, however long they stay. A new part costs some 4 ms (13 at most
+in 40,000 ticks), once in about 1,600 ticks: 0.003 ms a tick. Which orders are not
+compared, and why, is at `canonical` in `communication/core_comparison.ts`.
+
+To play a report again:
 
 ```sh
 cd rust && node ts_harness/replay_difference.mjs <file> [--wasm]
@@ -318,11 +362,16 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   (in `packages/nova`). `both` runs each host on both engines at once. `replay` gives
   what TypeScript's host was given to both, and compares state, frames, events and
   answers after every tick. It lists the specs that can't be run so, and why.
+* A breakdown at any moment: `rust_engine/breakdown_test.ts` puts a trap into every
+  export of the wasm (it asks the wasm which there are) at every moment of a room, at the core and
+  at the host: each must end on TypeScript with the same ships and pilots.
+* What the worker makes of `?engine=`: `communication/browser_worker_entry_test.ts`.
 * Rooms at random, with late records: `node scripts/late_inputs_fuzz.mjs <from> <to>
   --cores=scripts/lib/rust_cores.mjs` (or `both_cores.mjs`).
 * One engine kept through many systems: `node scripts/kept_engine_check.mjs`.
 * Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
-  into the wrapper, one at a time.
+  into the wrapper, the comparison and the worker, one at a time, and names the check
+  that must notice each.
 * Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|company`: one
   session of the real client, played again on each engine with the player's inputs on the
   same ticks: every checkpoint, every record and the save at the end are compared. An engine
