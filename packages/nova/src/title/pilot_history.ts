@@ -55,7 +55,7 @@ import * as t from 'io-ts';
 import { latestVersion, migrateRaw, Migration } from '../common/migrations.js';
 import { openEnum } from '../common/open_enum.js';
 import { clientStorage } from '../client/client_storage.js';
-import { keepRustMark } from '../client/rust_mark.js';
+import { withRustMark } from '../client/rust_mark.js';
 import { GameDateType } from '../nova_plugin/player/index.js';
 import {
     applyPatch, cloneJson, diffJson, JsonPatchOp, jsonEqual, JsonValue,
@@ -967,7 +967,6 @@ export async function rewindPilotSave(saveKey: string, index: number,
     } catch {
         currentEnvelope = undefined;
     }
-    const markAgain = keepRustMark(saveKey, store);
     try {
         const result = rewindHistory(history, index, currentEnvelope, at);
         // Checkpoints that no longer apply are not carried through a rewind,
@@ -976,8 +975,7 @@ export async function rewindPilotSave(saveKey: string, index: number,
             ? store.getItem(historyKeyFor(saveKey))! : damaged;
         const entries = historyEntries(saveKey, result.history, store, unread);
         entries.set(saveKey, JSON.stringify(result.envelope));
-        await storeForSure(store, entries, timeLimitMs);
-        markAgain(entries);
+        await storeForSure(store, withRustMark(saveKey, store, entries), timeLimitMs);
         return true;
     } catch (e) {
         console.warn('Failed to rewind the pilot; nothing was changed:', e);

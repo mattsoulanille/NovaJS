@@ -35,20 +35,29 @@ then on the page stays on the standard engine until it is loaded again. Only a
 pilot that could not be copied is tried again at its next session.
 
 **Nothing of the pilot can be lost.** Before Rust plays a pilot, the pilot is
-copied: its save, its history and what it has discovered. There are two copies at most:
+copied: its save, its history and what it has discovered. There are four copies at most:
 
 - the first, from before it was ever on Rust. It is never overwritten;
-- the latest, made anew at the start of a session on Rust if the standard engine (or
-  an import, a restored copy, another build) has saved the pilot since. It is
-  numbered above every latest copy in the database, also after the clock has gone
-  back, so that the newest is always known; the date that Open Pilot shows is the
-  clock's when it was made.
+- up to three later ones. One is made at the start of a session on Rust unless Rust
+  saved the pilot last (or a copy has it as it is). Rust leaves a mark beside what it
+  saves. If the mark does not fit, the standard engine (or an import, a restored copy,
+  another build) has saved the pilot since, or Rust has and its mark was lost: that
+  can't be told apart. So the new copy is kept beside the older ones, and Open Pilot
+  says of it that it "may already be from the Rust engine". If there are more than
+  three the oldest goes, but never the newest one that is surely from before Rust
+  (there was no mark at all). What the standard engine saved last is lost only if save
+  and mark come apart three times in a row, with nobody else's save in between.
+  Later copies are numbered above every one in the database, also after the clock has
+  gone back, so that the newest is always known; the date that Open Pilot shows is
+  the clock's when it was made.
+
+A session on Rust begins only when its mark is on disk.
 
 A copy that this build can't read is never removed, and hides no older one that it
 can.
 
-To get one back: title screen, Open Pilot, select the pilot, and "Bring back
-the first" or "the latest" with its date. It is added as a pilot of its own, named
+To get one back: title screen, Open Pilot, select the pilot, and "Bring back"
+with its date. It is added as a pilot of its own, named
 "<name> (before Rust, <date>)"; the played one and the copy stay. This works without
 `?engine=` too. Deleting a pilot deletes its copies with it (the dialog says so);
 one that was brought back is another pilot and stays. If another tab was copying

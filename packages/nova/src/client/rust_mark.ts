@@ -9,10 +9,13 @@ import type { KeyValueStorage } from './client_storage.js';
  * whenever one of them is saved while Rust plays ({@link markingStorage}).
  * Texts that are others than the mark says were saved by somebody else.
  *
- * It is a pilot key like any other, `<saveKey>:rust-mark`, written with the
- * storage's own setItem right after the save. The two are then as a rule in
- * one transaction and in the same unload journal; if a crash ever falls
- * between them the mark does not fit, and one copy too many is made.
+ * It is a pilot key like any other, `<saveKey>:rust-mark`. A write that is
+ * sure (commit) has it in its own transaction. After any other it is written
+ * with the storage's own setItem: the two are then as a rule in one
+ * transaction and in the same unload journal, but they can come apart (the
+ * database takes one and not the other, two tabs play the pilot). So a mark
+ * that fits says that Rust saved last, and one that does not fit says
+ * nothing: rust_copies.ts then keeps the pilot as it is AND the older copies.
  */
 
 /** What a pilot's game consists of, by what follows the save key. */
@@ -46,6 +49,15 @@ export function textDigest(text: string | null): string {
     return `${text.length}:${(4294967296 * (2097151 & b) + (a >>> 0)).toString(36)}`;
 }
 
+function parseMark(text: string | null): Mark | undefined {
+    try {
+        const mark = JSON.parse(text ?? 'null') as Partial<Mark> | null;
+        return PILOT_TEXT_NAMES.every(name => typeof mark?.[name] === 'string') ? mark as Mark : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 function digests(texts: PilotTexts): Mark {
     return {
         save: textDigest(texts.save), history: textDigest(texts.history),
@@ -73,20 +85,32 @@ export function rustMarkFits(mark: string | null | undefined, texts: PilotTexts)
  * `storage` for the time that Rust plays the pilot at `saveKey`, whose texts
  * are `texts` as it begins: each of them that is saved or removed renews the
  * mark. The save is done, or has thrown, before the mark is looked at, and a
- * mark that cannot be written is let go: it then does not fit.
+ * mark that cannot be written is let go: it then does not fit. Only what is
+ * written changes in the mark that is there: another tab with Rust on this
+ * pilot has its part in it.
  */
 export function markingStorage(storage: KeyValueStorage, saveKey: string, texts: PilotTexts):
     KeyValueStorage {
-    const mark = digests(texts);
+    const start = digests(texts);
     const names = new Map(PILOT_TEXT_NAMES.map(name => [saveKey + PILOT_TEXTS[name], name]));
-    const written = (key: string, value: string | null) => {
-        const name = names.get(key);
-        if (name === undefined) {
-            return;
+    /** The mark with `entries` written; undefined: none of them is the pilot's. */
+    const markWith = (entries: Iterable<readonly [string, string | null]>): string | undefined => {
+        const ours = [...entries].flatMap(([key, value]) => {
+            const name = names.get(key);
+            return name === undefined ? [] : [[name, textDigest(value)] as const];
+        });
+        if (ours.length === 0) {
+            return undefined;
         }
+        const { save, history, discovery } = parseMark(storage.getItem(rustMarkKey(saveKey))) ?? start;
+        return JSON.stringify({ save, history, discovery, ...Object.fromEntries(ours) });
+    };
+    const written = (key: string, value: string | null) => {
         try {
-            mark[name] = textDigest(value);
-            storage.setItem(rustMarkKey(saveKey), JSON.stringify(mark));
+            const mark = markWith([[key, value]]);
+            if (mark !== undefined) {
+                storage.setItem(rustMarkKey(saveKey), mark);
+            }
         } catch (e) {
             console.warn('The mark of the Rust engine was not written:', e);
         }
@@ -110,46 +134,37 @@ export function markingStorage(storage: KeyValueStorage, saveKey: string, texts:
             },
         } : {}),
         ...(storage.commit ? {
+            // The mark is on disk with what it is of, or neither is.
             commit: async (entries, timeLimitMs) => {
-                await storage.commit!(entries, timeLimitMs);
-                for (const [key, value] of entries) {
-                    written(key, value);
-                }
+                const mark = entries.has(rustMarkKey(saveKey)) ? undefined : markWith(entries);
+                await storage.commit!(mark === undefined ? entries
+                    : new Map([...entries, [rustMarkKey(saveKey), mark]]), timeLimitMs);
             },
         } : {}),
     };
 }
 
 /**
- * For a change to the pilot in which no engine plays, and which only puts back
- * what its own history has (a rewind): a mark that fits now is made to fit
- * again by calling what this returns with what was written, by key, once it is
- * stored. The mark is of the texts as they were read here with those in their
- * place, not of what is there by then: the store takes its time, and another
- * tab may have saved. A pilot without a mark, or with one that does not fit,
- * is left as it is. Never throws.
+ * `entries`, which are to be stored all or none, for a change to the pilot in
+ * which no engine plays and which only puts back what its own history has (a
+ * rewind): a mark that fits now is among them, made to fit again. It is of the
+ * texts as they are read here with `entries` in their place, not of what is
+ * there once they are stored: the store takes its time, and another tab may
+ * have saved. A pilot without a mark, or with one that does not fit, gets
+ * none. Never throws.
  */
-export function keepRustMark(saveKey: string, storage: KeyValueStorage):
-    (written: ReadonlyMap<string, string>) => void {
-    let texts: PilotTexts;
+export function withRustMark(saveKey: string, storage: Pick<KeyValueStorage, 'getItem'>,
+    entries: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
     try {
-        const mark = storage.getItem(rustMarkKey(saveKey));
-        texts = pilotTexts(saveKey, storage);
-        if (mark === null || !rustMarkFits(mark, texts)) {
-            return () => { };
+        const texts = pilotTexts(saveKey, storage);
+        if (!rustMarkFits(storage.getItem(rustMarkKey(saveKey)), texts)) {
+            return entries;
         }
+        const then = (name: PilotText) => entries.get(saveKey + PILOT_TEXTS[name]) ?? texts[name];
+        return new Map([...entries, [rustMarkKey(saveKey), rustMark({
+            save: then('save'), history: then('history'), discovery: then('discovery'),
+        })]]);
     } catch {
-        return () => { };
+        return entries;
     }
-    return written => {
-        try {
-            const now = (name: PilotText) =>
-                written.get(saveKey + PILOT_TEXTS[name]) ?? texts[name];
-            storage.setItem(rustMarkKey(saveKey), rustMark({
-                save: now('save'), history: now('history'), discovery: now('discovery'),
-            }));
-        } catch (e) {
-            console.warn('The mark of the Rust engine was not renewed:', e);
-        }
-    };
 }

@@ -12,11 +12,12 @@ import {
 import { MAX_BACKUPS_PER_KEY, PilotStore } from './pilot_store.js';
 import { MemoryBackend, MemoryChannelHub, MemoryLocalStorage } from './pilot_store_memory.js';
 import {
-    copyBeforeRust, countRustCopies, firstRustCopyKey, NoRustCopyError, readRustCopy, rustCopies,
+    copyBeforeRust, countRustCopies, firstRustCopyKey, MAX_LATER_COPIES, NoRustCopyError, readRustCopy,
+    rustCopies, rustCopyLabel,
 } from './rust_copies.js';
 import {
-    keepRustMark, markingStorage, pilotTexts, PilotTexts, rustMark, rustMarkFits, rustMarkKey,
-    textDigest,
+    markingStorage, pilotTexts, PilotTexts, rustMark, rustMarkFits, rustMarkKey,
+    textDigest, withRustMark,
 } from './rust_mark.js';
 
 const quiet = { info() { }, warn() { }, error() { } };
@@ -105,21 +106,197 @@ describe('the copies from before the Rust engine', () => {
         expect(JSON.stringify(copiesIn(backend, key))).toBe(before);
     });
 
-    it('are two at most: the first stays, the latest follows what TypeScript saves', async () => {
+    it('are four at most: the first stays, and the last three that anybody else may have saved', async () => {
         const { backend, store, key } = await setUp();
         const first = await copyBeforeRust(store, key);
-        for (const credits of [200, 300, 400]) {
+        const played = [];
+        for (const credits of [200, 300, 400, 500, 600]) {
             clock += 1000;
             play(store, key, credits);
             const texts = await copyBeforeRust(store, key);
-            const copies = copiesIn(backend, key);
-            expect(copies.length).toBe(2);
-            expect(textsOf(copies[0].copy!)).toEqual(first);
-            expect(textsOf(copies[1].copy!)).toEqual(texts);
             expect(texts.save).toBe(save(credits));
-            expect((await rustCopies(store, key)).map(c => c.first)).toEqual([true, false]);
-            expect((await rustCopies(store, key))[1].at! - Date.now()).toBeLessThan(10);
+            played.unshift(credits);
+            const copies = copiesIn(backend, key);
+            expect(textsOf(copies[0].copy!)).toEqual(first);
+            expect(textsOf(copies.at(-1)!.copy!)).toEqual(texts);
+            const offered = await rustCopies(store, key);
+            expect(offered.map(c => c.copy!.save)).toEqual([100, ...played.slice(0, 3)].map(save));
+            expect(offered.map(c => c.key).sort()).toEqual(copies.map(c => c.key));
+            expect(countRustCopies(store, key)).toBe(copies.length);
+            expect(offered.map(c => c.first)).toEqual(offered.map((_, i) => i === 0));
+            expect(offered[1].at! - Date.now()).toBeLessThan(10);
         }
+        expect(MAX_LATER_COPIES).toBe(3);
+    });
+
+    it('are not made of what a copy has as it is', async () => {
+        const { backend, store, key } = await setUp();
+        const first = await copyBeforeRust(store, key);
+        const put = (texts: PilotTexts) => {
+            store.setItem(key, texts.save!);
+            store.setItem(historyKeyFor(key), texts.history!);
+            store.setItem(discoveryKeyFor(key), texts.discovery!);
+        };
+        clock += 1000;
+        play(store, key, 200);
+        const second = await copyBeforeRust(store, key);
+        play(markingStorage(store, key, second), key, 250);
+        put(second);
+        await copyBeforeRust(store, key);
+        put(first);
+        await copyBeforeRust(store, key);
+        expect(copiesIn(backend, key).map(c => c.copy!.save)).toEqual([save(100), save(200)]);
+    });
+
+    describe('when Rust saves and its mark is lost', () => {
+        /** First 100, then Rust; the standard engine's last is 200, of which Rust starts. */
+        async function onRust() {
+            const at = await setUp();
+            const { store, key } = at;
+            play(markingStorage(store, key, await copyBeforeRust(store, key)), key, 150);
+            clock += 1000;
+            play(store, key, 200);
+            const rust = markingStorage(store, key, await copyBeforeRust(store, key));
+            await store.flush();
+            return { ...at, rust };
+        }
+        const saves = (backend: MemoryBackend, key: string) => copiesIn(backend, key).map(c => c.copy!.save);
+
+        it('keep what the standard engine saved last, beside what may be Rust\'s, and say so', async () => {
+            const { local, backend, store, key, rust } = await onRust();
+            // Nothing takes the mark, and then the tab is closed.
+            backend.failKeys.add(rustMarkKey(key));
+            local.refuse.add(rustMarkKey(key));
+            play(rust, key, 250);
+            await store.flush();
+            backend.failKeys.clear();
+            local.refuse.clear();
+            clock += 1000;
+            const next = await open(local, backend);
+            await copyBeforeRust(next, key);
+            expect(saves(backend, key)).toEqual([save(100), save(200), save(250)]);
+            const offered = await rustCopies(next, key);
+            expect(offered.map(c => c.sure)).toEqual([true, false, false]);
+            const labels = offered.map(rustCopyLabel);
+            expect(labels[0]).toMatch(/^Bring back the first, .*: from before the Rust engine$/);
+            expect(labels[1]).toMatch(/^Bring back .*\d.*: may already be from the Rust engine$/);
+        });
+
+        it('are not made at all while the page still has the mark', async () => {
+            const { local, backend, store, key, rust } = await onRust();
+            for (const nowhere of [false, true]) {
+                backend.failKeys.add(rustMarkKey(key));
+                if (nowhere) { local.refuse.add(rustMarkKey(key)); }
+                play(rust, key, 250);
+                await store.flush();
+                backend.failKeys.clear();
+                local.refuse.clear();
+                await copyBeforeRust(store, key);
+                expect(saves(backend, key)).toEqual([save(100), save(200)]);
+            }
+        });
+
+        it('keep it too when a full disk takes the mark and not the save', async () => {
+            const { local, backend, store, key, rust } = await onRust();
+            play(rust, key, 250);
+            await store.flush();
+            backend.failKeys.add(key);
+            local.refuse.add(key);
+            rust.setItem(key, save(260));
+            await store.flush();
+            backend.failKeys.clear();
+            local.refuse.clear();
+            clock += 1000;
+            const next = await open(local, backend);
+            await copyBeforeRust(next, key);
+            expect(saves(backend, key)).toEqual([save(100), save(200), save(250)]);
+        });
+
+        it('are not made for a tab that is closed right after a sure write, or a rewind', async () => {
+            for (const what of ['sure', 'rewind']) {
+                const { local, backend, store, key, rust } = await onRust();
+                play(rust, key, 250);
+                await store.flush();
+                const write = backend.write.bind(backend);
+                // Nothing that this tab does after its next write is heard of.
+                backend.write = async (writes, sure) => {
+                    await write(writes, sure);
+                    backend.write = () => new Promise(() => { });
+                };
+                await (what === 'sure' ? rust.commit!(new Map([[key, save(260)]])) : rewindPilotSave(key, 0, store));
+                backend.write = write;
+                clock += 1000;
+                const next = await open(local, backend);
+                expect(next.getItem(key)).toBe(save(what === 'sure' ? 260 : 100));
+                await copyBeforeRust(next, key);
+                expect(saves(backend, key)).withContext(what).toEqual([save(100), save(200)]);
+            }
+        });
+
+        it('are not made because two tabs with Rust each have a part in the mark', async () => {
+            const { local, backend, store, key } = await setUp();
+            const hub = new MemoryChannelHub();
+            const a = await open(local, backend, hub), b = await open(local, backend, hub);
+            void store;
+            const [inA, inB] = [markingStorage(a, key, await copyBeforeRust(a, key)),
+                markingStorage(b, key, await copyBeforeRust(b, key))];
+            inA.setItem(key, save(250));
+            await a.flush();
+            inB.setItem(discoveryKeyFor(key), '{"b":1}');
+            await b.flush();
+            inA.setItem(key, save(260));
+            await a.flush();
+            const next = await open(local, backend);
+            await copyBeforeRust(next, key);
+            expect(saves(backend, key)).toEqual([save(100)]);
+        });
+    });
+
+    it('that are surely from before Rust stay beside any number that may not be', async () => {
+        const { local, backend, store, key } = await setUp();
+        // Closed right after the first copy: no session, no mark.
+        const write = backend.write.bind(backend);
+        backend.write = async (writes, sure) => writes.some(w => w.key === rustMarkKey(key))
+            ? Promise.reject(new Error('closed')) : write(writes, sure);
+        await reason(copyBeforeRust(store, key));
+        backend.write = write;
+        const played = async (credits: number) => {
+            clock += 1000;
+            const tab = await open(local, backend);
+            play(tab, key, credits);
+            await copyBeforeRust(tab, key);
+            return (await rustCopies(tab, key)).map(c => `${JSON.parse(c.copy!.save!).data.credits}${c.sure ? '!' : ''}`);
+        };
+        expect(await played(200)).toEqual(['100!', '200!']);
+        expect(await played(300)).toEqual(['100!', '300', '200!']);
+        expect(await played(400)).toEqual(['100!', '400', '300', '200!']);
+        expect(await played(500)).toEqual(['100!', '500', '400', '200!']);
+        expect(copiesIn(backend, key).length).toBe(4);
+    });
+
+    it('of an earlier build with a fraction in the name are counted, offered, and removed in their turn', async () => {
+        const { local, backend, store, key } = await setUp();
+        await copyBeforeRust(store, key);
+        clock += 1000;
+        play(store, key, 200);
+        await copyBeforeRust(store, key);
+        const { key: whole } = copiesIn(backend, key)[1];
+        const old = `${whole}.375`;
+        backend.rows.set(old, backend.rows.get(whole)!);
+        backend.rows.delete(whole);
+        const next = await open(local, backend);
+        expect(countRustCopies(next, key)).toBe(2);
+        expect((await rustCopies(next, key)).map(c => c.key)).toEqual([firstRustCopyKey(key), old]);
+        clock -= 5000;
+        for (const credits of [300, 400, 500]) {
+            play(next, key, credits);
+            await copyBeforeRust(next, key);
+            expect(backend.rows.has(old)).toBe(credits < 500);
+        }
+        clock += 5000;
+        const numbers = copiesIn(backend, key).slice(1).map(c => Number(c.key.split(':').at(-1)));
+        expect(numbers.every(n => Number.isInteger(n) && n > Number(whole.split(':').at(-1)))).toBeTrue();
+        expect((await rustCopies(next, key)).map(c => c.copy!.save)).toEqual([100, 500, 400, 300].map(save));
     });
 
     it('notice a save in any one of the three texts', async () => {
@@ -172,6 +349,16 @@ describe('the copies from before the Rust engine', () => {
         expect(copiesIn(backend, wren.saveKey).map(c => c.copy!.save)).toEqual([save(7)]);
     });
 
+    it('get a whole number above one with a fraction that another tab has just made', async () => {
+        const { backend, store, key } = await setUp();
+        await copyBeforeRust(store, key);
+        const ahead = clock + 1e6 + 0.375;
+        backend.rows.set(`${firstRustCopyKey(key)}:${ahead}`, { seq: ahead, value: 'x' });
+        play(store, key, 200);
+        await copyBeforeRust(store, key);
+        expect((await rustCopies(store, key))[1].key).toBe(`${firstRustCopyKey(key)}:${ahead + 0.625}`);
+    });
+
     describe('when the clock has gone back', () => {
         it('are still numbered above every one there is, and none is taken for older', async () => {
             const local = new MemoryLocalStorage(), backend = new MemoryBackend(), hub = new MemoryChannelHub();
@@ -195,11 +382,11 @@ describe('the copies from before the Rust engine', () => {
             try {
                 play(b, key, 300);
                 await copyBeforeRust(b, key);
-                expect(copiesIn(backend, key).map(c => c.copy!.save)).toEqual([save(100), save(300)]);
+                expect(copiesIn(backend, key).map(c => c.copy!.save)).toEqual([save(100), save(200), save(300)]);
                 const next = await open(local, backend);
-                expect((await rustCopies(next, key)).map(c => c.copy!.save)).toEqual([save(100), save(300)]);
+                expect((await rustCopies(next, key)).map(c => c.copy!.save)).toEqual([save(100), save(300), save(200)]);
                 await copyBeforeRust(next, key);
-                expect(copiesIn(backend, key).map(c => c.copy!.save)).toEqual([save(100), save(300)]);
+                expect(copiesIn(backend, key).map(c => c.copy!.save)).toEqual([save(100), save(200), save(300)]);
             } finally {
                 clock += 120_000;
             }
@@ -237,7 +424,7 @@ describe('the copies from before the Rust engine', () => {
         });
 
         it('are not stopped by a record whose number cannot be passed, which stays', async () => {
-            for (const name of ['Infinity', '1e300', '9007199254740991', '9007199254740993', '-5', '1.5', 'x', '']) {
+            for (const name of ['Infinity', '1e300', '9007199254740991', '9007199254740993', '-5', '1.', '01', 'x', '']) {
                 const { local, backend, store, key } = await setUp();
                 await copyBeforeRust(store, key);
                 const bad = `${firstRustCopyKey(key)}:${name}`;
@@ -253,7 +440,7 @@ describe('the copies from before the Rust engine', () => {
                     expect(Number.isSafeInteger(Number(latest.key.split(':').at(-1)))).toBeTrue();
                 }
                 expect(backend.rows.has(bad)).withContext(name).toBeTrue();
-                expect(copiesIn(backend, key).length).withContext(name).toBe(3);
+                expect(copiesIn(backend, key).length).withContext(name).toBe(4);
             }
         });
 
@@ -305,28 +492,27 @@ describe('the copies from before the Rust engine', () => {
             play(next, key, 300);
             await copyBeforeRust(next, key);
             expect(copiesIn(backend, key).map(c => c.key)).toContain(bad);
-            expect((await rustCopies(next, key))[1].copy!.save).toBe(save(300));
+            expect((await rustCopies(next, key)).map(c => c.copy!.save)).toEqual([100, 300, 200].map(save));
             // With no other, it is offered: it can be saved as a file.
-            backend.rows.delete((await rustCopies(next, key))[1].key);
+            await next.removeSide((await rustCopies(next, key)).slice(1).map(c => c.key));
             expect((await rustCopies(next, key))[1]).toEqual(jasmine.objectContaining(
                 { key: bad, copy: undefined, text: damaged }));
             expect(countRustCopies(next, key)).toBe(2);
         }
     });
 
-    it('are offered newest first: of two latest ones, the later', async () => {
+    it('are offered newest first, and no more than are kept if one could not be removed', async () => {
         const { backend, store, key } = await setUp();
         await copyBeforeRust(store, key);
-        clock += 1000;
-        play(store, key, 200);
-        await copyBeforeRust(store, key);
-        // The older one could not be removed.
         spyOn(backend, 'remove').and.rejectWith(new Error('no'));
-        clock += 1000;
-        play(store, key, 300);
-        await copyBeforeRust(store, key);
-        expect(copiesIn(backend, key).length).toBe(3);
-        expect((await rustCopies(store, key)).map(c => c.copy!.save)).toEqual([save(100), save(300)]);
+        for (const credits of [200, 300, 400, 500]) {
+            clock += 1000;
+            play(store, key, credits);
+            await copyBeforeRust(store, key);
+        }
+        expect(copiesIn(backend, key).length).toBe(5);
+        expect((await rustCopies(store, key)).map(c => c.copy!.save)).toEqual([100, 500, 400, 300].map(save));
+        expect(countRustCopies(store, key)).toBe(4);
     });
 
     it('are not made of a text that the database has and nobody can read', async () => {
@@ -504,7 +690,7 @@ describe('the copies from before the Rust engine', () => {
                 const next = await open(new MemoryLocalStorage(), backend);
                 play(next, key, 1);
                 await copyBeforeRust(next, key);
-                expect(copiesIn(backend, key).length).withContext(`seed ${seed}`).toBe(2);
+                expect(copiesIn(backend, key).length).withContext(`seed ${seed}`).toBe(withFirst ? 3 : 2);
             }
         });
     });
@@ -541,7 +727,7 @@ describe('the copies from before the Rust engine', () => {
                 expect(pilotRows(backend, key)).toBe(rows);
                 add.and.callThrough();
                 await copyBeforeRust(store, key);
-                expect(copiesIn(backend, key)[1].copy!.save).toBe(save(credits));
+                expect(copiesIn(backend, key).at(-1)!.copy!.save).toBe(save(credits));
             }
         });
 
@@ -604,11 +790,11 @@ describe('the copies from before the Rust engine', () => {
             const { backend, store, key } = await setUp();
             await copyBeforeRust(store, key);
             const mark = store.getItem(rustMarkKey(key));
-            for (const credits of [200, 300]) {
+            for (const credits of [200, 300, 400, 500]) {
                 clock += 1000;
                 play(store, key, credits);
                 await store.flush();
-                if (credits === 200) {
+                if (credits < 500) {
                     await copyBeforeRust(store, key);
                 }
             }
@@ -631,13 +817,25 @@ describe('the copies from before the Rust engine', () => {
             expect(await reason(copyBeforeRust(undefined, 'novajs:save'))).toContain('database');
         });
 
-        it('are no matter of the mark: without room for it one copy too many is made', async () => {
-            const { backend, store, key } = await setUp();
-            backend.failKeys.add(rustMarkKey(key));
+        it('for want of room for the mark leave the first session on the standard engine, and no later one', async () => {
+            const { local, backend, store, key } = await setUp();
+            for (const elsewhere of [false, true]) {
+                // (In localStorage it would not be sure to be on disk.)
+                backend.failKeys.add(rustMarkKey(key));
+                if (!elsewhere) { local.refuse.add(rustMarkKey(key)); }
+                expect(await reason(copyBeforeRust(store, key))).toContain('not enough browser storage');
+                await store.flush();
+                expect(backend.value(rustMarkKey(key))).toBeNull();
+                expect(copiesIn(backend, key).length).toBe(1);
+                local.refuse.clear();
+            }
+            backend.failKeys.clear();
             await copyBeforeRust(store, key);
-            await store.flush();
-            expect(backend.value(rustMarkKey(key))).toBeNull();
-            expect(copiesIn(backend, key).length).toBe(1);
+            backend.failKeys.add(rustMarkKey(key));
+            clock += 1000;
+            play(store, key, 200);
+            await copyBeforeRust(store, key);
+            expect(copiesIn(backend, key).length).toBe(2);
         });
     });
 
@@ -697,7 +895,7 @@ describe('the copies from before the Rust engine', () => {
                     const next = await open(local, backend);
                     await copyBeforeRust(next, key);
                     const after = copiesIn(backend, key);
-                    expect(after.length).withContext(context).toBe(had === 0 ? 1 : 2);
+                    expect(after.length).withContext(context).toBe(1 + had);
                     expect(textsOf(after[after.length - 1].copy!)).withContext(context).toEqual(texts);
                     if (steps <= at) {
                         expect(at).toBeGreaterThan(3);
@@ -709,6 +907,18 @@ describe('the copies from before the Rust engine', () => {
     });
 
     describe('beside the store\'s own backups', () => {
+        it('(one of main\'s, with a fraction in its name, is still listed as set aside)', async () => {
+            const { local, backend, key } = await setUp();
+            for (const name of ['1001.25', '1002.75:contested', '1000.5:contested']) {
+                backend.rows.set(`${key}:backup:${name}`, { seq: parseFloat(name), value: save(7) });
+            }
+            const next = await open(local, backend);
+            expect(next.contestedBackups(key)).toEqual([1002.75, 1000.5].map(at =>
+                ({ key: `${key}:backup:${at}:contested`, at })));
+            expect(await next.restoreBackup(`${key}:backup:1002.75:contested`)).toBeTrue();
+            expect(next.getItem(key)).toBe(save(7));
+        });
+
         it('are neither pruned nor offered as set aside, and go with the pilot', async () => {
             const { local, backend, store, pilot, key } = await setUp();
             const wren = createPilot({ name: 'Wren', nickname: '', gender: 'male', strict: false }, store);
@@ -886,7 +1096,8 @@ describe('the mark of the Rust engine', () => {
         const stale = store.getItem(rustMarkKey(key));
         expect(await rewindPilotSave(key, 0, store)).toBeTrue();
         expect(store.getItem(rustMarkKey(key))).toBe(stale);
-        keepRustMark(key, { getItem() { throw new Error('no'); }, setItem() { }, removeItem() { } })(new Map());
+        const entries = new Map([[key, 'x']]);
+        expect(withRustMark(key, { getItem() { throw new Error('no'); } }, entries)).toBe(entries);
     });
 
     it('does not vouch for what another tab saved while a rewind was stored', async () => {
@@ -902,6 +1113,46 @@ describe('the mark of the Rust engine', () => {
         expect(await rewindPilotSave(key, 0, store)).toBeTrue();
         expect(store.getItem(key)).toBe(save(100));
         expect(rustMarkFits(store.getItem(rustMarkKey(key)), pilotTexts(key, store))).toBeFalse();
+    });
+
+    it('is on disk with a sure write or a rewind, in one transaction, or neither is', async () => {
+        const { backend, store, key } = await setUp();
+        const rust = markingStorage(store, key, pilotTexts(key, store));
+        play(rust, key, 200);
+        await store.flush();
+        const fits = () => rustMarkFits(backend.value(rustMarkKey(key)),
+            pilotTexts(key, { getItem: k => backend.value(k) }));
+        const act = {
+            sure: (limit?: number) => rust.commit!(new Map([[key, save(210)], ['novajs:save:other', 'x']]), limit)
+                .then(() => true, () => false),
+            rewind: (limit?: number) => rewindPilotSave(key, 0, store, clock, limit),
+        };
+        for (const what of ['sure', 'rewind'] as const) {
+            backend.writeCalls = [];
+            const before = JSON.stringify([...backend.rows]);
+            // Refused: neither. (The rewind has nothing to say that it renewed the mark.)
+            backend.failAll = true;
+            expect(await act[what]()).withContext(what).toBeFalse();
+            backend.failAll = false;
+            await store.flush();
+            expect(JSON.stringify([...backend.rows])).withContext(what).toBe(before);
+            expect(store.getItem(rustMarkKey(key))).toBe(backend.value(rustMarkKey(key)));
+            expect(backend.writeCalls.map(call => call.some(w => w.key === rustMarkKey(key))))
+                .withContext(what).toEqual([true]);
+            // Given up on, and it lands after all: both.
+            const write = backend.write.bind(backend);
+            let landed: Promise<void> | undefined;
+            backend.write = (writes, sure) => landed = new Promise<void>(resolve => setTimeout(resolve, 30))
+                .then(() => write(writes, sure && { ...sure, wanted: () => true }));
+            expect(await act[what](5)).withContext(what).toBeFalse();
+            await landed;
+            backend.write = write;
+            expect(JSON.stringify([...backend.rows])).withContext(what).not.toBe(before);
+            expect(fits()).withContext(what).toBeTrue();
+            // And as it should be.
+            expect(await act[what]()).withContext(what).toBeTrue();
+            expect(fits()).withContext(what).toBeTrue();
+        }
     });
 
     it('hands on that a write is on disk or refused, and one with its old value', async () => {

@@ -186,11 +186,12 @@ const LARGEST_TIME = 8.64e15;
 
 /**
  * The number that a side record is named with (what follows its prefix), if a
- * new one can be numbered above it: a whole one, not past the last time that a
- * date can have. Undefined for anything else, which is no name of ours.
+ * new one can be numbered above it: not past the last time that a date can
+ * have. We name with whole ones; an earlier build left some with its tab's
+ * fraction. Undefined for anything else, which is no name of ours.
  */
 export function sideNumber(name: string): number | undefined {
-    const number = /^[1-9]\d*$/.test(name) ? Number(name) : NaN;
+    const number = /^[1-9]\d*(\.\d+)?$/.test(name) ? Number(name) : NaN;
     return number < LARGEST_TIME ? number : undefined;
 }
 
@@ -1302,7 +1303,7 @@ export class PilotStore implements KeyValueStorage {
             throw new Error(`'${prefix}' is no side record's key`);
         }
         this.checkRoom(prefix, value);
-        // Whole, as the names are read (sideNumber). Between two tabs of one ms
+        // Whole: the build before ours reads no other names. Between two tabs of one ms
         // the transaction decides, in which each sees the other's name.
         const now = Math.floor(this.nextSeq());
         const name: SideName = there => {
@@ -1310,7 +1311,7 @@ export class PilotStore implements KeyValueStorage {
                 return { key: prefix, seq: now };
             }
             const seq = there.map(key => sideNumber(key.slice(prefix.length)) ?? 0)
-                .reduce((most, n) => n >= most ? n + 1 : most, now);
+                .reduce((most, n) => n >= most ? Math.floor(n) + 1 : most, now);
             return { key: `${prefix}${seq}`, seq };
         };
         let added: { key: string, seq: number } | undefined;

@@ -26,6 +26,8 @@ class FakeElement {
     click() {
         if (!this.disabled) { this.listeners.get('click')?.forEach(listener => listener()); }
     }
+    /** (Of a row each: what counts is that it does not shrink.) */
+    get offsetHeight() { return Math.max(this.children.length * 10, parseInt(this.style['minHeight'] ?? '0')); }
     /** What is shown of a test id, in or under this. */
     shown(testid: string): FakeElement[] {
         return this.style['display'] === 'none' ? []
@@ -88,6 +90,16 @@ describe('Open Pilot and the copies from before the Rust engine', () => {
         click('open-pilot-bring-back');
         await turn();
         expect(body.shown('open-pilot-status')[0].textContent).toBe('a a1');
+    });
+
+    it('keeps the place of a row that turns out to be none, and only for that pilot', async () => {
+        show(entry('a', 3), entry('b', 1));
+        const height = () => body.shown('open-pilot-rust-copies')[0].offsetHeight;
+        const before = height();
+        await reads[0].answer(['a1']);
+        expect([offered(), height()]).toEqual([['a1'], before]);
+        click('open-pilot-entry-b');
+        expect(height()).toBeLessThan(before);
     });
 
     it('shows nothing of them if there are none after all, or they cannot be read', async () => {

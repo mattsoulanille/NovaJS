@@ -36,7 +36,7 @@ import {
 import { leaveFullscreen } from '../client/fullscreen.js';
 import { isMuted } from '../client/mute.js';
 import { currentPilotStore } from '../client/pilot_store.js';
-import { countRustCopies, rustCopies } from '../client/rust_copies.js';
+import { countRustCopies, rustCopies, rustCopyLabel } from '../client/rust_copies.js';
 import { isTextEntryActive } from '../input_focus.js';
 import { resetDiscovery, sanitizePlayerName, sanitizeShipName } from '../nova_plugin/player/index.js';
 import { ControlAction, ControlEvent } from '../nova_plugin/core/index.js';
@@ -933,10 +933,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         } : {}),
                         onRollback: openRollbackView,
                         onFork: id => forkWithPrompt(id, 'current'),
-                        rustCopies: async id => (await copiesOf(id)).map(({ key, first, at }) => ({
-                            key, label: `Bring back the ${first ? 'first' : 'latest'}`
-                                + (at === undefined ? '' : `, ${new Date(at).toLocaleString()}`),
-                        })),
+                        rustCopies: async id => (await copiesOf(id)).map(copy => ({ key: copy.key, label: rustCopyLabel(copy) })),
                         onBringBack: async (id, key) => {
                             const found = (await copiesOf(id)).find(c => c.key === key);
                             if (!found) {

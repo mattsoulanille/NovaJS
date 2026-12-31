@@ -20,6 +20,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-missing-'));
 const OUT = process.env.OUT ?? path.join(TMP, 'shots'); fs.mkdirSync(OUT, { recursive: true });
 const RUST = process.env.ENGINE === 'rust', QUERY = RUST ? '&engine=rust' : '';
 const HULL = 'nova:129'; // Gannet Corsair
+const QUIET = 'nova:132'; // no traffic: elsewhere a fight can kill an escort
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const PORT = await new Promise(r => { const p = net.createServer().listen(0, () => { const { port } = p.address(); p.close(() => r(port)); }); });
 const BASE = `http://localhost:${PORT}`, errors = [], bad = [];
@@ -56,14 +57,8 @@ const dom = text => page.waitForFunction(t => { const b = [...document.querySele
 const title = async () => { await page.goto(`${BASE}/?mute=1&nointro=1${QUERY}`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.novaTitle && window.novaPilotStore && window.novaClientState?.().kind === 'title', { timeout: 30000 }); await page.evaluate(() => window.novaTitle.buildPromise); await wait(1500); };
 const texts = () => page.evaluate(() => { const out = []; const walk = c => { if (!c.worldVisible && c !== window.app.stage) return; if (typeof c.text === 'string') out.push(c.text); for (const k of c.children ?? []) walk(k); }; walk(window.app.stage); return out.join('\n'); });
-/** The player's own ship: where it is, and whether it is disabled. */
-const own = () => page.evaluate(() => { for (const [, e] of window.displayWorld.entities) { const g = n => { for (const [c, v] of e.components) if (c.name === n) return v ?? true; };
-    if (e.components && [...e.components].some(([c]) => c.name === 'ShipControl')) { const p = g('MovementState').position; return { x: p.x, y: p.y, disabled: !!g('DisabledComponent') }; } } });
-/** Whether an escort flew: 100 px, or, the player disabled by the system's own fights, as far as the player drifted with it beside. */
-let player; const went = s => s?.moved > 100 || !!player?.disabled && s?.moved > 20 && Math.abs(s.moved - player.moved) < 20;
 /** The player flies off for a few seconds; how far each escort went. */
-const flown = async () => { const before = await ships(), from = await own(); await page.keyboard.down('ArrowUp'); await wait(5000); await page.keyboard.up('ArrowUp'); const after = await ships(), to = await own();
-    player = { ...to, moved: from && to ? Math.round(Math.hypot(to.x - from.x, to.y - from.y)) : -1 }; console.log(`the player moved ${player.moved}${player.disabled ? ', disabled in a fight' : ''}`);
+const flown = async () => { const before = await ships(); await page.keyboard.down('ArrowUp'); await wait(5000); await page.keyboard.up('ArrowUp'); const after = await ships();
     return Object.entries(after).map(([uuid, s]) => ({ ...s, moved: before[uuid] ? Math.round(Math.hypot(s.x - before[uuid].x, s.y - before[uuid].y)) : -1 })); };
 try {
     browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH, headless: true, protocolTimeout: 120000,
@@ -74,7 +69,7 @@ try {
     page.on('console', m => { if (m.type() === 'error') errors.push(`${phase}: ${m.text().slice(0, 300)}`); });
 
     phase = 'with the plug-in'; await serve(true);
-    await page.goto(`${BASE}/?reset=1&mute=1&nointro=1&enter=1${QUERY}`, { waitUntil: 'domcontentloaded' }); await inSpace();
+    await page.goto(`${BASE}/?reset=1&mute=1&nointro=1&enter=1&system=${QUIET}${QUERY}`, { waitUntil: 'domcontentloaded' }); await inSpace();
     await page.evaluate(ids => window.novaSpawnEscorts(ids), [HULL, PLUGIN_IDS.carrier]); await wait(1500);
     const save = await readPilotSave(page);
     check(save.data.escorts.length === 2, `the save has both escorts (${save.data.escorts.length})`);
@@ -101,7 +96,7 @@ try {
     check(history.checkpoints.some(c => c.label === `Loaded anyway without "${PLUGIN}"`) && JSON.stringify(history).includes(PLUGIN_IDS.capacitor), 'the history has the load, with the save as it was');
     const fleet = await flown(); console.log('fleet', JSON.stringify(fleet)); await shot('3_flown');
     check(fleet.length === 1 && fleet[0].hull === HULL, 'the corsair is there and the plug-in\'s carrier is let go');
-    check(went(fleet[0]), `the escort moves (${fleet[0]?.moved})`);
+    check(fleet[0]?.moved > 100, `the escort moves (${fleet[0]?.moved})`);
     check(fleet[0]?.shield > 0 && !fleet[0].outfits.some(o => o.startsWith(PLUGIN)), `the escort has shield (${fleet[0]?.shield}) and nothing of the plug-in`);
     const now = await readPilotSave(page);
     check(!JSON.stringify(now).includes(PLUGIN), 'the next save names nothing missing');
@@ -115,7 +110,7 @@ try {
     const back = await flown(); console.log('fleet', JSON.stringify(back)); await shot('5_back');
     const corsair = back.find(s => s.hull === HULL), carrier = back.find(s => s.hull === PLUGIN_IDS.carrier);
     check(back.length === 2 && corsair?.outfits.includes(PLUGIN_IDS.capacitor), 'the corsair has its outfit and the carrier is back');
-    check(went(corsair) && went(carrier), `both move (${corsair?.moved}, ${carrier?.moved})`);
+    check(corsair?.moved > 100 && carrier?.moved > 100, `both move (${corsair?.moved}, ${carrier?.moved})`);
 } catch (e) { bad.push('run'); console.log('ERROR run:', e?.stack ?? e); if (page) await shot('failure').catch(() => { }); }
 finally { await browser?.close().catch(() => { }); await stop(); if (process.env.OUT) fs.rmSync(TMP, { recursive: true, force: true }); }
 for (const e of errors) console.log('CONSOLE ERROR', e);
