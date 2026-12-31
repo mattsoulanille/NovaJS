@@ -1,5 +1,5 @@
 import { Communicator } from "nova_ecs/plugins/multiplayer_plugin";
-import { Subscription } from "rxjs";
+import { distinctUntilChanged, filter, skip, Subscription } from "rxjs";
 import { warnThrottled } from "../common/log_throttle.js";
 import { InputRecord, PROTOCOL_VERSION, RollbackProtocolMessage, SpeedVote, unwrapRollbackMessage, wrapRollbackMessage, DataDeclaration } from "./rollback_protocol.js";
 import { liveWireFingerprint } from "./wire_schemas.js";
@@ -107,6 +107,12 @@ export type CatchUpMessage = Extract<RollbackProtocolMessage, { kind: 'catchUp' 
  * goes on. `systems` is this peer's system-order hash
  * (system_order.ts), declared on every request.
  *
+ * A connection that goes down takes the request, or its answer, with it, so
+ * the relay is asked again as soon as there is another one. Waiting for the
+ * next retry instead left up to three seconds in which the server could
+ * start over, and what its room had decided about this peer's ships since
+ * the drop (#354, disowned) was never heard.
+ *
  * `request` names the reconstruction (rollback_protocol.ts joinRequest): a
  * reply to another one is ignored. Such a reply was built before this peer's
  * latest records were logged, and their echoes have come and gone by the time
@@ -139,15 +145,11 @@ export function requestCatchUp(
                     && rollbackMessage.request !== id) {
                     return;
                 }
-                clearInterval(retry);
-                clearTimeout(timeout);
-                subscription.unsubscribe();
+                stop();
                 onCatchUp(rollbackMessage);
                 resolve(rollbackMessage);
             } else if (rollbackMessage?.kind === 'joinRefused') {
-                clearInterval(retry);
-                clearTimeout(timeout);
-                subscription.unsubscribe();
+                stop();
                 console.error(`The relay refused the join: ${rollbackMessage.reason}`);
                 onRefused?.(rollbackMessage.reason);
                 resolve(undefined);
@@ -180,12 +182,23 @@ export function requestCatchUp(
         // full catch-up reply (baseline + log, megabytes), and
         // stacking those drowns exactly the slow links that need
         // the retry.
-        const retry = setInterval(request, 3000);
+        let retry = setInterval(request, 3000);
         const timeout = setTimeout(() => {
-            clearInterval(retry);
-            subscription.unsubscribe();
+            stop();
             resolve(undefined);
         }, timeoutMs);
+        subscription.add(communicator.connected.pipe(
+            distinctUntilChanged(), skip(1), filter(connected => connected),
+        ).subscribe(() => {
+            clearInterval(retry);
+            retry = setInterval(request, 3000);
+            request();
+        }));
+        const stop = () => {
+            clearInterval(retry);
+            clearTimeout(timeout);
+            subscription.unsubscribe();
+        };
         request();
     });
 }

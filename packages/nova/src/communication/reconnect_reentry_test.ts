@@ -2031,6 +2031,214 @@ describe('a socket reconnect mid-game (#354)', () => {
             }, SPEC_MS);
     });
 
+    /**
+     * A resync under way as the connection changes. The room's answer and the
+     * new id come close together, and nothing steps while a page is hidden:
+     * whichever is first, the fleet the resync captured goes back in.
+     */
+    describe('a resync around a reconnect', () => {
+        const joins = (peer: Peer) =>
+            peer.host.status().rollbackEvents?.['join'] ?? 0;
+        const resyncing = (peer: Peer) =>
+            (peer.host as unknown as { resyncing: boolean }).resyncing;
+
+        async function expectFleetBack(peer: Peer, others: Peer[],
+            gone: string[] = []) {
+            const from = relay.tick;
+            await step(600);
+            await archive.update();
+            expectInLockstep(peer, from + 120);
+            const after = peer.communicator.uuid;
+            for (const [where, world] of [['archive', archive.archiveWorld],
+                ...[peer, ...others].map(p => [p.name, p.world] as const)] as const) {
+                expect(stamps(world, peer.shipUuid)).withContext(where)
+                    .toEqual({ owner: after, controller: after });
+                expect(stamps(world, 'escort a')).withContext(where)
+                    .toEqual({ owner: after, controller: undefined });
+                // (One each: whatever else is a's would be a double.)
+                expect([...world?.entities ?? []].filter(([, entity]) =>
+                    entity.components.get(MultiplayerData)?.owner === after)
+                    .map(([uuid]) => uuid).sort()).withContext(where)
+                    .toEqual(['escort a', peer.shipUuid]);
+                for (const uuid of gone) {
+                    expect(world?.entities.has(uuid))
+                        .withContext(`${uuid} on ${where}`).toBeFalse();
+                }
+            }
+        }
+
+        async function scene(gate: IdentityGate | boolean,
+            hostOptions: ConstructorParameters<typeof SimulationBridgeHost>[2] = {}) {
+            const a = await makePeer('a', 100, { forwardIdentity: gate, hostOptions });
+            await addEscort(a, 'escort a', 150);
+            await addEscort(a, 'dead escort', 170, 1);
+            const b = await makePeer('b', -100);
+            await step(120);
+            // It dies before the connection does: gone for good.
+            a.client.removeEntity('dead escort');
+            await step(60);
+            return { a, b };
+        }
+
+        it('keeps the fleet when the id comes after the answer', async () => {
+            const gate = new IdentityGate();
+            const { a, b } = await scene(gate);
+            gate.closed = true;
+            await reconnect(a);
+            const before = joins(a);
+            const resync = a.host.resync(true);
+            await until(() => joins(a) > before, 'the answer');
+            await sleep(50);
+            expect(stamps(a.world, a.shipUuid)).toBeUndefined();
+            gate.open();
+            await resync;
+            await expectFleetBack(a, [b], ['dead escort']);
+        }, SPEC_MS);
+
+        it('keeps it when both come between two steps', async () => {
+            const gate = new IdentityGate();
+            const { a, b } = await scene(gate);
+            gate.closed = true;
+            await reconnect(a);
+            const resync = a.host.resync(true);
+            gate.open();
+            await resync;
+            await expectFleetBack(a, [b], ['dead escort']);
+        }, SPEC_MS);
+
+        it('keeps it through a second reconnect before the first one\'s id',
+            async () => {
+                const gate = new IdentityGate();
+                const { a, b } = await scene(gate, { resyncRetryMs: 10 });
+                gate.closed = true;
+                await reconnect(a);
+                const before = joins(a);
+                const resync = a.host.resync(true);
+                await until(() => joins(a) > before, 'the answer');
+                await reconnect(a);
+                await sleep(50);
+                gate.open();
+                await resync;
+                await expectFleetBack(a, [b], ['dead escort']);
+            }, SPEC_MS);
+
+        it('keeps it when the first attempt fails', async () => {
+            const gate = new IdentityGate();
+            const { a, b } = await scene(gate, { resyncRetryMs: 10 });
+            gate.closed = true;
+            await reconnect(a);
+            const host = a.host as unknown as {
+                reconstructFromRoom(...args: unknown[]): Promise<boolean>,
+            };
+            const rebuild = host.reconstructFromRoom.bind(host);
+            let calls = 0;
+            spyOn(host, 'reconstructFromRoom').and.callFake((...args) =>
+                calls++ === 0 ? Promise.reject(new Error('a failed fetch'))
+                    : rebuild(...args));
+            const before = joins(a);
+            const resync = a.host.resync(true);
+            await until(() => joins(a) > before, 'the answer');
+            await sleep(50);
+            gate.open();
+            await resync;
+            await expectFleetBack(a, [b], ['dead escort']);
+        }, SPEC_MS);
+
+        it('keeps it in a room that started over', async () => {
+            const gate = new IdentityGate();
+            const { a, b } = await scene(gate);
+            await stopServer();
+            desyncs = [];
+            reports = [];
+            await startServer(port);
+            gate.closed = true;
+            await reconnect(a);
+            await reconnect(b);
+            const before = joins(a);
+            const resync = a.host.resync(true);
+            await until(() => joins(a) > before, 'the answer');
+            await sleep(50);
+            gate.open();
+            await resync;
+            await expectFleetBack(a, [b], ['dead escort']);
+        }, SPEC_MS);
+
+        it('gives up, and says so, when the id never comes', async () => {
+            const { a } = await scene(false, {
+                identityGraceMs: 50, resyncRetryMs: 10, resyncMaxAttempts: 2,
+            });
+            await reconnect(a);
+            expect(await a.host.resync(true)).toBeFalse();
+            expect(a.host.status().resyncFailed).toBeTrue();
+            expect(a.host.snapshot().resyncFailed).toBeTrue();
+        }, SPEC_MS);
+
+        it('asks again on the new connection, and hears what the old room '
+            + 'made of its ships before the server starts over', async () => {
+            const a = await makePeer('a', 100);
+            await addEscort(a, 'escort a', 150);
+            await addOwnedShip(a, 'npc a', 400);
+            const b = await makePeer('b', -100);
+            await step(120);
+            // (The timed retry would come some time in the outage or after it.
+            // Here it is out of the way.)
+            const every = globalThis.setInterval;
+            spyOn(globalThis, 'setInterval').and.callFake(((
+                fn: () => void, ms?: number) =>
+                every(fn, ms === 3000 ? 600_000 : ms)) as typeof setInterval);
+            // The request is lost with the connection.
+            const close = halfOpen(a);
+            void a.host.resync(true);
+            close();
+            await reconnect(a);
+            const deadline = Date.now() + 10_000;
+            while ((a.host.status().rollbackEvents?.['disowned'] ?? 0) === 0
+                && Date.now() < deadline) {
+                await step(1);
+            }
+            expect(resyncing(a)).toBeFalse();
+            expect(stamps(a.world, 'npc a'))
+                .toEqual({ owner: undefined, controller: undefined });
+
+            await stopServer();
+            desyncs = [];
+            reports = [];
+            await startServer(port);
+            await reconnect(a);
+            await reconnect(b);
+            await expectFleetBack(a, [b], ['npc a']);
+        }, SPEC_MS);
+
+        /** The client takes the ship in (client/docking.ts) in the frame
+         * pump, whatever the host is doing. */
+        for (const [when, dock] of [
+            ['just before the re-entry', async (peer: Peer) => {
+                peer.client.removeEntity(peer.shipUuid);
+                peer.host.step();
+            }],
+            ['while the room is rebuilt', async (peer: Peer) => {
+                peer.host.step();
+                expect(resyncing(peer)).toBeTrue();
+                peer.client.removeEntity(peer.shipUuid);
+            }],
+        ] as const) {
+            it(`does not put back a ship that docked ${when}`, async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                const b = await makePeer('b', -100);
+                await step(120);
+                const { after } = await reconnect(a);
+                await dock(a);
+                await step(300);
+                await archive.update();
+                for (const world of [a.world, b.world, archive.archiveWorld!]) {
+                    expect(world.entities.has(a.shipUuid)).toBeFalse();
+                    expect(stamps(world, 'escort a')?.owner).toBe(after);
+                }
+            }, SPEC_MS);
+        }
+    });
+
     describe('the reconnect token', () => {
         interface Connection {
             name: string;

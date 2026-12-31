@@ -229,9 +229,12 @@ const MAX_REFUSAL_REENTRIES = 3;
 /**
  * How long a refusal naming an identity this host has never held waits for
  * that identity to be forwarded (it is normally milliseconds behind the
- * socket) before the failure is reported (#354, handleRefusal).
+ * socket) before the failure is reported (#354, handleRefusal). A resync
+ * waits as long for the id of a new connection (identityLearned).
  */
 const IDENTITY_GRACE_MS = 5_000;
+/** How often identityLearned looks for it. */
+const IDENTITY_POLL_MS = 20;
 
 /**
  * One of this peer's own entities, captured for a re-entry (#354): its
@@ -610,6 +613,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private disconnectFleet?: Map<string, CapturedEntity>;
     private diedSinceDisconnect = new Set<string>();
     private wasConnected = false;
+    /** The id this peer had on the connection it lost last. */
+    private lostPeerId?: string;
+    /** The room answered the last joinRequest on a new connection whose id
+     * this peer had not learned (identityLearned). */
+    private answeredUnderUnknownId = false;
     private reinsertionInFlight = false;
     /** The identity changed while a resync was running: run another once
      * it ends, so the rejoin happens under the new id. */
@@ -1371,6 +1379,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // in-flight echoes must not move anything.
                 this.sentRecords.clear();
                 this.unconfirmedRecords.clear();
+                this.answeredUnderUnknownId = this.wasConnected
+                    && communicator.uuid === this.lostPeerId;
                 if (this.joinInFlight && !this.resyncing
                     && communicator.uuid !== undefined) {
                     // Nothing in the room is this peer's yet, so an identity
@@ -2327,7 +2337,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 this.restoreGenesis();
                 try {
                     const rejoined = await this.reconstructFromRoom(
-                        this.resyncJoinTimeoutMs, { fresh: true });
+                        this.resyncJoinTimeoutMs, { fresh: true })
+                        && await this.identityLearned();
                     if (this.resyncFailed) {
                         // An identity give-up ended the session while the
                         // reconstruction ran: it stays ended.
@@ -2347,6 +2358,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 }
             }
         } finally {
+            if (!this.resyncFailed) {
+                // An id that came since the last step (steps can be further
+                // apart than a round trip): the last moment the captured
+                // fleet is at hand (reenter).
+                this.noteIdentity();
+            }
             this.resyncing = false;
             this.preResyncFleet = undefined;
             if (this.resyncAgain) {
@@ -2376,6 +2393,29 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.logRollbackEvent('identityChanged');
         this.reenter();
+    }
+
+    /**
+     * Whether a resync that rejoined the room may end. Every connection has a
+     * new id, learned only after `connected` (communicator_client.ts), and
+     * the room let go of this peer's fleet with the old one. If it answered
+     * on a connection whose id is not known yet, the world just rebuilt has
+     * no fleet, and the captured one must be kept until the id comes and it
+     * is put back (reenter). An id that does not come within the grace, or a
+     * connection that goes down first, makes this a failed attempt.
+     */
+    private async identityLearned(): Promise<boolean> {
+        const since = Date.now();
+        while (this.answeredUnderUnknownId && !this.resyncFailed
+            && this.world.resources.get(CommunicatorResource)?.uuid
+                === this.lostPeerId) {
+            if (!this.wasConnected
+                || Date.now() - since > this.identityGraceMs) {
+                return false;
+            }
+            await new Promise(resolve => setTimeout(resolve, IDENTITY_POLL_MS));
+        }
+        return true;
     }
 
     /** Whether `peerId` is one of this peer's own ids other than `current`. */
@@ -2450,6 +2490,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.disconnectFleet = this.resyncing
                 ? this.preResyncFleet : this.captureOwnFleet();
             this.diedSinceDisconnect.clear();
+            this.lostPeerId =
+                this.world.resources.get(CommunicatorResource)?.uuid;
         }
         this.wasConnected = connected;
     }
@@ -2459,7 +2501,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * encoded as an insertion record carries it (peer-local markers
      * stripped), each marked fleet or not (peer_departure.ts). Player
      * ships first — escorts' formations and fighters' bays name them —
-     * then by uuid.
+     * then by uuid. Not one whose removal is waiting in the input queue: the
+     * client has taken it out already (removeEntity).
      */
     private captureOwnFleet(): Map<string, CapturedEntity> {
         const fleet = new Map<string, CapturedEntity>();
@@ -2469,8 +2512,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         const fleetUuids = new Set(classifyPeerDeparture(this.world.entities,
             id => this.ownPeerIds.has(id)).fleet);
+        const removed = new Set(this.pendingInputs.map(input =>
+            input.kind === 'removeEntity' ? input.uuid : undefined));
         const own = [...this.world.entities].filter(([uuid, entity]) =>
-            uuid !== 'singleton'
+            uuid !== 'singleton' && !removed.has(uuid)
             && entityStamps(entity).some(id => this.ownPeerIds.has(id)));
         const controlled = (entity: Entity) =>
             entity.components.has(ControlledByComponent) ? 0 : 1;
@@ -3218,7 +3263,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         this.schedule({ kind: 'addEntity', uuid, entity });
     }
 
+    /** Takes a ship out of the world for the client to hold (a docking, a
+     * gate's carried escorts). A re-entry that captured it must not put it
+     * back: it would be in space and in the client's hands. */
     removeEntity(uuid: string) {
+        for (const captured of [this.reinsertions, this.queuedReinsertions,
+            this.preResyncFleet, this.disconnectFleet]) {
+            captured?.delete(uuid);
+        }
         this.schedule({ kind: 'removeEntity', uuid });
     }
 
