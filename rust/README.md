@@ -84,6 +84,8 @@ rust/
   ts_harness/own_checkout.mjs the TS played against is this checkout's, or nothing starts; --check: every script asks it first
   ts_harness/flying.mjs       the moments of shots, beams and blasts that scene_baselines.mjs --at flying joins at
   ts_harness/late_log.mjs, stale_fuzz.mjs  a log that changes while the room runs: records come late, snapshots go stale (late_room.mjs: what they share)
+  ts_harness/tick_records.mjs a log given one tick at a time, as the game does (`set_records`), late and with what is not true for a while, against the whole log
+  ts_harness/replay_difference.mjs  what both engines at once found in a game (comparing_core.ts writes it), played again on both, natively or `--wasm`
   ts_harness/random_room.mjs  a room at random with pilots replaced, doubled and removed on the tick of their inputs, for tiny.sh
   ts_harness/near_check.mjs, near_rooms.mjs  the rocks near a fuse, counted against a plain walk over all: any bundle, and random rooms made for it
   ts_harness/small_room.mjs   a small room of its own for replay_rooms.mjs, for the plants; --moved: with a pilot who moves over into a prize, and baselines

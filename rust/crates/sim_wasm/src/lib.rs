@@ -945,6 +945,80 @@ mod tests {
         }
     }
 
+    fn give(records: &serde_json::Value) -> u32 {
+        let text = records.to_string();
+        unsafe { set_records(text.as_ptr(), text.len()) }
+    }
+
+    /// The log's records given one tick after another, some of them only after a way without them, and what is not the next tick's.
+    #[test]
+    fn records_one_tick_at_a_time_are_the_log() {
+        let g = fixture::good("mission_accept");
+        let mut inputs = g.inputs.clone();
+        let of = |inputs: &mut serde_json::Value, t: u32| -> serde_json::Value {
+            fixture::records(inputs).iter().filter(|r| r["tick"] == t).cloned().collect()
+        };
+        room();
+        let want: Vec<u32> = (0..60).map(|t| {
+            assert_eq!((apply_player_records(t), step()), (0, 0), "{}", why());
+            digest()
+        }).collect();
+        let none = serde_json::json!([]);
+        room();
+        let mut empty = inputs.clone();
+        fixture::records(&mut empty).clear();
+        let empty = empty.to_string();
+        assert_eq!(unsafe { load_inputs(empty.as_ptr(), empty.len()) }, 0, "{}", why());
+        assert_eq!(snapshot(8), 0);
+        let mut given = 0;
+        for t in 0..60 {
+            let records = of(&mut inputs, t);
+            if records != none {
+                // (Two ticks without them, and back.)
+                given += 1;
+                let before = digest();
+                for _ in 0..2 {
+                    assert_eq!((apply_as_ts(), step()), (0, 0), "{}", why());
+                }
+                assert_eq!((restore(8), digest()), (0, before));
+                assert_eq!(give(&of(&mut inputs, t).as_array().unwrap().iter().cloned().map(|mut r| { r["tick"] = (t + 1).into(); r }).collect()), 1);
+                assert!(why().starts_with("records of other ticks than"), "{}", why());
+                assert_eq!((give(&records), digest()), (0, before), "{}", why());
+            }
+            assert_eq!(apply_as_ts(), 0, "{}", why());
+            assert_eq!((give(&none), why().as_str()), (1, "records between a tick's inputs and its step"));
+            assert_eq!((apply_as_ts(), step(), snapshot(8)), (1, 0, 0));
+            assert_eq!(digest(), want[t as usize], "tick {t}");
+        }
+        assert!(given > 1);
+    }
+
+    /// An input that TypeScript takes and this engine does not: the tick is not begun, and without it all goes on.
+    #[test]
+    fn an_input_dropped_here_alone_refuses_the_tick() {
+        let g = fixture::good("mission_accept");
+        let mut inputs = g.inputs.clone();
+        let mut odd = fixture::ships(&mut inputs)[0].1.clone();
+        odd["components"].as_array_mut().unwrap().retain(|c| !["ControlledBy", "DeathAIComponent"].contains(&c[0].as_str().unwrap()));
+        let records = |uuids: [&str; 2]| serde_json::json!([{"tick": 10, "peerId": "p-ann", "seq": 9000, "inputs": [
+            {"kind": "removeEntity", "uuid": uuids[0]}, {"kind": "addEntity", "uuid": uuids[1], "entity": odd}]}]);
+        room();
+        let want = run(0..20, true);
+        for saved in [true, false] {
+            room();
+            let at = run(0..10, saved)[9];
+            let pending = with_or(0, |e| e.scene.world.outbox.out.len());
+            assert_eq!(give(&records(["nobody", "odd"])), 0, "{}", why());
+            for _ in 0..2 {
+                assert_eq!(apply_as_ts(), 1);
+                assert!(why().starts_with("addEntity: odd: "), "{}", why());
+                assert_eq!((digest(), dropped_count(), with_or(0, |e| e.scene.world.outbox.out.len())), (at, 0, pending));
+            }
+            assert_eq!(give(&serde_json::json!([])), 0, "{}", why());
+            assert_eq!(run(10..20, saved), want[10..]);
+        }
+    }
+
     /// It would hold half a tick (and the encoder takes no pending events).
     #[test]
     fn no_snapshot_between_the_inputs_and_the_step() {
