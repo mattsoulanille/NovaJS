@@ -2352,6 +2352,51 @@ describe('a socket reconnect mid-game (#354)', () => {
             expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
         }, SPEC_MS);
 
+        /** The escort goes into a's world while a is offline, and then dies
+         * there, or is taken in by the client. */
+        const goesInOfflineAnd = async (a: Peer, end: 'dies' | 'is taken in') => {
+            for (let i = 0; i < 200 && !a.world.entities.has('escort a'); i++) { await step(1); }
+            expect(a.world.entities.has('escort a')).withContext('went in').toBeTrue();
+            if (end === 'dies') {
+                a.world.emit(DeathEvent, a.world.resources.get(TimeResource)!, ['escort a']);
+            } else {
+                a.client.removeEntity('escort a');
+            }
+            await step(5);
+            expect(a.world.entities.has('escort a')).withContext(end).toBeFalse();
+            expect(a.socket.connected.value).withContext('still offline').toBeFalse();
+            await reconnect(a);
+            await settle();
+            expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(
+                end === 'dies' ? ['escort a', 'ship a'] : ['ship a']);
+            expect(mineIn(a.world, a.communicator.uuid)).toEqual(
+                mineIn(archive.archiveWorld, a.communicator.uuid));
+        };
+        for (const end of ['dies', 'is taken in'] as const) {
+            it('goes by what became of an escort whose re-insertion was still '
+                + `waiting at the drop: it ${end}`, async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                await step(120);
+                await reconnect(a);
+                a.host.step();
+                await until(() => !resyncing(a), 'the room');
+                expect(a.world.entities.has('escort a')).toBeFalse();
+                expect(a.host['reinsertions'].has('escort a')).toBeTrue();
+                halfOpen(a); a.socket.disconnect();
+                await goesInOfflineAnd(a, end);
+            }, SPEC_MS);
+
+            it('goes by what became of an escort that lifted off offline: it '
+                + end, async () => {
+                const a = await makePeer('a', 100);
+                await step(120);
+                halfOpen(a); a.socket.disconnect();
+                await addEscort(a, 'escort a', 150);
+                await goesInOfflineAnd(a, end);
+            }, SPEC_MS);
+        }
+
         it('takes out an escort by its old id that waits under a fresh one', async () => {
             const a = await makePeer('a', 100);
             const old = `${SYSTEM}:npc:7`;

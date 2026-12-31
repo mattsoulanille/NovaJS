@@ -606,6 +606,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * fleet ship that dies from then on is noted, and the re-entry
      * restores those from the disconnect-time capture. A ship destroyed
      * BEFORE the disconnect is in neither capture and stays destroyed.
+     * One that was still on its way in at the drop (a re-entry's fleet, a
+     * lift-off) is captured as it goes in (noteInsertedSinceDrop).
      * (Player ships never leave the world on death — they respawn,
      * death_plugin.ts PlayerDeathSystem — so in practice this is the
      * escorts and the fighters.)
@@ -1013,6 +1015,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                             input => this.restampInput(input, peerId)),
                 };
                 this.addRecord(tick, record);
+                this.noteInsertedSinceDrop(record.inputs);
                 this.sentRecords.set(record.seq!, tick);
                 // (Only a record carrying our id can be recognised in
                 // its echo.)
@@ -2523,6 +2526,27 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.disconnectFleet = fleet;
         }
         this.wasConnected = connected;
+    }
+
+    /**
+     * `inputs` were just recorded. What they put in after a drop was in no
+     * world to be captured from then, and can die before the re-entry like
+     * any other ship of the fleet: it joins the disconnect-time capture as
+     * it goes in.
+     */
+    private noteInsertedSinceDrop(inputs: SimulationInput[]) {
+        if (!this.disconnectFleet
+            || !inputs.some(input => input.kind === 'addEntity')) {
+            return;
+        }
+        const own = this.captureOwnFleet();
+        for (const input of inputs) {
+            const captured = input.kind === 'addEntity'
+                ? own.get(input.uuid) : undefined;
+            if (input.kind === 'addEntity' && captured) {
+                this.disconnectFleet.set(input.uuid, captured);
+            }
+        }
     }
 
     /**
