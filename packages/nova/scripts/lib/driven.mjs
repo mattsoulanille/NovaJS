@@ -207,12 +207,57 @@ const CORES = real => `
     import { engineCore as make } from ${JSON.stringify(real)};
     import { EngineSaysNo } from '../rust_engine/engine_calls.js';
     const { refuse } = self.drivenPlan;
+    // The exports of each wasm that is started, one of which may break or say no
+    // (refuse.call). In one that broke, nothing works any more.
+    const instantiate = WebAssembly.instantiate.bind(WebAssembly);
+    let calls = 0;
+    WebAssembly.instantiate = async (...args) => {
+        const { exports: real } = await instantiate(...args);
+        let broken = false, said;
+        const instance = { exports: {}, breaks: () => { broken = true; } };
+        const turn = (name, args) => {
+            if (name !== refuse?.call || (refuse.system ?? self.driven.loading) !== self.driven.loading) { return false; }
+            // (Before it plays anything it is asked with a room of all that the game has.)
+            if (name === 'load_room' && refuse.part !== 'game'
+                && new TextDecoder().decode(new Uint8Array(real.memory.buffer, ...args)).includes('"all of the game"')) { return false; }
+            return ++calls === (refuse.nth ?? 1);
+        };
+        for (const [name, value] of Object.entries(real)) {
+            instance.exports[name] = typeof value !== 'function' ? value : (...args) => {
+                if (broken) { throw new WebAssembly.RuntimeError('memory access out of bounds (made up)'); }
+                if (said !== undefined && name === 'last_str') { return said[0]; }
+                if (said !== undefined && name === 'last_len') { return said[1]; }
+                if (name !== 'dealloc') { said = undefined; }
+                if (!turn(name, args)) { return value(...args); }
+                self.driven.tell({ refused: self.driven.host?.rollback.tick ?? 0, how: refuse.how, call: name, at: Date.now() });
+                if (refuse.how === 'trap') {
+                    broken = true;
+                    throw new WebAssembly.RuntimeError('unreachable (made up)');
+                }
+                const text = new TextEncoder().encode(refuse.says ?? 'made up for this check');
+                said = [real.alloc(text.length), text.length];
+                new Uint8Array(real.memory.buffer).set(text, said[0]);
+                return 1;
+            };
+        }
+        return instance;
+    };
     export async function engineCore(...args) {
+        self.driven.loading = [...args[1].resources].find(([{ name }]) => name === 'SystemIdResource')?.[1];
         const engine = await make(...args);
         if (!engine.makeCore) { return engine; }
         return { makeCore: options => {
             const core = engine.makeCore(options);
             const rust = core.rust ?? core;
+            // The comparison begins another part of its history: how long that took.
+            const partHistory = core.partHistory?.bind(core);
+            if (partHistory) {
+                core.partHistory = () => {
+                    const last = core.parts.at(-1), from = performance.now();
+                    partHistory();
+                    if (core.parts.at(-1) !== last) { self.driven.tell({ part: core.parts.at(-1).from, ms: performance.now() - from, at: Date.now() }); }
+                };
+            }
             const { calls } = rust, { exports } = calls;
             self.driven.memory = exports.memory;
             let fired = false;
@@ -220,10 +265,13 @@ const CORES = real => `
                 if (refuse && !fired && self.driven.refuseAt !== undefined && rust.tick + 1 >= self.driven.refuseAt) {
                     fired = true;
                     self.driven.tell({ refused: rust.tick, how: refuse.how, at: Date.now() });
-                    if (refuse.how === 'trap') { throw new WebAssembly.RuntimeError('unreachable (made up)'); }
+                    if (refuse.how === 'trap') {
+                        calls.instance.breaks();
+                        throw new WebAssembly.RuntimeError('unreachable (made up)');
+                    }
                     // (A refused tick is void: the engine is where it was before the tick's inputs.)
                     calls.check(exports.restore(rust.ring.at(-1).slot));
-                    throw new EngineSaysNo('made up for this check');
+                    throw new EngineSaysNo(refuse.says ?? 'made up for this check');
                 }
                 return exports.step();
             } } });
@@ -233,7 +281,8 @@ const CORES = real => `
 
 /** The build's simulation worker, driven as `plan` says: `grid` (0: as the
  * build's), `first`, `refuse` ({ how: 'no' | 'trap', on?: an input's kind, system?, nth?,
- * after?: ticks after it, tick?: or this very tick }). */
+ * after?: ticks after it, tick?: or this very tick, call?: or the nth call of
+ * that export of the wasm, says?: in these words }). */
 export async function drivenWorker(plan) {
     const wrapped = new Map([['simulation_bridge_host.js', HOST], ['engine_cores.js', CORES]]);
     const built = await esbuild.build({
@@ -291,6 +340,7 @@ export async function drivenWorker(plan) {
                     channel.postMessage({ cost: self.driven.cost });
                     self.driven.cost = { ticks: 0, ms: 0, most: 0 };
                 }
+                if (data.resync) { void self.driven.host.resync(true); }
                 if (data.where) {
                     const { host } = self.driven;
                     channel.postMessage({ where: new Map(host.core.encodedEntity(host.own)?.components).get('MovementState')?.position ?? null });
@@ -343,6 +393,7 @@ function prepare(player) {
         channel.postMessage({ gate, awaits });
     };
     window.refuseNow = () => channel.postMessage({ refuseNow: true });
+    window.resync = () => channel.postMessage({ resync: true });
     window.spawn = ships => channel.postMessage({ spawn: ships });
     const ask = what => new Promise(resolve => {
         channel.addEventListener('message', function answer({ data }) {
@@ -505,6 +556,14 @@ export async function drivenSession(browser, server, { engine, worker, query = '
             await session.slot(slots);
             return Number(tick);
         },
+        /** Takes the room from the server anew, and goes on at a multiple of ten slots after it. */
+        async resync() {
+            const before = await page.evaluate(() => { window.gate(Infinity); window.resync(); return window.told.length; });
+            const tick = await (await page.waitForFunction(before => window.told.findLast((m, i) => i >= before && m.done)?.resynced,
+                { timeout: 25000, polling: 'raf' }, before)).jsonValue();
+            session.at = (Math.floor(tick / GRID / 10) + 1) * 10;
+            await session.slot(0);
+        },
         /** In the background for `slots`, and two more to be back; how many
          * checkpoints the worker came to meanwhile. */
         async hidden(slots) {
@@ -601,7 +660,7 @@ export async function drivenSession(browser, server, { engine, worker, query = '
  */
 export function hitch({ told, frames }) {
     // (An engine that refuses by itself says nothing here: then from the way back on.)
-    const refused = told.find(m => m.refused !== undefined || m.resync !== undefined);
+    const refused = told.find(m => m.refused !== undefined) ?? told.find(m => m.resync !== undefined);
     if (!refused) { return undefined; }
     const again = told.find(m => m.resynced !== undefined && m.at >= refused.at);
     let gap = 0;
@@ -611,7 +670,7 @@ export function hitch({ told, frames }) {
     const shown = frames.findLast(([at]) => at <= refused.at)?.[1];
     const on = frames.find(([at, tick]) => at > refused.at && tick > shown);
     const still = on && on[0] - refused.at;
-    return { tick: refused.refused ?? refused.resync, again: again && again.at - refused.at, still, gap };
+    return { ...(refused.call ? { call: refused.call } : {}), tick: refused.refused ?? refused.resync, again: again && again.at - refused.at, still, gap };
 }
 
 /** What the server noticed: its incident folders, and what it said of any. */
