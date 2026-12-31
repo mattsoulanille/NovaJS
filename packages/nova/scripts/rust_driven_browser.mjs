@@ -5,7 +5,7 @@
  * hash and the save at the end have to be the same.
  *
  *   [PORT=17600] [OUT=<dir>] [ENGINES=ts,rust,both]
- *       node scripts/rust_driven_browser.mjs trade|travel|fight|wreck|gates|company
+ *       node scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|company|wander
  *   (from packages/nova, after `npm run build` and `npm run build:rust`)
  *
  * An engine in ENGINES can be made to give up on the way, after which the
@@ -20,7 +20,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checks, engineAnswers, launch, records, wait, words, workFolder } from './lib/rust_switch.mjs';
 import { delayProxy } from './lib/delay_proxy.mjs';
-import { compare, drivenServer, drivenSession, drivenWorker, hitch, incidents, sameRoom } from './lib/driven.mjs';
+import { BIG_GAME, compare, drivenServer, drivenSession, drivenWorker, hitch, incidents, sameRoom } from './lib/driven.mjs';
+import { wander } from './lib/wander.mjs';
 
 const PORT = Number(process.env.PORT ?? 17600);
 const OUT = process.env.OUT;
@@ -64,6 +65,7 @@ const SCENARIOS = {
         };
         const leave = async () => {
             await s.click('Button:Leave');
+            await s.asks('addEntity');
             await s.after('addEntity', 1);
         };
         await s.hold(['ArrowUp', 'ArrowLeft'], 1);
@@ -114,6 +116,72 @@ const SCENARIOS = {
         await shot('moon');
         await leave();
         await shot('left');
+    } },
+
+    /** Flies a mission to its end and is paid, then trades the ship for another
+     * and flies that. */
+    errand: { seed: 59011, query: '&system=nova:128&ship=nova:130&twice', async play(s, shot) {
+        const { page } = s;
+        const pilot = async () => {
+            await page.evaluate(() => window.novaSaveNow());
+            return JSON.parse((await records(page))['novajs:save']).data;
+        };
+        const land = async stellar => {
+            await page.evaluate(id => window.novaAutopilot.navigateTo(`planet ${id}`), stellar);
+            await s.after('removeEntity', 1);
+        };
+        const leave = async () => {
+            await s.click('Button:Leave');
+            await s.asks('addEntity');
+            await s.after('addEntity', 1);
+        };
+        await land('nova:128');
+        await s.press('KeyN');
+        await s.slot();
+        await s.press('KeyA');
+        await s.slot();
+        await s.click('Button:Okay');
+        await s.slot();
+        if (await s.kind() === 'landed') { await s.press('Escape'); }
+        await s.slot();
+        const before = await pilot();
+        await leave();
+        await land('nova:129');
+        await shot('there');
+        await leave();
+        await land('nova:128');
+        // Its end is told, and the pay is in the pilot's hands.
+        await s.mark('pay');
+        await shot('paid');
+        await s.click('Button:Okay');
+        await s.slot();
+        const after = await pilot();
+        check(before.missions.length === 1 && after.missions.length === 0 && after.credits > before.credits,
+            `${s.name}: a mission is done and paid (${before.credits} to ${after.credits})`);
+        await s.press('KeyS');
+        await s.slot();
+        // (The shipwright has a mission to give.)
+        await s.click('Button:No');
+        await s.slot();
+        await s.click('Corsair');
+        await s.slot();
+        await s.press('KeyB');
+        await s.slot();
+        await shot('named');
+        await s.mark('ship');
+        await s.slot();
+        await s.press('Enter');
+        await s.slot();
+        await shot('bought');
+        await s.click('Button:Done');
+        await s.slot();
+        await leave();
+        check((await s.ships()).find(x => x.mine).ship === 'nova:129', `${s.name}: flies the ship that it bought`);
+        await s.press('KeyR');
+        await s.hold(['KeyA', 'ArrowUp', 'Space'], 3);
+        await shot('flies');
+        await land('nova:128');
+        await leave();
     } },
 
     /** Jumps into the raiders' system at twice the speed, and is shot at there
@@ -177,6 +245,7 @@ const SCENARIOS = {
         await s.press('Escape');
         await s.slot();
         await s.click('Button:Leave');
+        await s.asks('addEntity');
         await s.after('addEntity', 1);
         await shot('hired');
         await jump(s, shot, 'nova:129');
@@ -208,6 +277,12 @@ const SCENARIOS = {
         check(played >= 4, `${s.name}: a hidden page plays on (${played} checkpoints in 6 s)`);
         await shot('seen_again');
     } },
+
+    /** Finds its own way through SYSTEMS systems of any game: with DATA=<the
+     * folder of Nova Files and Plug-ins>, of that one. (Its output then tells of
+     * that data: OUT and the output belong outside the repository.) */
+    wander: { seed: Number(process.env.SEED ?? 59011), ...BIG_GAME, query: '&twice', play: (s, shot) => wander(s, shot, {
+        systems: Number(process.env.SYSTEMS ?? 4), note: text => console.log(`${s.name}: ${text}`) }) },
 
     /** Another player in the room, on the standard engine and a bad connection,
      * whose inputs come late: both have the same room at every checkpoint. (On no
@@ -252,9 +327,9 @@ function planned(name) {
 async function play(name, port) {
     const scenario = SCENARIOS[NAME];
     const { engine, refuse, mark, faulty } = planned(name);
-    const server = await drivenServer(work, port, scenario.seed);
+    const server = await drivenServer(work, port, scenario.seed, { data: process.env.DATA, speedGrid: scenario.speedGrid });
     const s = await drivenSession(browser, server, { engine, query: scenario.query,
-        answers: faulty ? engineAnswers(process.env.FAULTY) : {}, worker: await drivenWorker({ refuse, ...(scenario.grid === 0 ? { grid: 0 } : {}) }) });
+        answers: faulty ? engineAnswers(process.env.FAULTY) : {}, worker: await drivenWorker({ refuse, ...(scenario.first ? { first: scenario.first } : {}), ...(scenario.grid === 0 ? { grid: 0 } : {}) }) });
     // (A slot of its own: it takes long.)
     const shot = async at => {
         if (OUT) { await s.page.screenshot({ path: path.join(OUT, `${NAME}_${name.replace('/', '-')}_${at}.png`) }); }

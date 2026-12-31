@@ -34,6 +34,9 @@ export const GRID = 60;
 export const FIRST = 360;
 /** A room's change to twice the speed. */
 const SPEED_GRID = 240;
+/** The same for a game whose first load may take many seconds: { first } for the
+ * worker, { speedGrid } for the server. */
+export const BIG_GAME = { first: 960, speedGrid: 720 };
 /** How late the server still takes a record on its tick: a second is short on
  * a busy computer. (With more, a client at twice the speed waits for the room.) */
 const SETTLE_MS = 2000;
@@ -78,14 +81,20 @@ const HOST = real => `
             // a gate its place and shield then, to a tick (the arrival gives it a
             // place).
             const arrives = input.kind === 'addEntity' && input.entity.components.some(([name]) => name === 'GateArrival');
-            for (const [name, value] of input.kind === 'addEntity' ? input.entity.components : []) {
+            for (const component of input.kind === 'addEntity' ? input.entity.components : []) {
+                const [name, value] = component;
                 if (name === 'MovementState') {
-                    value.rotation.angle = Math.round(value.rotation.angle * 1e5) / 1e5;
+                    value.rotation.angle = this.docked ? 0 : Math.round(value.rotation.angle * 1e5) / 1e5;
                     for (const axis of ['x', 'y']) { value.position[axis] = arrives ? 0 : Math.round(value.position[axis] * 1e6) / 1e6; }
                 }
                 if (name === 'Shield' && arrives) { value.current = Math.floor(value.current); }
+                // (A ship bought there has the page's time as that of its last shot.)
+                if (name === 'ProjectileFireTime' && this.docked) { component[1] = 0; }
                 if (name === 'CarriedClock' && value.leftAt !== undefined) { value.leftAt = Math.floor(value.leftAt / 10000) * 10000; }
             }
+            if (input.kind === 'addEntity' && input.entity.components.some(([name]) => name === 'ControlledBy')) { this.own = input.uuid; }
+            if (input.kind === 'removeEntity') { this.docked = true; }
+            this.tell({ asked: input.kind });
             if (grid > 0) { this.waiting.push(input); } else { super.schedule(input); }
         }
         /** Flies the ship \`self.driven.helm.ship\` alongside \`.to\`, by what the core says of both, and boards it. */
@@ -132,14 +141,17 @@ const HOST = real => `
                 const { helm } = self.driven;
                 const steered = helm && tick >= helm.from && !this.resyncing && !this.joinInFlight;
                 const { gate } = self.driven;
-                if (tick >= gate) {
+                // (The page has a slot to take a ship that has landed out of the room, however late in one it did.)
+                const comes = this.waiting.some(({ kind }) => kind === 'removeEntity');
+                if (this.landed !== undefined && !comes && tick + 1 >= this.landed || tick >= gate) {
                     self.driven.gatedAt ??= Date.now();
                     return;
                 }
-                const chunk = Math.min(left, gate - tick, Math.max(1, next - 1 - tick), steered ? HELM - tick % HELM : Infinity);
+                const chunk = Math.min(left, gate - tick, this.landed !== undefined && !comes ? this.landed - 1 - tick : Infinity, Math.max(1, next - 1 - tick), steered ? HELM - tick % HELM : Infinity);
                 if (steered && tick % HELM === 0) { this.steer(); }
-                if (tick + 1 === next && this.waiting.length > 0 && !this.resyncing && !this.joinInFlight) {
+                if (tick + 1 === next && this.waiting.length > 0 && !this.resyncing && !this.joinInFlight && !(next < this.landed)) {
                     const { waiting } = this;
+                    this.landed = undefined;
                     this.waiting = [];
                     waiting.forEach(input => super.schedule(input));
                 }
@@ -169,7 +181,8 @@ const HOST = real => `
         }
         snapshotUntimed() {
             const frame = super.snapshotUntimed();
-            for (const { name, tick } of frame.events) {
+            for (const { name, tick, entityUuids } of frame.events) {
+                if (name === 'LandEvent' && entityUuids?.includes(this.own) && grid > 0) { this.landed = (Math.floor(tick / grid) + 2) * grid; }
                 this.tell({ event: name, tick });
                 self.driven.happened(name, tick, this.core.systemId);
             }
@@ -365,14 +378,21 @@ function prepare(player) {
     }
 }
 
-/** A server whose uuids are counted and whose rooms all have the seed. */
-export async function drivenServer(work, port, seed) {
+/** A server whose uuids are counted and whose rooms all have the seed, for this
+ * computer alone. `data`: the folder of a game to play instead of the made-up one. */
+export async function drivenServer(work, port, seed, { data, speedGrid = SPEED_GRID } = {}) {
     const preload = path.join(work.dir, 'counted_uuids.mjs');
     fs.writeFileSync(preload, `
         import crypto from 'node:crypto';
         import { registerHooks, syncBuiltinESMExports } from 'node:module';
+        import net from 'node:net';
         import { isMainThread } from 'node:worker_threads';
         if (isMainThread) {
+            const { listen } = net.Server.prototype;
+            net.Server.prototype.listen = function (port, ...rest) {
+                return typeof port === 'object' ? listen.call(this, port, ...rest)
+                    : listen.call(this, port, '127.0.0.1', ...rest.filter(arg => typeof arg === 'function'));
+            };
             let n = 0;
             crypto.randomUUID = () => '5e14e400-0000-4000-8000-' + (++n).toString(16).padStart(12, '0');
             syncBuiltinESMExports();
@@ -382,7 +402,7 @@ export async function drivenServer(work, port, seed) {
                 let source = String(loaded.source);
                 for (const [from, to] of [
                     ['const atTick = this.tick + 1;',
-                        'const atTick = (Math.floor(this.tick / ${SPEED_GRID}) + 1) * ${SPEED_GRID};'],
+                        'const atTick = (Math.floor(this.tick / ${speedGrid}) + 1) * ${speedGrid};'],
                     ['SETTLE_WINDOW_MS = 1000;', 'SETTLE_WINDOW_MS = ${SETTLE_MS};'],
                 ]) {
                     if (!source.includes(from)) { throw new Error('the relay is without "' + from + '" now'); }
@@ -392,8 +412,8 @@ export async function drivenServer(work, port, seed) {
             } });
         }`);
     return await serve(work, port, { env: {
-        NOVA_ROOM_SEED: String(seed), NODE_OPTIONS: `--import=${preload}`,
-    }, data: true });
+        NOVA_ROOM_SEED: String(seed), NODE_OPTIONS: `--import=${preload}`, ...(data ? { NOVA_DATA_PATH: data } : {}),
+    }, data: !data });
 }
 
 /** One player on a page of its own. `engine`: 'rust', 'both' or ''. `port`:
@@ -416,7 +436,7 @@ export async function drivenSession(browser, server, { engine, worker, query = '
         page, engine, complaints, url,
         async enter(more = query) {
             await page.goto(`${url}&enter${more}`, { waitUntil: 'domcontentloaded' });
-            await session.after('addEntity');
+            await session.after('addEntity', 2, undefined, 120000);
             await inSpace(page);
         },
         tick: () => page.evaluate(() => window.simTick()),
@@ -433,6 +453,20 @@ export async function drivenSession(browser, server, { engine, worker, query = '
             await page.evaluate(gate => window.gate(gate), (session.at + 1) * GRID - 1);
             await session.until(session.at * GRID + 3);
         },
+        /** Until the slot is played to its last tick, where the worker waits for
+         * the page: what it shows now is the same in every such session. */
+        async settle() {
+            await session.until((session.at + 1) * GRID - 1);
+            await wait(150);
+            // (The page takes a while over a ship that has landed.)
+            await page.waitForFunction(() => window.novaClientState().kind !== 'landing', { timeout: 20000, polling: 50 });
+        },
+        /** Until the page has asked for `kind`, which it may take a while over;
+         * for when the worker waits for it. */
+        asks: kind => page.waitForFunction(kind => {
+            const found = window.told.findLastIndex(m => m.asked === kind);
+            return found > (window.told.findLastIndex(m => m.record?.inputs.some(input => input.kind === kind)));
+        }, { timeout: 20000, polling: 50 }, kind),
         /** Until the worker has told of `what` once more (in `system`: an escort
          * may enter the one before a slot after its leader), and then on a slot
          * after its tick. */
@@ -480,16 +514,16 @@ export async function drivenSession(browser, server, { engine, worker, query = '
             await session.slot(slots);
             for (const key of keys) { await page.keyboard.up(key); }
         },
-        /** Every visible named thing on the stage, with its middle. */
+        /** Every visible named thing on the stage, with its middle and the named thing it is `on`. */
         stage: pattern => page.evaluate(source => {
             const found = [], wanted = new RegExp(source);
-            (function walk(node) {
+            (function walk(node, on) {
                 if (!node.visible && node !== window.app.stage) { return; }
                 if (wanted.test(node.name ?? '') || (typeof node.text === 'string' && wanted.test(node.text))) {
                     const { x, y, width, height } = node.getBounds();
-                    found.push({ name: node.name, text: node.text, x: x + width / 2, y: y + height / 2 });
+                    found.push({ name: node.name, on, text: node.text, x: x + width / 2, y: y + height / 2 });
                 }
-                node.children?.forEach(walk);
+                node.children?.forEach(child => walk(child, node.name ?? on));
             })(window.app.stage);
             return found;
         }, pattern),
@@ -525,6 +559,12 @@ export async function drivenSession(browser, server, { engine, worker, query = '
                 disabled: c.has('DisabledComponent') || c.has('Disabled'), target: c.get('TargetComponent')?.target,
                 shield: c.get('Shield')?.current, armor: c.get('Armor')?.current,
             }];
+        })),
+        /** The planets and stations, and whether a ship can land there as such. */
+        stellars: () => page.evaluate(() => [...window.displayWorld?.entities ?? []].flatMap(([uuid, entity]) => {
+            const c = new Map([...entity.components].map(([k, v]) => [k.name, v]));
+            const at = c.get('MovementState')?.position, data = c.get('PlanetData');
+            return !data || !at ? [] : [{ uuid, x: at.x, y: at.y, lands: data.flags?.canLand && !data.flags.uninhabited && !data.gate }];
         })),
         kind: () => page.evaluate(() => window.novaClientState().kind),
         told: () => page.evaluate(() => window.told),
