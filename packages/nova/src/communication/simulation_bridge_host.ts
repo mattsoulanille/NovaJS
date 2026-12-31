@@ -2774,7 +2774,6 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         const batch: ReinsertionBatch = [];
         const waitedMs = this.waitedForOldConnection();
-        let oldShipThere = false;
         for (const [uuid, pending] of [...this.reinsertions]) {
             const existing = this.world.entities.get(uuid);
             // Unknown on either side counts as another timeline: a fresh id
@@ -2806,9 +2805,6 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                             + 'room still holds it under this peer\'s old '
                             + 'identity');
                         this.reinsertions.delete(uuid);
-                    } else {
-                        oldShipThere ||= existing.components.has(
-                            ControlledByComponent);
                     }
                     continue;
                 }
@@ -2837,13 +2833,25 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             });
         }
         // (Its removePeer would take the escorts of the ship of that name,
-        // whoever owns them.)
-        if (batch.length === 0 || oldShipThere) {
+        // whoever owns them. That ship may not be one that waits here: its
+        // player has docked with it, and the room never heard.)
+        if (batch.length === 0 || (waitedMs <= REINSERTION_HOLD_MS
+            && this.oldShipThere(current))) {
             return;
         }
         this.reinsertionInFlight = true;
         void this.reinsertBatch(batch).finally(() => {
             this.reinsertionInFlight = false;
+        });
+    }
+
+    /** Whether the room still has a player ship of this peer's old
+     * connections. */
+    private oldShipThere(current: string): boolean {
+        return [...this.world.entities.values()].some(({ components }) => {
+            const controller = components.get(ControlledByComponent)?.peerId;
+            return controller !== undefined
+                && this.isStaleOwnId(controller, current);
         });
     }
 

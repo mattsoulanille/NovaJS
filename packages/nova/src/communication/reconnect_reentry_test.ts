@@ -2612,9 +2612,11 @@ describe('a socket reconnect mid-game (#354)', () => {
         }, SPEC_MS);
 
         /** The connection goes half-open and a is back on a new one, without
-         * the token that would retire it. Returns its close. */
-        const backBeside = async (a: Peer) => {
+         * the token that would retire it. What a does `meanwhile` is lost.
+         * Returns the old one's close. */
+        const backBeside = async (a: Peer, meanwhile?: () => void) => {
             const close = halfOpen(a);
+            meanwhile?.();
             a.communicator['reconnectToken'] = undefined;
             const { before } = await reconnect(a);
             const held = () => relay['roomPeers']().has(before);
@@ -2624,6 +2626,27 @@ describe('a socket reconnect mid-game (#354)', () => {
                 await until(() => !held(), 'gone');
             };
         };
+
+        it('puts back no escort while the room still has the old ship of a '
+            + 'player who has docked, the docking lost', async () => {
+            const a = await makePeer('a', 100);
+            await addEscort(a, 'escort a', 150);
+            await step(120);
+            // The room loses the escort, which returns all the same.
+            serverInputs([{ kind: 'removeEntity', uuid: 'escort a' }]);
+            const gone = await backBeside(a, () => {
+                a.client.removeEntity(a.shipUuid);
+                a.host.step(1);
+            });
+            await step(120);
+            expect(stamps(a.world, a.shipUuid)).withContext('the old one').toBeDefined();
+            expect(a.host['reinsertions'].has('escort a')).withContext('waits').toBeTrue();
+            await gone();
+            await settle();
+            for (const world of [archive.archiveWorld, a.world]) {
+                expect(mineIn(world, a.communicator.uuid)).toEqual(['escort a']);
+            }
+        }, SPEC_MS);
 
         it('waits as long for the old connection to go when the room is at 2x',
             async () => {
