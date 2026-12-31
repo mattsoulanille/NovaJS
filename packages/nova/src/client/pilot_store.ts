@@ -139,6 +139,23 @@ export const PERSIST_RETRY_MS = 30 * 24 * 60 * 60 * 1000;
 export const RESIDENT_MARKS_KEY = 'novajs:pilotstore:resident';
 const JOURNAL_VERSION = 1;
 
+/**
+ * The fraction of a ms that a tab's sequence numbers all end in: it decides
+ * between two tabs that write in the same ms, the same way for both of them,
+ * the database and the journal, and for everything they write together (a
+ * save and its history). It is never 0, so it never ties with the whole
+ * numbers earlier builds wrote, which compare with these as they are; 2048ths
+ * of a ms are exact in a double until the year 2109. Two tabs get the same one
+ * once in 2047 times; ties between those are as they were without it.
+ */
+export function tabFraction(tabId: string): number {
+    let hash = 0;
+    for (let i = 0; i < tabId.length; i++) {
+        hash = (Math.imul(hash, 31) + tabId.charCodeAt(i)) >>> 0;
+    }
+    return (1 + hash % 2047) / 2048;
+}
+
 /** Where the losing copy of a migration conflict is kept. */
 export function backupKeyFor(key: string, seq: number,
     contested = false): string {
@@ -347,6 +364,7 @@ export class PilotStore implements KeyValueStorage {
     private readonly resident = new Set<string>();
     private readonly migratedKeys: string[] = [];
     private lastSeq = 0;
+    private readonly fraction: number;
     private draining = false;
     private hiding = false;
     private journalWritten = false;
@@ -379,6 +397,7 @@ export class PilotStore implements KeyValueStorage {
         this.now = options.now ?? (() => Date.now());
         this.log = options.log ?? console;
         this.journalKey = `${JOURNAL_KEY_PREFIX}${options.tabId}`;
+        this.fraction = tabFraction(options.tabId);
     }
 
     /**
@@ -680,8 +699,13 @@ export class PilotStore implements KeyValueStorage {
         }
     }
 
+    /**
+     * The next number in the order of writes: the time in ms, or one more
+     * than the last one seen, plus this tab's own fraction of a ms.
+     */
     private nextSeq(): number {
-        this.lastSeq = Math.max(this.now(), this.lastSeq + 1);
+        this.lastSeq = Math.max(this.now(), Math.floor(this.lastSeq) + 1)
+            + this.fraction;
         return this.lastSeq;
     }
 
@@ -1158,7 +1182,7 @@ export class PilotStore implements KeyValueStorage {
 
     private freeBackupKey(key: string, seq: number, contested: boolean):
         string {
-        let n = seq;
+        let n = Math.floor(seq);
         while (this.side.has(backupKeyFor(key, n, false))
             || this.side.has(backupKeyFor(key, n, true))) {
             n++;
@@ -1166,12 +1190,15 @@ export class PilotStore implements KeyValueStorage {
         return backupKeyFor(key, n, contested);
     }
 
-    /** The backups of `key` (not of its sub-keys), newest first. */
+    /**
+     * The backups of `key` (not of its sub-keys), newest first. (An earlier
+     * build can leave one with a fraction in its key.)
+     */
     private backupsOf(key: string): string[] {
         const prefix = `${key}:backup:`;
         return [...this.side.keys()]
             .filter(k => k.startsWith(prefix)
-                && /^\d+(:contested)?$/.test(k.slice(prefix.length)))
+                && /^\d+(\.\d+)?(:contested)?$/.test(k.slice(prefix.length)))
             .sort((a, b) => this.side.get(b)! - this.side.get(a)!
                 || (b < a ? -1 : 1));
     }

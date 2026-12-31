@@ -18,7 +18,7 @@ import {
     isSideKey, MAX_BACKUPS_PER_KEY, PilotStoreBackend, RESIDENT_MARKS_KEY,
     setCurrentPilotStore,
     StorageFullError,
-    storageFullReason, StoreWrite, SureWrite,
+    storageFullReason, StoreWrite, SureWrite, tabFraction,
 } from './pilot_store.js';
 import {
     decodeValue, encodeValue, fallBackWithoutStore, IndexedDbPilotBackend,
@@ -1215,6 +1215,106 @@ describe('the pilot store, when nothing will take a write', () => {
             expect([...local.map.keys()]
                 .filter(k => k.startsWith(JOURNAL_KEY_PREFIX))).toEqual([]);
         });
+});
+
+describe('two tabs that write a key in the same millisecond', () => {
+    const KEY = `${PILOT_SAVE_KEY_PREFIX}t`, HISTORY = historyKeyFor(KEY);
+    const settled = () => new Promise(resolve => setTimeout(resolve, 5));
+
+    async function tabsOf(ids: readonly string[], ms = 4_000_000) {
+        const local = new MemoryLocalStorage(), backend = new MemoryBackend();
+        const hub = new MemoryChannelHub();
+        const open = (tabId: string) => PilotStore.open({ local, backend, tabId,
+            now: () => ms, log: quiet, channel: hub.channel() });
+        return { local, backend, open,
+            stores: await Promise.all(ids.map(open)) };
+    }
+
+    for (const ids of [['A', 'B'], ['B', 'A']]) {
+        for (const first of [0, 1]) {
+            it(`agree with the database on one of them (${ids}, ${first} `
+                + 'commits first)', async () => {
+                    const { local, backend, open, stores } = await tabsOf(ids);
+                    // Twice: in step with each other they tie again.
+                    for (let round = 0; round < 2; round++) {
+                        for (const [i, store] of stores.entries()) {
+                            store.setItem(KEY, `save ${round} of ${ids[i]}`);
+                            store.setItem(HISTORY,
+                                `history ${round} of ${ids[i]}`);
+                        }
+                        await stores[first].flush();
+                        await stores[1 - first].flush();
+                        await settled();
+                        const [save, history] =
+                            [KEY, HISTORY].map(key => backend.value(key));
+                        expect(save).toMatch(`save ${round} of `);
+                        // Not the save of one and the history of the other.
+                        expect(history)
+                            .toBe(save!.replace('save', 'history'));
+                        for (const store of [...stores, await open('C')]) {
+                            expect([store.getItem(KEY), store.getItem(HISTORY)])
+                                .toEqual([save!, history!]);
+                        }
+                    }
+                    expect(local.length).toBe(0);
+                });
+        }
+    }
+
+    it('are ordered the same way by the unload journal', async () => {
+        const values: (string | null)[] = [];
+        for (const closing of ['A', 'B']) {
+            const { backend, open, stores } = await tabsOf(['A', 'B']);
+            const [closes, stays] = closing === 'A' ? stores
+                : [stores[1], stores[0]];
+            backend.hold = true;
+            closes.setItem(KEY, `of ${closing}`);
+            closes.onPageHiding(); // Its write dies with the page.
+            await settled();
+            backend.hold = false;
+            stays.setItem(KEY, closing === 'A' ? 'of B' : 'of A');
+            await stays.flush();
+            const next = await open('next');
+            expect(next.getItem(KEY)).toBe(backend.value(KEY)!);
+            values.push(next.getItem(KEY));
+        }
+        expect(values[0]).toBe(values[1]);
+    });
+
+    it('stay in order with whole numbers, as an earlier build writes them, '
+        + 'and with a clock that went back', async () => {
+            const { backend, open, stores: [store] } = await tabsOf(['A'], 50);
+            await backend.write([{ key: KEY, seq: 900, value: 'stored' }]);
+            const next = await open('next');
+            next.setItem(KEY, 'newer');
+            await next.flush();
+            const { seq } = backend.rows.get(KEY)!;
+            expect(Math.floor(seq)).toBe(901);
+            expect(seq).toBeGreaterThan(901);
+            // The earlier build's next number: the last one it saw plus 1.
+            await backend.write([{ key: KEY, seq: seq + 1, value: 'its' }]);
+            expect(backend.value(KEY)).toBe('its');
+            store.setItem(KEY, 'one that never heard of it');
+            await store.flush();
+            expect(backend.value(KEY)).toBe('its');
+            // And ours after that.
+            const last = await open('last');
+            last.setItem(KEY, 'ours');
+            await last.flush();
+            expect(backend.value(KEY)).toBe('ours');
+        });
+
+    it('have a fraction of their own that is exact in the number', () => {
+        const fractions = new Set<number>();
+        for (let i = 0; i < 5000; i++) {
+            const fraction = tabFraction(`tab ${i}`);
+            fractions.add(fraction);
+            expect(fraction > 0 && fraction < 1).toBeTrue();
+            const at = Date.UTC(2100, 0, 1);
+            expect(at + fraction - at).toBe(fraction);
+        }
+        expect(fractions.size).toBeGreaterThan(1500);
+    });
 });
 
 describe('a Load Anyway through the pilot store (issue #511)', () => {
