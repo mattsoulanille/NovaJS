@@ -554,7 +554,7 @@ fn apply_one(w: &mut World, data: &Data, tick: u64, r: &Record, h: &Held, withou
                 "removeEntity" => why.ends_with(world_input::PART_OF_THE_SYSTEM) && !world_input::may_act_on_all(r.from),
                 _ => false,
             };
-            let alone = !of_ts && (h.kind == "record" || brings.is_empty() || let_in().next().is_some());
+            let alone = !of_ts && (h.kind == "record" || world_input::may_act_on_all(r.from) || brings.is_empty() || let_in().next().is_some());
             drop(h, h.kind, uuid.clone(), because_of, why.clone(), alone);
             return Done::Dropped;
         }
@@ -562,7 +562,8 @@ fn apply_one(w: &mut World, data: &Data, tick: u64, r: &Record, h: &Held, withou
     // TS's own rule comes first: whom it does not let in it drops alone.
     if let Input::AddEntity(a) = input {
         if let Some(why) = world_input::insert_refusal(w, data, r.from, a) {
-            drop(h, h.kind, Some(data.format_uuid(a.uuid)), None, why, false);
+            // (Of the host's it is no rule of TS's: a part of the system stays here alone.)
+            drop(h, h.kind, Some(data.format_uuid(a.uuid)), None, why, world_input::may_act_on_all(r.from));
             return Done::Dropped;
         }
         if a.is_pilots() {
