@@ -494,7 +494,8 @@ are answered from the player's files too: the parse worker makes them with the
 function that the server uses (`rust_engine/game_tables.ts`), when a page first
 asks. The service worker keeps the answer in the cache that the build and the
 fingerprint name, like every other route's, so neither another build nor
-another folder is ever given them.
+another folder is ever given them. Rows that had to be left out are named in the
+page's console, as the server names its own in its log.
 
 ## Multiplayer
 
