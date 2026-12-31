@@ -1,5 +1,5 @@
 import { Communicator } from "nova_ecs/plugins/multiplayer_plugin";
-import { Observable, Subscription } from "rxjs";
+import { distinctUntilChanged, filter, skip, Subscription } from "rxjs";
 import { warnThrottled } from "../common/log_throttle.js";
 import { InputRecord, PROTOCOL_VERSION, RollbackProtocolMessage, SpeedVote, unwrapRollbackMessage, wrapRollbackMessage, DataDeclaration } from "./rollback_protocol.js";
 import { liveWireFingerprint } from "./wire_schemas.js";
@@ -96,6 +96,33 @@ export function subscribeRollbackMessages(
 export type CatchUpMessage = Extract<RollbackProtocolMessage, { kind: 'catchUp' }>;
 
 /**
+ * Keeps a peer's joinRequests apart, over all its reconstructions: each costs
+ * the server a full catch-up reply, and a connection that flaps asks again
+ * every time it comes up. The player has no ship while a request waits, so
+ * what a reconnect needs goes at once (one lost with the connection, one on
+ * the next, one more if the id was late; and the same again soon after, at
+ * least in part). Only past that are they held to two a second.
+ */
+export class JoinRequestPace {
+    private static readonly BURST = 4;
+    private static readonly INTERVAL_MS = 500;
+    /** When the requests made so far are all paid for. */
+    private paidAt = -Infinity;
+
+    /** How long the next request has to wait, in ms. */
+    get wait(): number {
+        const { BURST, INTERVAL_MS } = JoinRequestPace;
+        return Math.max(0,
+            this.paidAt - performance.now() - (BURST - 1) * INTERVAL_MS);
+    }
+
+    note() {
+        this.paidAt = Math.max(this.paidAt, performance.now())
+            + JoinRequestPace.INTERVAL_MS;
+    }
+}
+
+/**
  * Asks the relay for a catch-up (the input log, plus a baseline when
  * it has one), retrying until it answers or `timeoutMs` passes.
  * `onCatchUp` runs synchronously on the reply, before the returned
@@ -107,6 +134,12 @@ export type CatchUpMessage = Extract<RollbackProtocolMessage, { kind: 'catchUp' 
  * goes on. `systems` is this peer's system-order hash
  * (system_order.ts), declared on every request.
  *
+ * A connection that goes down takes the request, or its answer, with it, so
+ * the relay is asked again as soon as there is another one. Waiting for the
+ * next retry instead left up to three seconds in which the server could
+ * start over, and what its room had decided about this peer's ships since
+ * the drop (#354, disowned) was never heard.
+ *
  * `request` names the reconstruction (rollback_protocol.ts joinRequest): a
  * reply to another one is ignored. Such a reply was built before this peer's
  * latest records were logged, and their echoes have come and gone by the time
@@ -115,7 +148,7 @@ export type CatchUpMessage = Extract<RollbackProtocolMessage, { kind: 'catchUp' 
 export function requestCatchUp(
     communicator: Communicator,
     { timeoutMs, fresh, request: id, systems, speedVote, data, onRefused,
-        giveUp }:
+        pace = new JoinRequestPace() }:
         {
             timeoutMs: number, fresh: boolean, request?: string,
             systems?: string, speedVote?: SpeedVote,
@@ -123,8 +156,8 @@ export function requestCatchUp(
             data?: DataDeclaration,
             /** Told the relay's reason when it refuses the join. */
             onRefused?: (reason: string) => void,
-            /** Ends the wait, as its timeout does. */
-            giveUp?: Observable<unknown>,
+            /** Shared by all of a peer's requests. */
+            pace?: JoinRequestPace,
         },
     onCatchUp: (catchUp: CatchUpMessage) => void,
 ): Promise<CatchUpMessage | undefined> {
@@ -142,15 +175,11 @@ export function requestCatchUp(
                     && rollbackMessage.request !== id) {
                     return;
                 }
-                clearInterval(retry);
-                clearTimeout(timeout);
-                subscription.unsubscribe();
+                stop();
                 onCatchUp(rollbackMessage);
                 resolve(rollbackMessage);
             } else if (rollbackMessage?.kind === 'joinRefused') {
-                clearInterval(retry);
-                clearTimeout(timeout);
-                subscription.unsubscribe();
+                stop();
                 console.error(`The relay refused the join: ${rollbackMessage.reason}`);
                 onRefused?.(rollbackMessage.reason);
                 resolve(undefined);
@@ -158,9 +187,19 @@ export function requestCatchUp(
                 console.warn(`The relay warned about this join: ${rollbackMessage.reason}`);
             }
         });
+        let held: ReturnType<typeof setTimeout> | undefined;
         const request = () => {
             const server = [...communicator.servers.value][0];
             if (server) {
+                // (What is sent with no connection goes nowhere.)
+                if (communicator.connected.value) {
+                    if (pace.wait > 0) {
+                        clearTimeout(held);
+                        held = setTimeout(request, pace.wait);
+                        return;
+                    }
+                    pace.note();
+                }
                 // Resyncs ask for a baseline captured now: the log
                 // tail over a fresh baseline is just the transit
                 // window, so recovery costs ~200ms instead of the
@@ -183,18 +222,24 @@ export function requestCatchUp(
         // full catch-up reply (baseline + log, megabytes), and
         // stacking those drowns exactly the slow links that need
         // the retry.
-        const retry = setInterval(request, 3000);
+        let retry = setInterval(request, 3000);
+        const timeout = setTimeout(() => {
+            stop();
+            resolve(undefined);
+        }, timeoutMs);
+        subscription.add(communicator.connected.pipe(
+            distinctUntilChanged(), skip(1), filter(connected => connected),
+        ).subscribe(() => {
+            clearInterval(retry);
+            retry = setInterval(request, 3000);
+            request();
+        }));
         const stop = () => {
             clearInterval(retry);
+            clearTimeout(held);
             clearTimeout(timeout);
             subscription.unsubscribe();
-            resolve(undefined);
         };
-        const timeout = setTimeout(stop, timeoutMs);
-        // (With `subscription` it ends too, whichever way that one does.)
-        subscription.add(giveUp?.subscribe(stop));
-        if (!subscription.closed) {
-            request();
-        }
+        request();
     });
 }

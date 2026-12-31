@@ -44,10 +44,13 @@ export interface SimulationCore extends SimulationTimeline {
      * restoreBaseline), which then ends early and quietly, without throwing.
      * From then on nothing plays: `tick` stays at the last tick that was
      * played whole (in a rollback, one before the present), those calls do
-     * nothing, and what is asked of the state (captureOwnFleet, stampsOf,
-     * time, displayed) is still answered, for that tick. rollbackTo returns
-     * false, in the call that refuses too, and so does rewindTo ever after:
-     * the host looks at `refusal` before it makes anything of a false.
+     * nothing, and what is asked of the state and of the records (stampsOf,
+     * stampedWith, encodedEntity, futureInputs, time, displayed) is still
+     * answered, for that tick. So the records of the ticks after it stay, in
+     * a rollback too: what was put in on those is on its way again
+     * (futureInputs), and a ship of this peer that is not is lost. rollbackTo
+     * returns false, in the call that refuses too, and so does rewindTo ever
+     * after: the host looks at `refusal` before it makes anything of a false.
      *
      * Events and deaths of the tick that was not played whole may have been
      * told by then, or not: the display gets none of them. The host drops
@@ -110,13 +113,17 @@ export interface SimulationCore extends SimulationTimeline {
     /** The peer ids an entity is stamped with (peer_identity.ts entityStamps);
      * undefined when there is no such entity. */
     stampsOf(uuid: string): string[] | undefined;
+    /** The uuid of every entity that stampsOf gives one of `peerIds` for, in
+     * any order, whatever it is (a mission ship, a shot). */
+    stampedWith(peerIds: ReadonlySet<string>): string[];
     /**
-     * Every entity stamped with one of `peerIds`, wire encoded as an insertion
-     * record carries it (peer-local markers stripped), each marked fleet or
-     * not (peer_departure.ts). Player ships first — escorts' formations and
-     * fighters' bays name them — then by uuid.
+     * An entity in its wire form at the present tick, with all its serialized
+     * components; undefined when there is no such entity. The host copies what
+     * it keeps of it, and changes nothing. It sorts a peer's ships by this
+     * alone (captured_fleet.ts), so every engine's are sorted alike. (It
+     * leaves out PEER_LOCAL_COMPONENTS itself; an engine may lack those.)
      */
-    captureOwnFleet(peerIds: ReadonlySet<string>): Map<string, CapturedEntity>;
+    encodedEntity(uuid: string): EncodedEntity | undefined;
     /** The states pinned at the latest checkpoints, oldest first, for a desync
      * dump. An engine that cannot give them in the wire form has none. */
     checkpoints(): PinnedCheckpoint[];
@@ -171,6 +178,12 @@ export interface SimulationTimeline {
      */
     getInputs(tick: number): InputRecord[] | undefined;
     setInputs(tick: number, records: InputRecord[]): void;
+    /**
+     * The records of each tick after the present one that has any, in the order
+     * of the ticks: what is in the room's log for a time that has not come. A
+     * list is the very array that was set, and may be empty.
+     */
+    futureInputs(): InputRecord[][];
 
     /** Plays the next tick. */
     step(): void;
@@ -247,20 +260,6 @@ export interface CoreStaging {
      */
     npcs(shipIds: readonly string[], scattered: boolean,
         owner: () => string): Promise<EncodedEntity[]>;
-}
-
-/**
- * One of a peer's own entities, captured for a re-entry (#354): its
- * insertion-record encoding, and whether it is part of the peer's FLEET
- * — its player ship, escorts and their fighters (peer_departure.ts), what
- * a departure removes and a re-entry always brings back — rather than
- * another ship it owned, which a departure merely disowns.
- */
-export interface CapturedEntity {
-    entity: EncodedEntity;
-    fleet: boolean;
-    /** The simulation's time as it was captured. */
-    leftAt?: number;
 }
 
 export interface PinnedCheckpoint {

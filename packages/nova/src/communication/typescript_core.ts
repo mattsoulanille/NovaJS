@@ -1,5 +1,4 @@
 import { isLeft } from "fp-ts/lib/Either.js";
-import { Entity } from "nova_ecs/entity";
 import { MultiplayerData } from "nova_ecs/plugins/multiplayer_plugin";
 import { RollbackSimulation } from "nova_ecs/plugins/rollback_plugin";
 import { EncodedEntity, SerializerResource } from "nova_ecs/plugins/serializer_plugin";
@@ -18,15 +17,11 @@ import {
     makeNpc, scatterShip, stellarPositions, systemScatterExtent,
 } from "../nova_plugin/npc/index.js";
 import { leaveRestartedRoom } from "../nova_plugin/pilot/index.js";
-import {
-    ControlledByComponent, PEER_LOCAL_COMPONENTS,
-} from "../nova_plugin/player/index.js";
 import { DeathEvent } from "../nova_plugin/ship/index.js";
 import { hashSimulationState } from "../nova_plugin/simulation_digest.js";
 import {
     loadEntityGameData, loadWeaponsGameData, loadWireSnapshotGameData,
 } from "../nova_plugin/spawn/index.js";
-import { classifyPeerDeparture } from "./peer_departure.js";
 import { entityStamps } from "./peer_identity.js";
 import { STATE_HASH_INTERVAL } from "./rollback_protocol.js";
 import { SimulationHashes } from "./simulation_bridge_api.js";
@@ -34,7 +29,7 @@ import {
     EncodedSimulationBridgeEvent, getRegisteredSimulationBridgeEvents,
 } from "./simulation_bridge_events.js";
 import {
-    CapturedEntity, CoreListener, CoreOptions, CoreStaging, PinnedCheckpoint,
+    CoreListener, CoreOptions, CoreStaging, PinnedCheckpoint,
     SimulationCore,
 } from "./simulation_core.js";
 import { DeltaFrameEncoder, EntityFrame } from "./simulation_frame.js";
@@ -261,6 +256,10 @@ export class TypeScriptCore implements SimulationCore {
         this.rollback.setInputs(tick, records);
     }
 
+    futureInputs() {
+        return this.rollback.futureInputs();
+    }
+
     step() {
         this.rollback.step();
     }
@@ -312,35 +311,16 @@ export class TypeScriptCore implements SimulationCore {
         return entity && entityStamps(entity);
     }
 
-    captureOwnFleet(peerIds: ReadonlySet<string>): Map<string, CapturedEntity> {
-        const fleet = new Map<string, CapturedEntity>();
-        const serializer = this.world.resources.get(SerializerResource);
-        if (!serializer || peerIds.size === 0) {
-            return fleet;
-        }
-        const fleetUuids = new Set(classifyPeerDeparture(this.world.entities,
-            id => peerIds.has(id)).fleet);
-        const own = [...this.world.entities].filter(([uuid, entity]) =>
-            uuid !== 'singleton'
-            && entityStamps(entity).some(id => peerIds.has(id)));
-        const controlled = (entity: Entity) =>
-            entity.components.has(ControlledByComponent) ? 0 : 1;
-        own.sort(([a, entityA], [b, entityB]) =>
-            controlled(entityA) - controlled(entityB)
-            || (a < b ? -1 : a > b ? 1 : 0));
-        for (const [uuid, entity] of own) {
-            const encoded = structuredClone(serializer.encode(entity));
-            fleet.set(uuid, {
-                entity: {
-                    ...encoded,
-                    components: encoded.components.filter(
-                        ([name]) => !PEER_LOCAL_COMPONENTS.has(name)),
-                },
-                fleet: fleetUuids.has(uuid),
-                leftAt: this.world.resources.get(TimeResource)?.time,
-            });
-        }
-        return fleet;
+    stampedWith(peerIds: ReadonlySet<string>) {
+        return [...this.world.entities].filter(([, entity]) =>
+            entityStamps(entity).some(id => peerIds.has(id)))
+            .map(([uuid]) => uuid);
+    }
+
+    encodedEntity(uuid: string) {
+        const entity = this.world.entities.get(uuid);
+        return entity
+            && this.world.resources.get(SerializerResource)?.encode(entity);
     }
 
     checkpoints(): PinnedCheckpoint[] {

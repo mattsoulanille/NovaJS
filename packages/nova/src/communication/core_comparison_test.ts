@@ -23,6 +23,7 @@ import { RoomArchive } from './room_archive.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { CoreOptions, SimulationCore, SimulationCoreFactory } from './simulation_core.js';
 import { SimulationFrame } from './simulation_frame.js';
+import { InputRecord } from './simulation_input.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 import { TypeScriptCore } from './typescript_core.js';
 
@@ -286,7 +287,7 @@ async function playRoom(makeCore?: SimulationCoreFactory,
         const theirs = other.entityHashes();
         /** What is a's, in a world. */
         const owned = (of: SimulationBridgeHost) =>
-            [...of['core'].captureOwnFleet(new Set([comm.uuid!])).keys()].sort();
+            of['core'].stampedWith(new Set([comm.uuid!])).sort();
         // (A debugging aid: the room has no part in it.)
         feed.entries.push({ at: clock.now, uuid: comm.uuid, kind: 'call',
             method: 'rewind', args: [10] });
@@ -351,7 +352,7 @@ describe('Two simulation cores under one bridge host', () => {
             // An event on a tick that is played again; a restarted room, with
             // what the fleet takes off its old clock; a desync dump.
             'unwanted', 'offOldClock', 'checkpoints', 'entityCount', 'stampsOf',
-            'captureOwnFleet', 'getInputs', 'died', 'staged', 'displayed']) {
+            'stampedWith', 'encodedEntity', 'futureInputs', 'getInputs', 'died', 'staged', 'displayed']) {
             expect(counts[what] ?? 0).withContext(what).toBeGreaterThan(0);
         }
         expect(counts['step']).toBeGreaterThan(400);
@@ -429,17 +430,19 @@ describe('Two simulation cores under one bridge host', () => {
                     return time && { ...time, time: time.time + 5000 };
                 } } };
         }],
-        'when a captured ship left': [/: captureOwnFleet /, (core, hit) => ({
-            captureOwnFleet: (ids: ReadonlySet<string>) => new Map([...core.captureOwnFleet(ids)]
-                .map(([uuid, ship]) => {
-                    hit();
-                    return [uuid, { ...ship, leftAt: ship.leftAt! + 5000 }];
-                })) })],
-        'a ship that is not captured': [/: captureOwnFleet /, (core, hit) => ({
-            captureOwnFleet: (ids: ReadonlySet<string>) => {
+        'whose an entity is': [/: stampedWith /, (core, hit) => ({
+            stampedWith: (ids: ReadonlySet<string>) => {
                 hit();
-                return new Map([...core.captureOwnFleet(ids)].slice(1));
+                return core.stampedWith(ids).slice(1);
             } })],
+        'an entity as it is': [/: encodedEntity /, (core, hit) => ({
+            encodedEntity: (uuid: string) => {
+                const entity = core.encodedEntity(uuid);
+                hit();
+                return entity && { ...entity, components: entity.components.slice(1) };
+            } })],
+        'what is still to come': [/: futureInputs /, (core, hit) => ({
+            futureInputs: () => { hit(); return [...core.futureInputs(), []]; } })],
         'the stamps of an entity': [/: stampsOf /, (core, hit) => ({
             stampsOf: (uuid: string) => {
                 if (core.stampsOf(uuid)) { hit(); }
@@ -641,7 +644,16 @@ describe('Two simulation cores under one bridge host', () => {
                     }),
                     // (It stays at the tick it got to.)
                     rollbackTo: play('rollbackTo', tick => {
-                        if (!refused) { core.rewindTo(tick); }
+                        if (!refused) {
+                            // (rewindTo drops the records that a refusal keeps.)
+                            const kept: [number, InputRecord[]][] = [];
+                            for (let at = tick + 1; at <= core.tick + 1000; at++) {
+                                const records = core.getInputs(at);
+                                if (records) { kept.push([at, records]); }
+                            }
+                            core.rewindTo(tick);
+                            kept.forEach(([at, records]) => core.setInputs(at, records));
+                        }
                         refuse();
                         return false;
                     }),
@@ -686,12 +698,23 @@ describe('Two simulation cores under one bridge host', () => {
         }, 60_000);
     }
 
-    it('keeps its ships when its new id comes in a resync and nothing steps', async () => {
-        const back = await playRoom(undefined, { outage: 6000, idLate: 30,
-            resyncAt: 13810, paused: [13790, 14100] });
-        expect(back.status.rollbackEvents!['identityChanged']).toBe(1);
-        expectWhole(back);
-    }, 60_000);
+    const RESYNCS: Record<string, RoomOptions> = {
+        'its new id comes in a resync and nothing steps': { outage: 6000, idLate: 30,
+            resyncAt: 13810, paused: [13790, 14100] },
+        'a resync that it asked for ends before its new id comes':
+            { outage: 6000, idLate: 400, resyncAt: 13810 },
+        // (The answer is lost; the server starts over later.)
+        'its connection goes down in a resync': { resyncAt: 7783 },
+    };
+    for (const [when, options] of Object.entries(RESYNCS)) {
+        it(`keeps its ships, and only those, on the TypeScript core when ${when}`,
+            async () => {
+            const back = await playRoom(undefined, options);
+            expect(back.status.rollbackEvents!['identityChanged'])
+                .toBe(options.outage ? 1 : 2);
+            expectWhole(back);
+        }, 60_000);
+    }
 
     it('plays messages that came at once at once', async () => {
         const gameData = await getSyntheticGameData();
