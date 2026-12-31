@@ -2001,7 +2001,7 @@ Scenes, flying and fighting: `player_fight`, `player_controls` (retimed records,
 analog, strict play, afterburners), `player_turrets`, `player_death`,
 `player_plunder`, `player_reinforcements`, `player_inhibitor`, `player_wanted`
 (strays, police, the sweep), `player_immune`. Travel: `player_land`,
-`player_autopilot`, `player_jump`, `player_jump_cancel`, `player_gates`, `hole_unlinked`. The ship: `player_fold`,
+`player_autopilot`, `player_jump`, `player_jump_cancel`, `player_gates`, `hole_unlinked`, `gate_answers` (what a gate and a station say, cleared, asked and refused). The ship: `player_fold`,
 `player_cloak`, `player_targets`, `player_hold` (jettison, jünk, bombs).
 Encounters: `player_boarding`, `person_captured`, `person_brought` (a pilot jumps in with a hired escort and a person of another system), `grant_bay` (a bay for a gift), `player_hail`, `player_tribute`, `player_many_stellars`. The world:
 `player_arrive`, `player_room`, `player_latch`, `player_call_day`; `arrive_press` (a key, or an input, on the very
