@@ -108,24 +108,6 @@ export async function loadPlayerData(gameData) {
     }
 }
 
-/** The bundle's sections the player stage adds: the galaxy
- * (sim::systems::player::nav) and the jünks (player::cargo). */
-export async function playerBundle(world, gameData) {
-    const ids = await gameData.ids, systems = {}, junk = {};
-    for (const id of [...ids.System].sort()) {
-        const s = await gameData.data.System.get(id);
-        systems[id] = { links: [...s.links], position: [s.position[0], s.position[1]], planets: [...s.planets],
-            avgShips: s.avgShips };
-    }
-    for (const id of [...(ids.Junk ?? [])].sort()) {
-        const { multiplies, decays } = await gameData.data.Junk.get(id);
-        junk[id] = { multiplies, decays };
-    }
-    // DefenseFleetsResource (sim::systems::encounters)
-    const defenseFleets = Object.fromEntries(world.resources.get(DefenseFleetsResource) ?? []);
-    return { systems, junk, defenseFleets };
-}
-
 // ---------------------------------------------------- ships that arrive
 
 /** `scene.arrivals`: [{tick, uuid, ...}], ships that come in by addEntity: a

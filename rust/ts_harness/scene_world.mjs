@@ -21,15 +21,16 @@ import { applyStartsDisabled } from 'nova/dist/src/nova_plugin/spawn/npc_spawn_p
 import { deriveEntityComponents } from 'nova/dist/src/nova_plugin/core/entity_factory.js';
 import { IdFactoryResource, SimulationGameDataResource } from 'nova/dist/src/nova_plugin/core/index.js';
 import { RandomResource } from 'nova_ecs/plugins/random_plugin';
-import { TimeResource, FixedTimestepResource } from 'nova_ecs/plugins/time_plugin';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Vector } from 'nova_ecs/datatypes/vector';
-import { ENGINE_LIMITS } from 'nova/dist/src/nova_plugin/core/engine_limits.js';
 import { applyRoomRules, DEFAULT_ROOM_RULES, roomRulesOf } from 'nova/dist/src/nova_plugin/core/room_rules.js';
-import { SystemInterferenceResource } from 'nova/dist/src/nova_plugin/combat/jamming_plugin.js';
-import { MissileGuidanceResource } from 'nova/dist/src/nova_plugin/combat/guidance.js';
+import { jsonSafe } from 'nova/dist/src/rust_engine/engine_json.js';
+import { makeGameTables } from 'nova/dist/src/rust_engine/game_tables.js';
+import { makeRoom, planetsOf } from 'nova/dist/src/rust_engine/room_text.js';
+export { jsonSafe, planetsOf };
 import { OutfitsStateComponent } from 'nova/dist/src/nova_plugin/ship/outfit_plugin.js';
 import { CargoComponent } from 'nova/dist/src/nova_plugin/ship/cargo_plugin.js';
 import { ArmorComponent, FuelComponent, ShieldComponent } from 'nova/dist/src/nova_plugin/ship/health_plugin.js';
@@ -52,14 +53,14 @@ import { AssistingComponent } from 'nova/dist/src/nova_plugin/npc/hail_component
 import { DamageAttributionComponent } from 'nova/dist/src/nova_plugin/reputation/reputation_plugin.js';
 import { BoardedComponent } from 'nova/dist/src/nova_plugin/ship/boarding_component.js';
 import {
-    applyEncountersNpc, applyEncountersScene, debrisPicture, encountersBundle, spawnTemplateWants, stageSpawnerExtras, WORLD_TRACE_KINDS,
+    applyEncountersNpc, applyEncountersScene, spawnTemplateWants, stageSpawnerExtras,
 } from './encounters_scene.mjs';
 // player track
-import { addedBundle, applyPlayerScene, hasPilots, insertPlayers, loadPlayerData, playerBundle, setComponents } from './player_scene.mjs';
+import { addedBundle, applyPlayerScene, hasPilots, insertPlayers, loadPlayerData, setComponents } from './player_scene.mjs';
 
 /** The slices with the encounters stage's systems (Stage::has_encounters). */
 const hasEncounters = scene => ['encounters', 'ai2', 'escorts', 'player', 'player_escorts', 'missions'].includes(scene.slice);
-import { applyMissionSpec, lawBundle } from './missions_scene.mjs'; // missions track
+import { applyMissionSpec } from './missions_scene.mjs'; // missions track
 
 export const RUST_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const readJson = p => JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -715,105 +716,17 @@ export function traceLine(world, tick) {
 
 // ---------------------------------------------------------------- bundle
 
-/** JSON-safe copy of a component value: Maps -> [k, v] pairs, Sets -> arrays,
- * class instances -> own enumerable props plus Stat-like getters, non-finite
- * numbers -> "Infinity"/"-Infinity"/"NaN". */
-export function jsonSafe(v, depth = 0) {
-    if (depth > 12) return '<deep>';
-    if (typeof v === 'number') {
-        return Number.isFinite(v) ? v : String(v);
-    }
-    if (v === null || typeof v !== 'object') return v;
-    if (v instanceof Map) return [...v].map(([k, x]) => [jsonSafe(k, depth + 1), jsonSafe(x, depth + 1)]);
-    if (v instanceof Set) return [...v].map(x => jsonSafe(x, depth + 1));
-    if (Array.isArray(v)) return v.map(x => jsonSafe(x, depth + 1));
-    const out = {};
-    for (const k of Object.keys(v)) {
-        if (k.startsWith('_')) continue;
-        out[k] = jsonSafe(v[k], depth + 1);
-    }
-    // Stat (nova core/stat.ts) keeps its values behind getters.
-    for (const g of ['current', 'recharge', 'max', 'min']) {
-        if (!(g in out) && g in v && typeof v[g] === 'number') out[g] = jsonSafe(v[g], depth + 1);
-    }
-    return out;
-}
-
-/** The rows of the spöbs in the room, which a baseline names by id. */
-export async function planetsOf(world, gameData) {
-    const ids = [...world.entities.values()].flatMap(e => [...e.components].filter(([c]) => c.name === 'Planet').map(([, v]) => v.id));
-    return Object.fromEntries(await Promise.all(ids.map(async id => [id, jsonSafe(await gameData.data.Planet.get(id))])));
-}
-
 /** The genesis bundle the Rust engine loads (sim::scene::load_bundle). `ships: false`: without `tsShips`, whose making takes most of the time. */
 export async function makeBundle(scene, world, gameData, inputs = undefined, missionShips = [], { ships = true, baseline } = {}) {
-    const time = world.resources.get(TimeResource);
-    const entities = [];
-    // Entities the trace schema does not cover (planets, the singleton):
-    // the Rust engine does not simulate them but hashes them in the
-    // whole-state digest (sim::digest::load_statics).
-    const statics = [];
     // `baseline` {tick, entities, singleton, resources}: the room is as the server sends it, not a dump of `world`, which has restored it.
-    for (const [uuid, entity] of baseline ? [] : world.entities) {
-        const kind = kindOf(entity);
-        const components = {};
-        // A marker component's value is `undefined` (e.g. DeathAIComponent),
-        // which JSON would drop: it is written as `true`.
-        for (const [c, v] of entity.components) components[c.name] = v === undefined ? true : jsonSafe(v);
-        if (kind === 'debris') components.AnimationComponent = debrisPicture(world, entity);
-        // (rocks and debris are traced, but Rust loads them as statics)
-        if (!kind || WORLD_TRACE_KINDS.has(kind)) {
-            statics.push({ uuid, name: entity.name, components });
-            continue;
-        }
-        entities.push({ uuid, kind, name: entity.name, components });
-    }
-    const ids = await gameData.ids;
-    // Govt: the NPC AI's disposition / odds / think-rate data (ai stage).
-    const data = { Ship: {}, Weapon: {}, Outfit: {}, Govt: {} };
-    for (const type of Object.keys(data)) {
-        for (const id of [...ids[type]].sort()) {
-            data[type][id] = jsonSafe(await gameData.data[type].get(id));
-        }
-    }
-    // (The oütfs a wëap makes of itself, `<wëap>:builtInWeapon` and `:builtInAmmo`: no list of ids has them.
-    // One that no file defines is left out: TS cannot stage such a shïp.)
-    for (const outfit of Object.values(data.Ship).flatMap(s => Object.keys(s.outfits ?? {}))) {
-        if (outfit in data.Outfit) continue;
-        const found = await gameData.data.Outfit.get(outfit).catch(() => undefined);
-        if (found) data.Outfit[outfit] = jsonSafe(found);
-    }
-    // What else a record may name, that is or is not there (sim::wire): spöbs, and whose animation.
-    const otherIds = hasPilots(scene) ? { Planet: [], planet: [], asteroid: [], asteroidDebris: [] } : undefined;
-    for (const [type, kinds] of otherIds ? [['Planet', { Planet: () => true, planet: p => p.animation }], ['Asteroid', { asteroid: r => r.animation, asteroidDebris: r => r.debrisAnimation }]] : []) {
-        for (const id of [...ids[type]].sort()) {
-            const row = await gameData.data[type].get(id);
-            for (const [kind, has] of Object.entries(kinds)) if (has(row)) otherIds[kind].push(id);
-        }
-    }
-    // The wëaps of the oütfs that are several: JSON readers may sort the keys.
-    const weaponOrder = Object.fromEntries(Object.entries(data.Outfit).map(([id, o]) => [id, Object.keys(o.weapons ?? {})])
-        .filter(([, weapons]) => weapons.length > 1));
-    // The same of the shïps' stock.
-    const outfitOrder = Object.fromEntries(Object.entries(data.Ship).map(([id, s]) => [id, Object.keys(s.outfits ?? {})])
-        .filter(([, outfits]) => outfits.length > 1));
-    // Hull templates (collision geometry is data): the resting hulls of
-    // every sprite sheet a shïp or projectile wëap animation uses, keyed by
-    // sprite sheet id (sim::collision::HullData::from_json). Frame ranges
-    // stay in gameData (animation.images.baseImage.frames).
-    const spriteSheets = {};
-    for (const type of ['Ship', 'Weapon']) {
-        for (const id of [...ids[type]].sort()) {
-            const d = await gameData.data[type].get(id);
-            const sheetId = d.animation?.images?.baseImage?.id;
-            if (sheetId !== undefined && !(sheetId in spriteSheets)) {
-                spriteSheets[sheetId] = (await gameData.data.SpriteSheet.get(sheetId)).hulls;
-            }
-        }
-    }
+    const { scene: name, system, instance, fixedDeltaMs, systemInterference, systemGovt, encounters, defenseFleets, rules, ...start } =
+        await makeRoom(world, { name: scene.name, baseline });
+    // (The game's own makers, rust_engine/, know the whole engine only: an earlier stage gets what its slice reads.)
+    const { gameData: data, outfitOrder, weaponOrder, hulls, otherIds, systems, law, junk } =
+        JSON.parse(new TextDecoder().decode((await makeGameTables(gameData)).bytes));
     const added = ships && hasPilots(scene) ? await addedBundle(scene, inputs, s => buildSceneWorld(s, 'reduced', [], gameData), componentsOf) : []; // player-track hook
     return {
-        scene: scene.name,
+        scene: name,
         ...(process.env.ALL_FLAGS ? { allFlags: true } : {}), // (sim::flags)
         // (Not for the engine: bundle_text.mjs writes it into a file of its own.)
         tsShips: ships ? {
@@ -825,34 +738,14 @@ export async function makeBundle(scene, world, gameData, inputs = undefined, mis
             // Its records send `ammoOutfits` that their ships' oütfs do not give.
             ...(scene.oddRounds ? { oddRounds: true } : {}),
         } : undefined,
-        system: scene.system,
-        instance: scene.system,
-        fixedDeltaMs: world.resources.get(FixedTimestepResource).delta_ms,
+        system, instance, fixedDeltaMs,
         systemOrder: world.systemNames,
-        ...(baseline ? { baseline, planets: await planetsOf(world, gameData) } : { genesis: {
-            time: { ...time },
-            rng: world.resources.get(RandomResource).getState(),
-            idCounter: world.resources.get(IdFactoryResource).getState(),
-            entities,
-        },
-        statics,
-        // TS world.entities order (genesis and statics interleaved): the
-        // Rust world keeps it (sim::systems::travel::load_world_entities).
-        order: [...world.entities.keys()] }),
-        // The system's gövt (reputation/local_law.ts localLawIn; ai2 stage).
-        systemInterference: world.resources.get(SystemInterferenceResource).interference,
-        systemGovt: (await gameData.data.System.get(scene.system)).govt ?? null,
-        // The encounters stage's data (sim::systems::encounters::load).
-        ...(hasEncounters(scene) ? { encounters: await encountersBundle(world, gameData) } : {}),
-        ...(hasPilots(scene) ? await playerBundle(world, gameData) : {}), // player-track hook
-        // The records' geography, ränks and jünk (sim::systems::reputation::load).
-        ...(scene.slice === 'missions' ? { law: jsonSafe(await lawBundle(gameData)) } : {}),
-        gameData: data,
-        weaponOrder, outfitOrder,
+        ...start, systemInterference, systemGovt,
+        ...(hasEncounters(scene) ? { encounters } : {}),
+        ...(hasPilots(scene) ? { systems, junk, defenseFleets } : {}), // player-track hook
+        ...(scene.slice === 'missions' ? { law } : {}),
+        gameData: data, weaponOrder, outfitOrder,
         ...(hasPilots(scene) ? { otherIds } : {}),
-        hulls: { spriteSheets },
-        // The engine limits of every `limits` rule, for the room's may change (sim::rules; which one it
-        // is, its 'room rules' entity says), and the missile guidance mode (sim::scene).
-        rules: { limits: jsonSafe(ENGINE_LIMITS), missileGuidance: world.resources.get(MissileGuidanceResource)?.mode },
+        hulls, rules,
     };
 }
