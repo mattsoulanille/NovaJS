@@ -1430,7 +1430,7 @@ event queue, value by value. All 74 scenes agree at one frame per tick, at one p
 agree too (dense110 with the rollback). Three deliberate mutants were caught, one of
 which only broke deltas. (That was on 2026-12-24. Nothing ran it again until 2026-12-28, see the end of this section; since then `tiny.sh` does, on four scenes.)
 
-**Not covered by the figures below:** 49 components and 37 events, which it did not
+**Not covered by the figures of 2026-12-24 below:** 49 components and 37 events, which it did not
 send then. The benchmark scenes emit none of those events, and the synthetic data
 has no fire sounds, so SoundEvent (about one per shot fired on real data) is absent
 (scene `weapon_sounds` has some).
@@ -1487,6 +1487,43 @@ not established. Count `apply` as unchanged by the bridge.
 
 The first frame of a system (everything): encode and copy 56-430 µs against
 100-1400, decode 53-275 against 205-2075 (that TS figure is its clone).
+
+### With everything told (2026-12-31)
+
+`bridge/measure.mjs` again, before (95c28f502) and after the engine tells the display every component and event, in
+Chrome 159 headless on the shared box (load 5-16 of 32 cores): one tick a frame, five interleaved rounds of before, after, before
+once more, TS. Mean µs a frame, median of the rounds (range). "Worker" is encode, copy and send; "display"
+receive and decode. `sounds110` is dense110 with fire sounds.
+
+| scene | | worker | display | apply | KiB |
+|---|---|---|---|---|---|
+| bench10 | before | 5.3 (4.7-6.1) | 2.7 | 4.0 | 1.58 |
+| | after | 5.6 (4.9-5.9) | 2.7 | 4.0 | 1.59 |
+| | TS | 38 (33-41) | 12 | 6.3 | |
+| bench50 | before | 11.4 (10.9-13.5) | 5.2 | 21 | 6.76 |
+| | after | 13.4 (12.1-14.4) | 5.8 | 23 | 6.76 |
+| | TS | 153 (130-170) | 43 | 33 | |
+| bench110 | before | 31 (29-35) | 13 | 98 | 21.28 |
+| | after | 33 (30-35) | 13 | 98 | 21.28 |
+| | TS | 451 (378-539) | 121 | 133 | |
+| bench200 | before | 51 (46-65) | 23 | 235 | 38.32 |
+| | after | 56 (48-57) | 24 | 241 | 38.33 |
+| | TS | 888 (586-1167) | 206 | 347 | |
+| dense110 | before | 62 (53-74) | 29 | 298 | 46.73 |
+| | after | 60 (54-68) | 28 | 295 | 46.73 |
+| | TS | 991 (872-1187) | 225 | 457 | |
+| sounds110 | before | 62 (52-71) | 28 | 296 | 46.73 (without the sounds) |
+| | after | 67 (57-69) | 30 | 304 | 47.22 |
+| | TS | 972 (666-1284) | 226 | 436 | |
+
+The worker's side after against before, round by round: 1.01 (dense110) to 1.11 (bench50) at the median; the two runs of
+"before" against each other 0.94 to 0.98, single rounds 0.79 to 1.26. So it costs a few per cent more, 5 µs a frame at the
+most, and only bench50's is more than this machine's noise (above 1 in all five rounds). The first
+frame of a system is as it was to encode (84-575 µs) and up to a fifth dearer to decode (74-343 µs).
+
+These scenes have no players, so most of the 49 components are not in them: the figures say what it costs to look for
+them, and `sounds110` what a dense fight's sounds do. A crowd of pilots with missions, cargo and
+escorts was not timed.
 
 ### hashSimulationState
 

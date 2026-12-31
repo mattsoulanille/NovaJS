@@ -778,7 +778,7 @@ const PLANTS = [
     [704, `the events of ticks that are taken back stay`, 'sim/src/outbox.rs', `self.out.retain(|e| e.0 <= tick)`, `self.out.retain(|e| e.0 <= tick || crate::plant(704))`, FRAMES('flying_taken')],
     [705, `who died is told only while events are wanted`, 'sim/src/outbox.rs', `        w.outbox.died.push(target);`, `        if !crate::plant(705) || w.outbox.wants(w.time.frame) { w.outbox.died.push(target); }`, FRAMES('beam_point')],
     [706, `nobody is told whom an event is for`, 'sim/src/outbox.rs', `to: to.map(|t| t.to_vec())`, `to: to.filter(|_| !crate::plant(706)).map(|t| t.to_vec())`, FRAMES('arrive_press')],
-    [707, `a death has the time before its tick`, 'sim/src/outbox.rs', `            *time = now;`, `            if !crate::plant(707) { *time = now; }`, FRAMES('capture_states')],
+    [707, `a death has the time before its tick`, 'sim/src/outbox.rs', `            *time = now;`, `            if !crate::plant(707) { *time = now; }`, FRAMES('player_hold')],
     [708, `a ship that leaves takes along what it leaves behind`, 'sim/src/outbox.rs', `if !less.contains(name)`, `if (crate::plant(708) || !less.contains(name))`, FRAMES('capture_leaving')],
     [709, `a bay's launch says that it does not loop`, 'sim/src/outbox.rs', `Some(l) if l || !bay =>`, `Some(l) if l || !bay || crate::plant(709) =>`, FRAMES('weapon_sounds')],
     [710, `a request to land is answered in other words`, 'sim/src/systems/player/nav.rs', `(draw("landingRequest") % 4) as f64`, `(draw("landingRequest") % 4) as f64 + f64::from(u8::from(crate::plant(710)))`, FRAMES('arrive_press')],
