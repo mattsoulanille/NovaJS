@@ -151,6 +151,9 @@ function sentRow(message: unknown, requests: string[]): unknown {
         ? ['desyncDump', rollback.dump.tick, rollback.dump.desyncTick] : message;
 }
 
+/** How many ticks lie between two looks at the wire form of all entities. */
+const WIRE_FORMS_EVERY = 20;
+
 const STAGING_CALLS = ['baseline', 'records', 'entities', 'setString', 'weapons',
     'npcs'] as const;
 
@@ -515,10 +518,27 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
         const { hash, ...parts } = core.hashes();
         return [hash, digest(parts)];
     };
-    const play = (what: string) => (result: unknown, args: unknown[]) =>
+    const wire = (uuid: string) => {
+        const entity = core.encodedEntity(uuid);
+        return entity && { ...entity,
+            // (An engine may lack those, simulation_core.ts.)
+            components: entity.components.filter(([name]) => !PEER_LOCAL_COMPONENTS.has(name)) };
+    };
+    const play = (what: string) => (result: unknown, args: unknown[]) => {
         row(what, [what === 'step' ? undefined : args[0], result,
             core.tick, core.earliestTick, core.refusal,
             tickHashes ? hashes() : undefined]);
+        // Every entity, not only those that the host asks for: a digest leaves
+        // out what a record of the ship would be without. (A digest for each
+        // component, so that a difference says which.)
+        if (tickHashes && core.refusal === undefined && core.tick % WIRE_FORMS_EVERY === 0) {
+            row('wire forms', [core.tick, core.hashes().entities.map(([uuid]) => {
+                const entity = wire(uuid);
+                return [uuid, entity && { ...entity, components: entity.components
+                    .map(([name, state]) => [name, digest(state)] as [string, string]) }];
+            })]);
+        }
+    };
     const inputs = new Map<number, unknown>();
     const restored = () => {
         inputs.clear();
@@ -557,12 +577,7 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
         },
         stampedWith: (result, [ids]) => row('stampedWith',
             [[...ids as Set<string>], [...result as string[]].sort()]),
-        encodedEntity: (result, [uuid]) => row('encodedEntity', [uuid, result && {
-            ...result as EncodedEntity,
-            // (An engine may lack those, simulation_core.ts.)
-            components: [...(result as EncodedEntity).components]
-                .filter(([name]) => !PEER_LOCAL_COMPONENTS.has(name)),
-        }]),
+        encodedEntity: (_result, [uuid]) => row('encodedEntity', [uuid, wire(uuid as string)]),
         checkpoints: result => {
             if (states) {
                 row('checkpoints', (result as ReturnType<SimulationCore['checkpoints']>)

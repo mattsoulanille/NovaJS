@@ -26,6 +26,7 @@ import { ControlledByComponent, NO_DEAL, PEER_LOCAL_COMPONENTS, PlayerEscortComp
 import { ArmorComponent, makeShip, ShieldComponent, ShipComponent } from '../nova_plugin/ship/index.js';
 import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
+import { FinishJumpEvent, JUMP_DISTANCE } from '../nova_plugin/travel/index.js';
 import { engineForSpec } from './built_engine_for_specs.js';
 import type { EngineExports } from './engine_calls.js';
 import { EngineRefusal, RustCore, RustEngine, rustCoreFactory } from './rust_core.js';
@@ -44,12 +45,12 @@ async function emptyWorld(peerId = ME) {
     return world;
 }
 
-function coreOptions(told: Told[], capacity = 60, heard: string[] = []): CoreOptions {
+function coreOptions(told: Told[], capacity = 60, heard: string[] = [], events: unknown[] = []): CoreOptions {
     return {
         capacity, packProjectiles: true,
         listener: {
             wantsEvents: () => true,
-            event: ({ name }) => { heard.push(name); },
+            event: event => { heard.push(event.name); events.push(structuredClone(event)); },
             died: uuids => told.push(['died', ...uuids]),
             checkpoint: (tick, hash) => told.push(['checkpoint', tick, hash]),
         },
@@ -145,6 +146,7 @@ describe('the Rust engine behind the host\'s interface', () => {
     let standard: TypeScriptCore;
     let told: { rust: Told[], standard: Told[] };
     let heard: { rust: string[], standard: string[] };
+    let events: { rust: unknown[], standard: unknown[] };
 
     beforeAll(async () => {
         engine = await engineForSpec(await getSyntheticGameData());
@@ -154,9 +156,10 @@ describe('the Rust engine behind the host\'s interface', () => {
         world = await emptyWorld();
         told = { rust: [], standard: [] };
         heard = { rust: [], standard: [] };
-        rust = (await rustCoreFactory(engine, world))(coreOptions(told.rust, 60, heard.rust));
+        events = { rust: [], standard: [] };
+        rust = (await rustCoreFactory(engine, world))(coreOptions(told.rust, 60, heard.rust, events.rust));
         const beside = await emptyWorld();
-        standard = new TypeScriptCore(beside, await getSyntheticGameData(), coreOptions(told.standard, 60, heard.standard));
+        standard = new TypeScriptCore(beside, await getSyntheticGameData(), coreOptions(told.standard, 60, heard.standard, events.standard));
         spyOn(console, 'error');
     });
     afterEach(() => rust?.close());
@@ -211,6 +214,31 @@ describe('the Rust engine behind the host\'s interface', () => {
         expect(rust.tick).toBe(at);
         expect(told.rust.length).toBe(length);
     }
+
+    it('gives the ship along with its jump, and says whose it is', async () => {
+        for (const [i, peerId] of [ME, OTHER].entries()) {
+            const ship = await shipOf(world, peerId, 0, undefined, ({ components }) => {
+                components.get(MovementStateComponent)!.position = new Position(300 * i, -2 * JUMP_DISTANCE);
+            });
+            const enters = record(3, peerId, { kind: 'addEntity', uuid: `ship of ${peerId}`, entity: encode(world, ship) });
+            for (const core of [rust, standard]) {
+                await core.staging.records([enters]);
+                core.setInputs(3, [...core.getInputs(3) ?? [], enters]);
+                core.setInputs(5 + i, [record(5 + i, peerId, { kind: 'setJumpRoute', route: [SYNTHETIC.systems.kestrel] },
+                    { kind: 'control', events: [{ action: 'hyperjump', state: 'start' }] })]);
+            }
+        }
+        const left = (of: unknown[]) => (of as { name: string, data: unknown }[])
+            .filter(({ name }) => name === FinishJumpEvent.name);
+        for (let i = 0; i < 1500 && left(events.standard).length < 2; i++) {
+            both(core => { core.step(); core.frame(); });
+        }
+        const jumps = left(events.standard).map(event => canonical(event));
+        expect(jumps.length).toBe(2);
+        // (The mark is this peer's own: on its ship, not on the other's.)
+        expect(jumps.map(jump => [...PEER_LOCAL_COMPONENTS].some(name => jump.includes(`"${name}"`)))).toEqual([true, false]);
+        expect(events.rust.map(event => canonical(event))).toEqual(events.standard.map(event => canonical(event)));
+    });
 
     it('refuses, at the tick that needs it, an input that it alone does not play', async () => {
         await fleet();

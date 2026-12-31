@@ -25,7 +25,6 @@ const CHECKS = {
     fuzz: ['scripts/late_inputs_fuzz.mjs', '50005', '50005', '--cores=scripts/lib/rust_cores.mjs'],
     kept: ['scripts/kept_engine_check.mjs', '--systems', '24', '--refuse', '10'],
     // Jumps of a player's own ship: it goes with the event, its mark on it.
-    jumps: ['--import=data:text/javascript,process.env.NOVA_SPEC_CORE="replay"', ...jasmine('communication/held_j_route_jump_test')],
     comparing: jasmine('rust_engine/comparing_core_test'),
 };
 
@@ -53,7 +52,7 @@ const PLANTS = [
     ['the core of the room before plays on', 'core', CORE, 'started.core?.givenUp();', ''],
     ['a fast forward goes on in the next room', 'core', CORE, 'while (this.tick < tick && !this.stopped && room === this.loads)', 'while (this.tick < tick && !this.stopped)'],
     ['the own ship is not marked in a frame', 'fuzz', CORE, 'frame = this.ownShip.frame(frame);', ''],
-    ['nor in an event', 'jumps', CORE, 'this.ownShip.event(event)', 'event'],
+    ['nor in an event', 'core', CORE, 'this.ownShip.event(event)', 'event'],
     ['only the host\'s world is staged', 'comparing', BOTH, 'await Promise.all([stage(this.host), stage(this.beside)]);', 'await stage(this.host);'],
     ['the end of a fast forward is not compared', 'comparing', BOTH, 'this.typescript.fastForward(next)]);\n                this.compareState();', 'this.typescript.fastForward(next)]);'],
     ['nor what a rollback plays again', 'comparing', BOTH, 'act(this.typescript);\n        this.compareTold();', 'act(this.typescript);\n        if (entry[0] === \'rollbackTo\') { this.told.rust.length = this.told.typescript.length = 0; } else { this.compareTold(); }'],

@@ -442,7 +442,7 @@ describe('Two simulation cores under one bridge host', () => {
                 hit();
                 return core.stampedWith(ids).slice(1);
             } })],
-        'an entity as it is': [/: encodedEntity /, (core, hit) => ({
+        'an entity as it is': [/: (encodedEntity|wire forms) /, (core, hit) => ({
             encodedEntity: (uuid: string) => {
                 const entity = core.encodedEntity(uuid);
                 hit();
