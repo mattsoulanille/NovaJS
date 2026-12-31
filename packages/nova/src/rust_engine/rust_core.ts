@@ -21,7 +21,7 @@ import { engineLoader } from './engine_loader.js';
 import { FrameDecoder } from './frame_decoder.js';
 import { componentNames, copyMessage } from './frame_message.js';
 import { OwnShip } from './own_ship.js';
-import { BROKE_DOWN, EngineRefusal, playersWords, RefusedPart } from './refusal_words.js';
+import { BROKE_DOWN, EngineRefusal, isWrongCall, playersWords, RefusedPart } from './refusal_words.js';
 import { baselineRooms, EngineRoom, makeRoom, RoomBaseline, roomText } from './room_text.js';
 import { TickInputs } from './tick_inputs.js';
 import { ToldState } from './told_state.js';
@@ -45,6 +45,18 @@ export { EngineRefusal };
  * Who has what: the wasm the room's state, its snapshots by slot and the
  * events that nobody has fetched; this side the ring (which tick is in which
  * slot), the records (TickInputs), and what the display has been told.
+ *
+ * What must never be done with the engine, by whoever changes this. (It notices
+ * some of it, and says so: isWrongCall. The rest is a desync, or worse.)
+ * - `load_inputs` and `set_records` in one room: set_records doesn't mark older
+ *   snapshots as stale, for it relies on being given the next tick alone.
+ * - Records for any tick but the next, or set after a snapshot of a later tick
+ *   that is still to be used.
+ * - `forget_unused` of any slot but the oldest that will ever be restored; or a
+ *   record for a tick at or before it afterwards.
+ * - `step` again after a trap, or any question to that instance.
+ * - Reading an address after another call: the memory may have moved.
+ * - Leaving events on with nobody calling `bridge_encode`: they pile up.
  */
 
 /** The slots of the wasm (SLOTS, rust/crates/sim_wasm/src/lib.rs). */
@@ -161,7 +173,7 @@ export async function rustCoreFactory(engine: RustEngine, world: World): Promise
         started.room = room;
         room.load(room.genesis);
     } catch (e) {
-        if (e instanceof EngineSaysNo) {
+        if (e instanceof EngineSaysNo && !isWrongCall(e.message)) {
             throw new EngineRefusal(started.playersWords(e.message, 'system'), e.message);
         }
         started.drop(calls);
@@ -351,7 +363,8 @@ export class RustCore implements SimulationCore {
     }
 
     private gaveUp(e: unknown, part: RefusedPart) {
-        if (e instanceof EngineSaysNo) {
+        // (After a wrong call the instance is sound, but not where this side thinks it is.)
+        if (e instanceof EngineSaysNo && !isWrongCall(e.message)) {
             console.error(`The Rust engine refuses at tick ${this.tick}: ${e.message}`);
             this.refusal ??= this.room.engine.playersWords(e.message, part);
         } else {

@@ -4,7 +4,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { engineTexts, filled } from '../test_support/engine_refusals.js';
 import { within } from '../client/engine_switch.js';
-import { playersWords, RefusedPart } from './refusal_words.js';
+import { BROKE_DOWN, isWrongCall, playersWords, RefusedPart } from './refusal_words.js';
 
 const PARTS: RefusedPart[] = ['game', 'system', 'tick'];
 /** Ids of things and of resources, and words of whoever works on the engine. */
@@ -35,6 +35,28 @@ describe('what the player reads of a refusal', () => {
                 return wrong(words).map(what => `${file}:${line}: ${words}: ${what}`);
             }))));
         expect(leaks).toEqual([]);
+    });
+
+    it('knows every text of a call that should not have been made', () => {
+        const texts = engineTexts();
+        if (!texts) {
+            pending('there is no rust/ here');
+            return;
+        }
+        const wrongCalls = texts.filter(({ text }) => isWrongCall(text.replaceAll('{}', '9')));
+        // All that the exports say by themselves, but the frame around a dropped input and a list of the state's.
+        expect(texts.filter(text => text.file.startsWith('sim_wasm') && !wrongCalls.includes(text)).map(({ text }) => text))
+            .toEqual(['{}: {}', jasmine.stringMatching(/^\{:\?\}/)]);
+        // Of the engine itself:
+        expect(wrongCalls.filter(({ file }) => !file.startsWith('sim_wasm')).map(({ text }) => text))
+            .toEqual(['records of other ticks than {}', 'tick {} is confirmed: its inputs are gone']);
+    });
+
+    it('is that the engine broke down, for a call that rust_core.ts should not have made', () => {
+        for (const part of PARTS) {
+            expect(playersWords('empty snapshot slot', part, nameOf)).toBe(BROKE_DOWN);
+            expect(playersWords('records of other ticks than 7', part, nameOf)).toBe(BROKE_DOWN);
+        }
     });
 
     it('is told by the kind of the input that this engine alone would drop', () => {

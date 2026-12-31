@@ -19,6 +19,7 @@ import type { CoreOptions, SimulationCore } from '../communication/simulation_co
 import type { EntityFrame } from '../communication/simulation_frame.js';
 import type { InputRecord, SimulationInput } from '../communication/simulation_input.js';
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
+import { GuardedCore } from '../communication/guarded_core.js';
 import { TypeScriptCore } from '../communication/typescript_core.js';
 import { Stat } from '../nova_plugin/core/index.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
@@ -28,7 +29,7 @@ import { ArmorComponent, makeShip, ShieldComponent, ShipComponent } from '../nov
 import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { FinishJumpEvent, JUMP_DISTANCE } from '../nova_plugin/travel/index.js';
-import { breaksDown, engineForSpec, trapped } from './built_engine_for_specs.js';
+import { breaksDown, callsOf, engineForSpec, trapped } from './built_engine_for_specs.js';
 import { EngineRefusal, RustCore, RustEngine, rustCoreFactory } from './rust_core.js';
 
 /** Without asteroids or traffic: what a spec puts in is all there is. */
@@ -389,6 +390,73 @@ describe('the Rust engine behind the host\'s interface', () => {
         steps(rust, 1);
         rust.frame();
         expect(heard.rust).toEqual([]);
+    });
+
+    it('is not to blame for what the page\'s listener throws, and plays on', async () => {
+        const boom = new Error('of the page'), world = await emptyWorld(), told: Told[] = [], heard: string[] = [];
+        rust.close();
+        const options = coreOptions(told, 60, heard), { listener } = options, sound = { ...listener };
+        const makeCore = await rustCoreFactory(engine, world), calls = callsOf(engine);
+        const guard = new GuardedCore(options => rust = makeCore(options), options, () => new Set([ME]));
+        const died = await escortDies();
+        const threw: number[] = [];
+        for (const member of ['died', 'checkpoint', 'event'] as const) {
+            listener[member] = (...args: unknown[]) => { Reflect.apply(sound[member], listener, args); throw boom; };
+        }
+        while (guard.tick < died + 65) {
+            try {
+                guard.step();
+            } catch (e) {
+                expect(e).toBe(boom);
+                threw.push(guard.tick);
+            }
+            guard.frame();
+        }
+        while (standard.tick < guard.tick) { standard.step(); }
+        expect(threw).toContain(died);
+        expect(threw).toContain(died + 1);
+        expect(threw).toContain(Math.floor(guard.tick / 60) * 60);
+        expect(guard.refusal).toBeUndefined();
+        expect(callsOf(engine)).toBe(calls);
+        expect(logged()).toBe('');
+        expect(heard.length).toBeGreaterThan(0);
+        expect(guard.hashes().hash).toBe(standard.hashes().hash);
+    });
+
+    it('is told as broken when this side calls it wrongly, not as something that the room did', async () => {
+        await fleet();
+        both(core => steps(core, 40));
+        rust['ring'].at(-3)!.slot = 400;
+        expect(rust.rollbackTo(38)).toBeFalse();
+        expect(rust.refusal).toBe(BROKE_DOWN);
+        expect(logged()).toContain('empty snapshot slot');
+        expect(callsOf(engine)).withContext('the instance, which is not where this side thinks').toBeUndefined();
+        // The ships are there all the same.
+        expect(rust.stampedWith(new Set([ME])).sort()).toEqual(['escort', 'ship']);
+        rust.close();
+        rust = (await rustCoreFactory(engine, await emptyWorld()))(coreOptions([]));
+        rust.setInputs(1, [record(1, ME, { kind: 'jettisonCargo' })]);
+        rust['giveRecords'](1);
+        rust['calls'].check(rust['calls'].exports.apply_as_ts());
+        rust.setInputs(1, [record(1, ME, { kind: 'jettisonCargo' })]);
+        rust.step();
+        expect(rust.refusal).toBe(BROKE_DOWN);
+        expect(logged()).toContain('records between a tick\'s inputs and its step');
+    });
+
+    it('has a name whole that begins with a byte order mark', async () => {
+        const uuid = '\uFEFFship';
+        const enters = record(3, ME, { kind: 'addEntity', uuid, entity: encode(world, await shipOf(world, ME, 100)) });
+        for (const core of [rust, standard]) {
+            await core.staging.records([enters]);
+            core.setInputs(3, [enters]);
+        }
+        const frames = both(core => { steps(core, 20); return (core.frame() as EntityFrame).added.map(([uuid]) => uuid).sort(); });
+        expect(frames[1]).toContain(uuid);
+        expect(frames[0]).toEqual(frames[1]);
+        expect(rust.stampedWith(new Set([ME]))).toEqual([uuid]);
+        expect(answers(rust, [uuid])).toEqual(answers(standard, [uuid]));
+        expect(rust.hashes()).toEqual(standard.hashes());
     });
 
     describe('that breaks down', () => {

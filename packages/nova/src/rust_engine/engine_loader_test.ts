@@ -2,9 +2,9 @@ import 'jasmine';
 import { EngineBrokenError, engineLoader } from './engine_loader.js';
 
 /** The exports of the wasm that a load uses, as rust/crates/sim_wasm has them. */
-function fakeEngine(load: () => number) {
+function fakeEngine(load: () => number, says = 'wëap x is odd') {
     const memory = new WebAssembly.Memory({ initial: 1 });
-    const why = new TextEncoder().encode('wëap x is odd');
+    const why = new TextEncoder().encode(says);
     new Uint8Array(memory.buffer).set(why, 100);
     const held = new Set<number>();
     const exports = {
@@ -32,6 +32,11 @@ describe("the Rust engine's loader", () => {
         refuse = 0;
         expect(() => loader.loadRoom('{}')).not.toThrow();
         expect(held.size).toBe(0);
+    });
+
+    it('gives it whole, also if it begins with a byte order mark', () => {
+        const { loader } = fakeEngine(() => 1, '\uFEFFann is odd');
+        expect(() => loader.loadRoom('{}')).toThrowError('\uFEFFann is odd');
     });
 
     it('says in words that the engine broke down, and from then on nothing else', () => {

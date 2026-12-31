@@ -218,6 +218,47 @@ describe('the guard of a core', () => {
         await expectAsync(guard.staging.weapons([])).toBeRejectedWithError('weapons throws');
     });
 
+    it('lets out what the host\'s listener throws, once the ticks are played, and the core plays on', async () => {
+        const { listener } = options, checkpoint = spyOn(listener, 'checkpoint');
+        steps(50);
+        const boom = new Error('of the page');
+        checkpoint.and.throwError(boom);
+        steps(9);
+        expect(() => guard.step()).toThrow(boom);
+        expect(core.tick).toBe(60);
+        // (Once, and all of the ticks are played again.)
+        expect(() => guard.rollbackTo(55)).toThrow(boom);
+        expect(core.tick).toBe(60);
+        steps(10);
+        spyOn(listener, 'wantsEvents').and.throwError(boom);
+        spyOn(listener, 'died').and.throwError(boom);
+        const { fastForward } = core;
+        core.fastForward = async (tick, yieldEvery) => {
+            given.listener.wantsEvents(tick);
+            given.listener.died(['ship']);
+            await fastForward.call(core, tick, yieldEvery);
+        };
+        await expectAsync(guard.fastForward(80)).toBeRejectedWith(boom);
+        expect(core.tick).toBe(80);
+        expect(guard.refusal).toBeUndefined();
+        expect(error).not.toHaveBeenCalled();
+    });
+
+    it('loses no frame by an event that the listener does not take', () => {
+        steps(10);
+        const boom = new Error('of the page'), { frame } = core;
+        spyOn(options.listener, 'event').and.throwError(boom);
+        // (As the Rust engine, which has them with the frame.)
+        core.frame = () => { given.listener.event({ name: 'x', data: undefined }); return frame.call(core); };
+        expect(guard.frame().added.map(([uuid]) => uuid)).toContain('ship');
+        expect(guard.refusal).toBeUndefined();
+        expect(() => guard.step()).toThrow(boom);
+        expect(core.tick).toBe(11);
+        guard.frame();
+        guard.close();
+        expect(error).toHaveBeenCalledOnceWith(jasmine.any(String), boom);
+    });
+
     it('takes a core that cannot say of which system it is', async () => {
         const gameData = await getSyntheticGameData();
         const other = new GuardedCore(options => Object.defineProperty(new TypeScriptCore(world, gameData, options), 'systemOrder',

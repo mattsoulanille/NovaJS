@@ -31,7 +31,8 @@
 //!                                      apply_input_buffer, the state stays as it was
 //!   set_records(ptr, len) -> 0 / 1     the next tick's player records, a JSON list, in the place of the log's (a room that is played live: no
 //!                                      load_inputs needed)
-//!   apply_as_ts() -> 0 / 1             applies them, or changes nothing: 1 also where an input is to be dropped that TypeScript takes
+//!   apply_as_ts() -> 0 / 1             applies them, or changes nothing: 1 also where an input is to be dropped that TypeScript takes,
+//!                                      or that nobody knows it to drop (`alone`)
 //!   dropped_count() -> u32             how many inputs the last apply_recorded or apply_player_records
 //!                                      dropped, as every peer does (the call returned 0, and the room goes on)
 //!   dropped() -> ptr, last_len()       them, as JSON: [{tick, peer, seq, input, kind, uuid, because_of, why, alone}]
@@ -456,7 +457,7 @@ pub unsafe extern "C" fn set_records(ptr: *const u8, len: usize) -> u32 {
 }
 
 /// Applies the next tick's records as TypeScript does, or not at all: 1 also if an input has to be dropped that TypeScript
-/// takes. The world is as it was before them then. (Those that TypeScript drops too are in `dropped`.)
+/// takes, or that nobody knows it to drop (`Dropped::alone`). The world is as it was before them then. (Those that TypeScript drops too are in `dropped`.)
 #[no_mangle]
 pub extern "C" fn apply_as_ts() -> u32 {
     code(|e| {
