@@ -4,6 +4,8 @@ import { AsyncSimulationBridgeClient } from "./async_simulation_bridge_client.js
 import { AsyncSimulationBridgeHostApi, StepResult } from "./simulation_bridge_api.js";
 import type { WorkerRoomState } from "./worker_room_communicator.js";
 import type { GameDataSeed } from "../client/gamedata/simulation_game_data.js";
+import type { CoreDifference } from "../rust_engine/comparing_core.js";
+import type { EngineRequest } from "./engine_cores.js";
 import type { DataDeclaration } from "./rollback_protocol.js";
 
 
@@ -36,13 +38,21 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
             /** This peer's game data, declared on its joinRequest
              * (bring-your-own data, docs/byo_data.md). */
             dataDeclaration?: DataDeclaration,
+            /** Another engine is to play the system (engine_cores.ts). */
+            engine?: EngineRequest,
         },
         sendMessage: (message: unknown, destination?: string | Set<string>) => void | Promise<void>,
         /** Sends an input record to the players connected directly (#420,
          * client/direct_connections.ts). Called only while
          * `setDirectOpen(true)` stands. */
         sendDirect?: (bytes: Uint8Array) => void | Promise<void>,
-    ): Promise<{ joinRefusal?: string }>;
+        /** `engine` is 'both', and the two differed (comparing_core.ts). */
+        engineDifference?: (difference: CoreDifference) => void | Promise<void>,
+    ): Promise<{
+        joinRefusal?: string,
+        /** Why the standard engine plays, though `engine` was asked for. */
+        engineRefusal?: string,
+    }>;
     updateRoomState(state: BrowserWorkerRoomState): Promise<void>;
     receiveRoomMessage(source: string, message: unknown): Promise<void>;
     /** An input record another player sent directly, as it arrived. A path

@@ -34,6 +34,19 @@ export async function readEngine(engineDir: string, needs: EngineNeeds): Promise
     return reason === undefined ? { engine } : { engine: null, reason };
 }
 
+/** For the server's log: whether it has the engine. Never rejects. */
+export async function engineLogLine(engineDir: string,
+    needs: () => Promise<EngineNeeds> = engineNeeds): Promise<string> {
+    try {
+        const answer = await readEngine(engineDir, await needs());
+        return answer.engine
+            ? `Rust engine: ${answer.engine.file}, for pages with ?engine=rust or ?engine=both`
+            : `No Rust engine: ${answer.reason}`;
+    } catch (e) {
+        return `No Rust engine: ${e}`;
+    }
+}
+
 /**
  * The Rust engine's wasm and the manifest that names it. Before setupRoutes,
  * whose catch-all answers everything else with the page; also on a server

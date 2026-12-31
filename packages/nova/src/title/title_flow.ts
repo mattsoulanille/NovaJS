@@ -22,6 +22,7 @@ import {
     canEnterGame, canExitToTitle, ClientState, closeRollback, closeTitleDialog,
     openRollback, openTitleDialog, TitleDialog,
 } from '../client/client_state.js';
+import { downloadText } from '../client/download_text.js';
 import { displayPlayerJumping } from '../client/frame_pump.js';
 import {
     isLegalRecordsUnavailableError, LEGAL_RECORDS_UNAVAILABLE_NOTICE,
@@ -35,6 +36,7 @@ import {
 import { leaveFullscreen } from '../client/fullscreen.js';
 import { isMuted } from '../client/mute.js';
 import { currentPilotStore } from '../client/pilot_store.js';
+import { countRustCopies, rustCopies } from '../client/rust_copies.js';
 import { isTextEntryActive } from '../input_focus.js';
 import { resetDiscovery, sanitizePlayerName, sanitizeShipName } from '../nova_plugin/player/index.js';
 import { ControlAction, ControlEvent } from '../nova_plugin/core/index.js';
@@ -58,10 +60,10 @@ import {
     rewindPilotSave,
 } from './pilot_history.js';
 import {
-    createPilot, deletePilot, exportCheckpointFile, exportFileName,
+    bringBackRustCopy, createPilot, deletePilot, exportCheckpointFile, exportFileName,
     exportPilot, getActivePilot, importOriginalPilot, importPilot, pilotScenario,
     ImportResult, listPilots, noPilotLoaded, openPilot, PilotRecord, pilotToFly,
-    pilotRecency, restoreSetAsideCopy, sortByRecency, unloadActivePilot,
+    pilotRecency, restoreSetAsideCopy, rustCopyFileName, sortByRecency, unloadActivePilot,
 } from './pilot_registry.js';
 import {
     ACKNOWLEDGEMENTS_DESC_ID, loadAboutText, loadCreditsLayout, loadNoPilotLine,
@@ -112,20 +114,6 @@ export interface TitleHost {
     applyControls(): Promise<void>;
     /** The display-scale preferences, for the Preferences dialog. */
     readonly displayScale: DisplayScaleHandle;
-}
-
-/** Saves `text` to the player's downloads as `filename`. */
-function downloadText(text: string, filename: string): void {
-    const blob = new Blob([text], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    // Give the click a turn to start the download before revoking.
-    setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 /**
@@ -855,6 +843,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         if (setAside) {
                             parts.push('· another copy set aside');
                         }
+                        const store = currentPilotStore();
                         return {
                             id: p.id, name: p.name,
                             detail: parts.join(' ') || undefined,
@@ -862,6 +851,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                                 restorable: 'the copy set aside on '
                                     + new Date(setAside.at).toLocaleString(),
                             } : {}),
+                            ...(store ? { rustCopies: countRustCopies(store, p.saveKey) } : {}),
                         };
                     };
                     // Most recently used first (pilot_registry.ts
@@ -876,6 +866,11 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         return sortByRecency(pilots, p => pilotRecency(
                             p.record, newestCheckpointAt(p.history)))
                             .map(p => toEntry(p.record, p.history, activeId));
+                    };
+                    const copiesOf = async (id: string) => {
+                        const store = currentPilotStore();
+                        const pilot = listPilots().find(p => p.id === id);
+                        return store && pilot ? rustCopies(store, pilot.saveKey) : [];
                     };
                     const actions: PilotDialogActions = {
                         refresh: listEntries,
@@ -925,6 +920,35 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         } : {}),
                         onRollback: openRollbackView,
                         onFork: id => forkWithPrompt(id, 'current'),
+                        rustCopies: async id => (await copiesOf(id)).map(({ key, first, at }) => ({
+                            key, label: `Bring back the ${first ? 'first' : 'latest'}`
+                                + (at === undefined ? '' : `, ${new Date(at).toLocaleString()}`),
+                        })),
+                        onBringBack: async (id, key) => {
+                            const found = (await copiesOf(id)).find(c => c.key === key);
+                            if (!found) {
+                                return { message: 'That copy is no longer there.' };
+                            }
+                            const { copy, text, at } = found;
+                            const result: ImportResult = copy ? bringBackRustCopy(copy)
+                                : { ok: false, reason: 'That copy could not be read by this build.' };
+                            if (result.ok) {
+                                return { message: `Added "${result.pilot.name}" to your pilots.` };
+                            }
+                            if (text === undefined) {
+                                return { message: result.reason };
+                            }
+                            const name = rustCopyFileName(
+                                listPilots().find(p => p.id === id)?.name ?? 'pilot', at);
+                            return {
+                                message: `${result.reason} You can save the copy as a file, as it is, `
+                                    + 'and import that later, or in a newer build.',
+                                saveAsFile: () => {
+                                    downloadText(text, name);
+                                    return `Saved as ${name}.`;
+                                },
+                            };
+                        },
                         onRestore: async id => {
                             const store = currentPilotStore();
                             // Recorded in the pilot's history as where it

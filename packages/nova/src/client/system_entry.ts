@@ -30,6 +30,7 @@ import type { Plugin } from 'nova_ecs/plugin';
 import type { Entity } from 'nova_ecs/entity';
 import { World } from 'nova_ecs/world';
 import type * as PIXI from 'pixi.js';
+import type { CoreDifference } from '../rust_engine/comparing_core.js';
 import { combineLatest, filter, firstValueFrom, Subscription, timeout } from 'rxjs';
 import { enhancementEnabled, onEnhancementsChanged } from '../enhancements.js';
 import {
@@ -713,6 +714,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     const dataDeclaration = await scope.race(
         (gameData.getDataDeclaration?.() ?? Promise.resolve(undefined))
             .catch(() => undefined));
+    const engine = runtime.engine?.forEntry();
     const initPromise = host.init(
         {
             systemId: to,
@@ -732,6 +734,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
                 }
                 : { gameDataSeed }),
             ...(dataDeclaration ? { dataDeclaration } : {}),
+            ...(engine ? { engine } : {}),
         },
         Comlink.proxy(async (message, destination) => {
             room.sendMessage(message, destination);
@@ -739,9 +742,16 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
         Comlink.proxy(async (bytes: Uint8Array) => {
             direct.send(bytes);
         }),
+        ...(engine?.kind === 'both' ? [Comlink.proxy(
+            async (difference: CoreDifference) => {
+                runtime.engine?.difference(difference);
+            })] as const : []),
     );
     const workerReadyPromise = (async () => {
-        const { joinRefusal } = (await initPromise) ?? {};
+        const { joinRefusal, engineRefusal } = (await initPromise) ?? {};
+        if (engine) {
+            runtime.engine?.entered(engineRefusal);
+        }
         if (joinRefusal !== undefined) {
             // The relay would not have this peer (bring-your-own data
             // that differs from the room's, a race the room check above

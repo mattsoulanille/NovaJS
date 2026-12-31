@@ -1,0 +1,444 @@
+/**
+ * The switch between the engines (client/engine_switch.ts, docs/rust_engine.md)
+ * in a real browser: headless Chrome, made-up data and pilots, servers of its
+ * own.
+ *
+ *   [PORT=8480] [OUT=<dir for pictures>] [SEED=51200] node scripts/rust_switch_browser.mjs
+ *   (from packages/nova, after `npm run build` and `npm run build:rust`;
+ *   takes PORT and the one after it; CHROME_PATH optional)
+ *
+ *  1. OFF. A page without the switch asks for nothing of Rust, copies no
+ *     pilot and shows nothing.
+ *  2. BACK. A core that refuses at a tick of the seed: copied once before,
+ *     told in words, the game goes on; a second session is on the standard
+ *     engine; the copy is brought back in Open Pilot.
+ *     The same with the connection cut meanwhile: it says that it waits for
+ *     it, and goes on once it is back.
+ *  3. BOTH. The same with the report, which the page saves as a file.
+ *  4. NO RUST, each in its own words: none in the build, no tables, a worker
+ *     that refuses at the start, a browser without the database, a debug
+ *     setting, the player's own files.
+ *  5. WIPED. `?reset` clears the pilot at the start of the session: the copy
+ *     is of before that.
+ *  6. AS A FILE. A copy that this build cannot bring back is saved as a file
+ *     and says so; the file of one that it can is imported.
+ *  7. AS BUILT. The build's own worker, whatever its engine does.
+ *
+ * Exits 0 when every check passed.
+ */
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { readEngine } from '../dist/src/server/engine_routes.js';
+import {
+    checks, enterShip, inSpace, launch, leaveToTitle, newPilot, NOVA, openPage, openTitle, pilots, records,
+    serve, testWorker, wait, WORKER, words, workFolder,
+} from './lib/rust_switch.mjs';
+
+const PORT = Number(process.env.PORT ?? 8480);
+const OUT = process.env.OUT;
+const SEED = Number(process.env.SEED ?? 51200);
+const work = workFolder('nova-rust-switch-');
+const { check, failures } = checks();
+const js = body => ({ status: 200, contentType: 'text/javascript', body });
+const json = value => ({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
+// (Within the first eight seconds of a flight.)
+const at = 30 + Math.imul(SEED, 2654435761) % 400;
+const TICKS = at < 30 ? at + 400 : at;
+const REFUSED = `The Rust engine can't play this: a ship here carries "Made-up Gun", `
+    + 'which the Rust engine does not know. ';
+const BACK = `${REFUSED}You are now on the standard engine. Nothing was lost.`;
+
+const picture = (page, name) => OUT && page.screenshot({ path: path.join(OUT, `switch_${name}.png`) });
+const copiesOf = values => Object.keys(values).filter(key => key.includes(':before-rust')).sort();
+const rustAsked = page => page.asked.filter(p => p.startsWith('/rust') || p.includes('engineTables'));
+const textsOf = (values, key) => ['', ':history', ':discovery'].map(k => values[key + k] ?? null);
+
+let browser, folder;
+try {
+    if (OUT) { fs.mkdirSync(OUT, { recursive: true }); }
+    const [server, own, refusing, atStart, soon] = await Promise.all([
+        serve(work, PORT), serve(work, PORT + 1, { env: { NOVA_BYO_ONLY: '1' } }),
+        testWorker(TICKS), testWorker(0), testWorker(200),
+    ]);
+    check(/Rust engine: \S+\.wasm/.test(server.log()), 'the server says at its start that it has the Rust engine');
+    browser = await launch(work);
+    const fresh = () => browser.createBrowserContext();
+    const errorsOf = (page, what) => check(page.errors.length === 0,
+        `${what}: no errors on the page${page.errors.length ? `: ${page.errors.join('; ')}` : ''}`);
+
+    async function off() {
+        const page = await openPage(await fresh());
+        await openTitle(page, `${server.url}/?mute=1&nointro`);
+        await newPilot(page);
+        await wait(1500);
+        await leaveToTitle(page);
+        const values = await records(page);
+        check(rustAsked(page).length === 0, `off: nothing of Rust is asked for (of ${page.asked.length} requests)`);
+        check(!Object.keys(values).some(key => key.includes('rust')) && Object.keys(values).length > 0,
+            'off: a saved pilot, no copy and no mark');
+        const { label, notice } = await words(page);
+        check(label === undefined && notice === undefined, 'off: nothing is shown');
+        await picture(page, 'off_title');
+        errorsOf(page, 'off');
+    }
+
+    async function back(kind) {
+        const context = await fresh();
+        // A pilot of the standard engine's.
+        const first = await openPage(context);
+        await openTitle(first, `${server.url}/?mute=1&nointro`);
+        await newPilot(first);
+        await wait(1000);
+        await leaveToTitle(first);
+        await first.close();
+
+        const page = await openPage(context, { [WORKER]: js(refusing) });
+        const downloads = path.join(work.dir, `downloads-${kind}`);
+        await (await page.createCDPSession()).send('Browser.setDownloadBehavior',
+            { behavior: 'allow', downloadPath: downloads, browserContextId: context.id });
+        await openTitle(page, `${server.url}/?mute=1&nointro&engine=${kind}`);
+        await page.waitForFunction(() => /^Rust engine(,|$)/.test(
+            document.getElementById('nova-engine-label')?.textContent), { timeout: 30000 });
+        const before = await records(page);
+        const [pilot] = await pilots(page);
+        check(copiesOf(before).length === 0, `${kind}: no copy while nobody plays`);
+        await page.evaluate(() => window.novaTitle.action.next('enterShip'));
+        await inSpace(page);
+        const flying = await words(page);
+        check(/^Rust engine/.test(flying.label) && flying.notice === undefined,
+            `${kind}: flying, the label says "${flying.label}"`);
+        await picture(page, `${kind}_flying`);
+        // The way back: first that it is under way, if it is seen at all.
+        await page.waitForSelector('#nova-engine-notice', { timeout: 60000 });
+        await picture(page, `${kind}_leaving`);
+        await page.waitForFunction(text => document.querySelector('#nova-engine-notice > div')?.textContent === text,
+            { timeout: 30000, polling: 30 }, BACK).catch(() => { });
+        const told = await words(page);
+        check(told.notice === BACK, `${kind}: the notice after ${TICKS} ticks: ${told.notice}`);
+        check(told.line === BACK, `${kind}: the same in the game's message line`);
+        check(told.label === 'Standard engine (why?)', `${kind}: and the label: ${told.label}`);
+        await wait(300);
+        await picture(page, `${kind}_back`);
+        const tick = () => page.evaluate(() => window.displayWorld.resources && [...window.displayWorld.resources]
+            .find(([r]) => r.name === 'SimulationTime' || r.name === 'SimulationTimeResource')?.[1]?.frame);
+        const from = await tick();
+        await wait(700);
+        check(await tick() > from, `${kind}: the game goes on (tick ${from} to ${await tick()})`);
+        const values = await records(page);
+        const copies = copiesOf(values);
+        const copy = JSON.parse(values[copies[0]] ?? '{}');
+        check(copies.length === 1 && copies[0] === `${pilot.saveKey}:backup:before-rust`
+            && JSON.stringify([copy.save, copy.history, copy.discovery])
+                === JSON.stringify(textsOf(before, pilot.saveKey)),
+        `${kind}: one copy, letter for letter what the pilot was before`);
+        if (kind === 'both') {
+            await page.click('#nova-engine-report');
+            let files = [];
+            for (let i = 0; i < 50 && !files.some(name => name.endsWith('.json')); i++) {
+                await wait(100);
+                files = fs.existsSync(downloads) ? fs.readdirSync(downloads) : [];
+            }
+            const text = files.length ? fs.readFileSync(path.join(downloads, files[0]), 'utf8') : '';
+            check(/^engines-\d+\.json$/.test(files[0] ?? '') && JSON.parse(text).madeUp,
+                `both: the report is saved as a file (${files[0]})`);
+            errorsOf(page, kind);
+            return;
+        }
+        // The notice closes, and comes back by the label.
+        await page.click('#nova-engine-close');
+        const closed = await words(page);
+        await page.click('#nova-engine-label');
+        check(closed.notice === undefined && (await words(page)).notice === BACK,
+            'rust: the notice closes, and the label brings it back');
+        await page.click('#nova-engine-close');
+
+        // A second session: standard, no new copy, not said again.
+        await leaveToTitle(page);
+        const asked = rustAsked(page).length;
+        await enterShip(page);
+        await wait(1000);
+        const again = await words(page);
+        check(again.notice === undefined && again.label === 'Standard engine (why?)',
+            'rust: a second session is on the standard engine, and it is not said again');
+        await leaveToTitle(page);
+        const later = await records(page);
+        check(rustAsked(page).length === asked && copiesOf(later).length === 1
+            && later[copies[0]] === values[copies[0]], 'rust: nothing is fetched for it, and the copy is the same');
+        errorsOf(page, 'rust');
+
+        // Brought back, on a page without the switch.
+        const plain = await openPage(context);
+        await openTitle(plain, `${server.url}/?mute=1&nointro`);
+        await plain.evaluate(() => window.novaTitle.action.next('openPilot'));
+        await plain.waitForSelector('[data-testid=open-pilot-bring-back]', { visible: true, timeout: 10000 });
+        await picture(plain, 'open_pilot');
+        await plain.click('[data-testid=open-pilot-bring-back]');
+        await plain.waitForFunction(() => document.querySelector('[data-testid=open-pilot-status]')
+            ?.textContent, { timeout: 10000 });
+        await wait(200);
+        await picture(plain, 'brought_back');
+        const listed = await pilots(plain), stored = await records(plain);
+        const returned = listed.find(p => p.id !== pilot.id);
+        check(listed.length === 2 && /\(before Rust, \d{4}-\d\d-\d\d\)$/.test(returned?.name),
+            `rust: brought back as "${returned?.name}"`);
+        check(stored[returned?.saveKey] === copy.save && stored[pilot.saveKey] === later[pilot.saveKey]
+            && stored[copies[0]] === values[copies[0]], 'rust: with its game; the played pilot and the copy stay');
+        let question;
+        plain.once('dialog', dialog => { question = dialog.message(); void dialog.dismiss(); });
+        await plain.click(`[data-testid=open-pilot-entry-${pilot.id}]`);
+        await plain.click('[data-testid=open-pilot-delete]');
+        check(/copies from before the Rust engine are deleted with it/.test(question),
+            `rust: before a deletion it says: ${question}`);
+        await plain.click(`[data-testid=open-pilot-entry-${returned.id}]`);
+        await plain.click('[data-testid=open-pilot-open]');
+        await wait(500);
+        await enterShip(plain);
+        check(true, 'rust: and it flies');
+        errorsOf(plain, 'brought back');
+    }
+
+    /** One start on the standard engine, with its sentence. */
+    async function without(name, why, { answers = {}, prepare, setting, copied = 0 } = {}) {
+        const page = await openPage(await fresh(), answers);
+        if (prepare) { await page.evaluateOnNewDocument(prepare); }
+        if (setting) {
+            await openTitle(page, `${server.url}/?mute=1&nointro&engine=rust`);
+            await page.evaluate(setting);
+            await newPilot(page);
+        } else {
+            await page.goto(`${server.url}/?mute=1&nointro&enter&engine=rust`, { waitUntil: 'domcontentloaded' });
+            await inSpace(page);
+        }
+        await page.waitForSelector('#nova-engine-notice', { timeout: 30000 });
+        const { notice, label } = await words(page);
+        check(notice === `You are on the standard engine: ${why}.`, `${name}: ${notice}`);
+        check(label === 'Standard engine (why?)', `${name}: the label says "${label}"`);
+        const line = await page.waitForFunction(text => {
+            let found;
+            const find = node => {
+                if (node?.name === 'StatusLine') { found = node.children[0]?.text === text; }
+                node?.children?.forEach(find);
+            };
+            find(window.app.stage);
+            return found;
+        }, { timeout: 20000, polling: 100 }, notice).then(() => true, () => false);
+        check(line, `${name}: and in the game's message line after the arrival's`);
+        await picture(page, name.replace(/\W+/g, '_'));
+        if (!prepare) {
+            check(copiesOf(await records(page)).length === copied, `${name}: ${copied} copies`);
+        }
+        errorsOf(page, name);
+    }
+
+    async function ownFiles() {
+        folder = http.createServer((req, res) => {
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            fs.createReadStream(path.join(NOVA, 'test_fixtures/synthetic/Nova Files/Synthetic Data.ndat')).pipe(res);
+        });
+        await new Promise(resolve => folder.listen(0, '127.0.0.1', resolve));
+        const page = await openPage(await fresh(), {}, { serviceWorker: true });
+        await page.goto(`${own.url}/?mute=1&nointro&byoTestHook&enter&engine=rust`, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => window.novaByoTest?.waiting(), { timeout: 60000, polling: 50 });
+        await page.evaluate(url => window.novaByoTest.provideFolder('My Nova',
+            [{ path: 'Nova Files/Synthetic Data.ndat', url }]), `http://127.0.0.1:${folder.address().port}/`);
+        await page.waitForSelector('#nova-engine-notice', { timeout: 60000 });
+        const { notice } = await words(page);
+        check(notice === 'You are on the standard engine: the Rust engine can\'t read game files of your own yet.',
+            `own files: ${notice}`);
+        await inSpace(page);
+        check(rustAsked(page).length === 0, 'own files: nothing of Rust is asked for');
+        await picture(page, 'own_files');
+        errorsOf(page, 'own files');
+    }
+
+    async function cut() {
+        const page = await openPage(await fresh(), { [WORKER]: js(soon) });
+        await page.evaluateOnNewDocument(() => {
+            const Real = WebSocket, open = new Set();
+            let down = false;
+            window.WebSocket = class extends Real {
+                constructor(url, ...rest) {
+                    super(down ? 'ws://127.0.0.1:1/' : url, ...rest);
+                    open.add(this);
+                }
+            };
+            window.connection = up => {
+                down = !up;
+                if (down) { open.forEach(socket => socket.close()); }
+            };
+            // Every notice there is, in its order.
+            window.notices = [];
+            const look = () => {
+                const text = document.querySelector('#nova-engine-notice > div')?.textContent;
+                if (text !== undefined && text !== window.notices.at(-1)) { window.notices.push(text); }
+                requestAnimationFrame(look);
+            };
+            look();
+        });
+        await page.goto(`${server.url}/?mute=1&nointro&enter&engine=rust`, { waitUntil: 'domcontentloaded' });
+        await inSpace(page);
+        await page.evaluate(() => window.connection(false));
+        const going = `${REFUSED}Going back to the standard engine... `;
+        const waits = `${going}The connection to the server is down: the game waits for it, and goes on when it is back.`;
+        await page.waitForSelector('#nova-engine-notice', { timeout: 40000 });
+        await wait(4000);
+        check((await words(page)).notice === waits, `cut: ${(await words(page)).notice}`);
+        await picture(page, 'cut');
+        await page.evaluate(() => window.connection(true));
+        await page.waitForFunction(text => window.notices.at(-1) === text, { timeout: 40000, polling: 50 }, BACK)
+            .catch(() => { });
+        const told = await page.evaluate(() => window.notices);
+        check(told.at(-1) === BACK, `cut: with the connection back: ${told.at(-1)}`);
+        check(told.slice(0, -1).every(text => text === waits
+            || text === `${going}The game waits for the server's state of this system.`),
+        `cut: in between, ${told.length - 2} more: ${told.slice(1, -1).map(text => text.slice(going.length)).join(' | ')}`);
+        const tick = () => page.evaluate(() => [...window.displayWorld.resources]
+            .find(([r]) => r.name === 'SimulationTime' || r.name === 'SimulationTimeResource')?.[1]?.frame);
+        const from = await tick();
+        await wait(700);
+        check(await tick() > from, `cut: and the game goes on (tick ${from} to ${await tick()})`);
+        errorsOf(page, 'cut');
+    }
+
+    /** The start of a session itself can change the pilot. */
+    async function wiped() {
+        const context = await fresh();
+        const first = await openPage(context);
+        await openTitle(first, `${server.url}/?mute=1&nointro`);
+        await newPilot(first);
+        await wait(1000);
+        await leaveToTitle(first);
+        const before = await records(first);
+        const [{ saveKey }] = await pilots(first);
+        await first.close();
+        const page = await openPage(context, { [WORKER]: js(atStart) });
+        await page.goto(`${server.url}/?mute=1&nointro&enter&reset&engine=rust`, { waitUntil: 'domcontentloaded' });
+        await inSpace(page);
+        const values = await records(page);
+        const copies = copiesOf(values);
+        const copy = JSON.parse(values[copies[0]] ?? '{}');
+        check(before[saveKey] && values[saveKey] !== before[saveKey], 'wiped: ?reset has cleared the pilot');
+        check(copies.length === 1 && JSON.stringify([copy.save, copy.history, copy.discovery])
+            === JSON.stringify(textsOf(before, saveKey)), 'wiped: and the copy is of before that');
+        errorsOf(page, 'wiped');
+    }
+
+    async function asFile() {
+        const context = await fresh();
+        const page = await openPage(context);
+        const downloads = path.join(work.dir, 'downloads-copy');
+        await (await page.createCDPSession()).send('Browser.setDownloadBehavior',
+            { behavior: 'allow', downloadPath: downloads, browserContextId: context.id });
+        await openTitle(page, `${server.url}/?mute=1&nointro`);
+        await newPilot(page);
+        await wait(1000);
+        await leaveToTitle(page);
+        const values = await records(page);
+        const [pilot] = await pilots(page);
+        const [save, history, discovery] = textsOf(values, pilot.saveKey);
+        const whole = { format: 'novajs-pilot-before-rust', version: 1, at: Date.now(), build: 'x', pilot,
+            save, history, discovery };
+        const later = JSON.stringify({ ...whole, save: JSON.stringify({ ...JSON.parse(save), version: 9999 }) });
+        // The first has a later build's save. Of the latest ones the newest cannot be read.
+        const first = `${pilot.saveKey}:backup:before-rust`;
+        await page.evaluate(rows => new Promise((resolve, reject) => {
+            const request = indexedDB.open('novajs');
+            request.onsuccess = () => {
+                const tx = request.result.transaction('pilotData', 'readwrite');
+                rows.forEach(row => tx.objectStore('pilotData').put(row));
+                tx.oncomplete = () => { request.result.close(); resolve(); };
+                tx.onabort = () => reject(tx.error);
+            };
+        }), [{ key: first, seq: 1, enc: 'plain', data: later },
+            { key: `${first}:1000`, seq: 1000, enc: 'plain', data: JSON.stringify(whole) },
+            { key: `${first}:2000`, seq: 2000, enc: 'plain', data: 'damaged' }]);
+        await openTitle(page, `${server.url}/?mute=1&nointro`);
+        // Where the dialog's Open is, in every frame that it is there.
+        await page.evaluate(() => {
+            window.openAt = new Set();
+            const look = () => {
+                const open = document.querySelector('[data-testid=open-pilot-open]');
+                if (open) { window.openAt.add(Math.round(open.getBoundingClientRect().y)); }
+                requestAnimationFrame(look);
+            };
+            look();
+            window.novaTitle.action.next('openPilot');
+        });
+        const button = '[data-testid=open-pilot-bring-back]';
+        const status = () => page.$eval('[data-testid=open-pilot-status]', e => e.textContent);
+        await page.waitForSelector(button, { visible: true, timeout: 10000 });
+        const offered = await page.$$(button);
+        check(offered.length === 2, `as a file: of three copies ${offered.length} are offered`);
+        const places = await page.evaluate(() => [...window.openAt]);
+        check(places.length === 1, `as a file: no button moves when the copies have been read (${places})`);
+        await offered[0].click();
+        await page.waitForSelector('[data-testid=open-pilot-copy-file]', { visible: true, timeout: 10000 });
+        check(/could not be read by this build.*save the copy as a file/.test(await status()),
+            `as a file: ${await status()}`);
+        await picture(page, 'as_a_file');
+        await page.click('[data-testid=open-pilot-copy-file]');
+        let files = [];
+        for (let i = 0; i < 50 && !files.some(name => name.endsWith('.plt')); i++) {
+            await wait(100);
+            files = fs.existsSync(downloads) ? fs.readdirSync(downloads) : [];
+        }
+        check(files.length === 1 && fs.readFileSync(path.join(downloads, files[0]), 'utf8') === later,
+            `as a file: the copy letter for letter; it says: ${await status()}`);
+        // Taken in again: refused in words by this build; a whole one is a new pilot.
+        const file = path.join(work.dir, 'whole.plt');
+        fs.writeFileSync(file, JSON.stringify(whole));
+        for (const [name, expected] of [[path.join(downloads, files[0]), /could not be read by this build/],
+            [file, /^Imported ".* \(before Rust, /]]) {
+            await (await page.$('[data-testid=open-pilot-file]')).uploadFile(name);
+            await page.waitForFunction(source => new RegExp(source).test(
+                document.querySelector('[data-testid=open-pilot-status]').textContent),
+            { timeout: 10000 }, expected.source).catch(() => { });
+            check(expected.test(await status()), `as a file, imported: ${await status()}`);
+        }
+        const listed = await pilots(page), after = await records(page);
+        const added = listed.find(p => p.id !== pilot.id);
+        check(listed.length === 2 && after[added.saveKey] === save && after[pilot.saveKey] === save
+            && after[first] === later, 'as a file: one new pilot, with its game; everything else is as it was');
+        errorsOf(page, 'as a file');
+    }
+
+    async function asBuilt() {
+        const page = await openPage(await fresh());
+        await page.goto(`${server.url}/?mute=1&nointro&enter&engine=rust`, { waitUntil: 'domcontentloaded' });
+        await inSpace(page);
+        await wait(2000);
+        const { notice, label } = await words(page);
+        check(label === 'Rust engine' ? notice === undefined : /^You are on the standard engine: .+\.$/.test(notice),
+            `as built: "${label}"${notice ? `: ${notice}` : ''}`);
+        errorsOf(page, 'as built');
+    }
+
+    const none = await readEngine(work.dir, {});
+    const scenarios = [
+        off, () => back('rust'), () => back('both'), ownFiles, wiped, asFile, cut, asBuilt,
+        () => without('no Rust in the build', none.reason, { answers: { '/rust/engine.json': json(none) } }),
+        () => without('no tables', 'the server did not give the game\'s data for the Rust engine',
+            { answers: { '/gameData/engineTables.json': { status: 404, body: '' } } }),
+        () => without('refused at the start',
+            'a ship here carries "Made-up Gun", which the Rust engine does not know',
+            { answers: { [WORKER]: js(atStart) }, copied: 1 }),
+        () => without('no database', 'the Rust engine plays only a pilot that is copied first, and that failed: '
+            + 'this browser does not let the game use its database',
+        { prepare: () => Object.defineProperty(window, 'indexedDB', { value: undefined }) }),
+        () => without('shots as entities',
+            'the Rust engine can\'t show shots as entities, which a debug setting asks for',
+            { setting: () => { window.debugFlags.projectileEntities = true; } }),
+    ];
+    // Four at a time: each draws without a graphics card.
+    await Promise.all(Array.from({ length: 4 }, async () => {
+        for (let next; (next = scenarios.shift());) {
+            await next().catch(e => check(false, `ended early: ${e.stack ?? e}`));
+        }
+    }));
+} finally {
+    folder?.close();
+    await browser?.close();
+}
+console.log(failures.length ? `${failures.length} FAILED` : 'ALL PASSED');
+process.exit(failures.length ? 1 : 0);

@@ -26,6 +26,7 @@ import type { DisplayAssetData } from './gamedata/display_asset_data.js';
 import type { SimulationGameData } from './gamedata/simulation_game_data.js';
 import type { CapsLockTracker } from './caps_lock.js';
 import type { ClientStateSlot } from './client_state.js';
+import type { EngineSwitch } from './engine_switch.js';
 import type { FleetLedger } from './fleet_ledger.js';
 import type { NextHopPrefetch } from './next_hop_prefetch.js';
 import type { PlayerPersistence } from './player_save.js';
@@ -81,6 +82,9 @@ export interface ClientRuntime {
     sendLeadMs?: number;
     /** Which room a system entry joins (bring-your-own data, room_keys.ts). */
     roomKeys?: RoomKeys;
+    /** The page asked for another engine (engine_switch.ts). Undefined: it
+     * plays on the standard one, and nothing here has to do with another. */
+    readonly engine?: EngineSwitch;
 }
 
 /**
