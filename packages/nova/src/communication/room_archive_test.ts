@@ -339,7 +339,7 @@ describe('RoomArchive chunked update', () => {
         host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
         host.step();
         expect(relay.inputLog.at(-1)!.tick).toBe(frame(
-            (host as unknown as { world: World }).world));
+            (host as unknown as { core: { world: World } }).core.world));
         expect(relay.inputLog.at(-1)!.tick).toBeLessThan(relay.tick - 50);
         expect(archive.tick).toBeLessThan(relay.inputLog.at(-1)!.tick);
         host.step(55);
@@ -348,12 +348,12 @@ describe('RoomArchive chunked update', () => {
         await archive.update();
         const shipOf = (world: World) => world.entities.get('ship a')!
             .components.get(MovementStateComponent)!.rotation.angle;
-        while (archive.tick < frame((host as unknown as { world: World }).world)) {
+        while (archive.tick < frame((host as unknown as { core: { world: World } }).core.world)) {
             relay.advanceTicks(1);
             await archive.update();
         }
         expect(shipOf(archive.archiveWorld!)).toBe(shipOf(
-            (host as unknown as { world: World }).world));
+            (host as unknown as { core: { world: World } }).core.world));
     }, 240_000);
 
     it('stops at the next yield when closed mid-update, and stays stopped',
