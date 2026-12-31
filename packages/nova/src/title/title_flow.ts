@@ -35,6 +35,7 @@ import {
 import { leaveFullscreen } from '../client/fullscreen.js';
 import { isMuted } from '../client/mute.js';
 import { currentPilotStore } from '../client/pilot_store.js';
+import { readRustCopy, rustCopies } from '../client/rust_copies.js';
 import { isTextEntryActive } from '../input_focus.js';
 import { resetDiscovery, sanitizePlayerName, sanitizeShipName } from '../nova_plugin/player/index.js';
 import { ControlAction, ControlEvent } from '../nova_plugin/core/index.js';
@@ -58,7 +59,7 @@ import {
     rewindPilotSave,
 } from './pilot_history.js';
 import {
-    createPilot, deletePilot, exportCheckpointFile, exportFileName,
+    bringBackRustCopy, createPilot, deletePilot, exportCheckpointFile, exportFileName,
     exportPilot, getActivePilot, importOriginalPilot, importPilot, pilotScenario,
     ImportResult, listPilots, noPilotLoaded, openPilot, PilotRecord, pilotToFly,
     pilotRecency, restoreSetAsideCopy, sortByRecency, unloadActivePilot,
@@ -855,12 +856,20 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         if (setAside) {
                             parts.push('· another copy set aside');
                         }
+                        const store = currentPilotStore();
+                        const copies = store ? rustCopies(store, p.saveKey) : [];
                         return {
                             id: p.id, name: p.name,
                             detail: parts.join(' ') || undefined,
                             ...(setAside ? {
                                 restorable: 'the copy set aside on '
                                     + new Date(setAside.at).toLocaleString(),
+                            } : {}),
+                            ...(copies.length > 0 ? {
+                                rustCopies: copies.map(({ key, at, first }) => ({
+                                    key, label: `Bring back the ${first ? 'first' : 'latest'}, `
+                                        + new Date(at).toLocaleString(),
+                                })),
                             } : {}),
                         };
                     };
@@ -925,6 +934,15 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                         } : {}),
                         onRollback: openRollbackView,
                         onFork: id => forkWithPrompt(id, 'current'),
+                        onBringBack: async key => {
+                            const copy = readRustCopy(await currentPilotStore()?.readSide(key));
+                            if (!copy) {
+                                return 'That copy could not be read.';
+                            }
+                            const result = bringBackRustCopy(copy);
+                            return result.ok ? `Added "${result.pilot.name}" to your pilots.`
+                                : result.reason;
+                        },
                         onRestore: async id => {
                             const store = currentPilotStore();
                             // Recorded in the pilot's history as where it
