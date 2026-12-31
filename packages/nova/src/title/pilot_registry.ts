@@ -40,7 +40,7 @@ import {
     saveControlsOverride, saveGameSettings, savePilotProfile,
 } from './client_prefs.js';
 import {
-    anchorCopyPoint, anchorRestoredSave,
+    anchorCopyPoint, anchorRestoredSave, BEFORE_RUST_LABEL,
     appendCheckpoint, checkpointState, decodeHistoryValue, historyKeyFor,
     loadHistory, OpenAtDepartureResult, PilotHistory, PilotHistoryCodec,
     removeHistory, rewindToLastDeparture, truncateAfter, writeHistory,
@@ -53,7 +53,7 @@ import { clientStorage } from '../client/client_storage.js';
 import {
     isQuotaError, PilotStore, storageFullReason,
 } from '../client/pilot_store.js';
-import type { RustCopy } from '../client/rust_copies.js';
+import { COPY_FORMAT, readRustCopy, RustCopy } from '../client/rust_copies.js';
 
 /** localStorage key: the pilot registry (of the server-data scenario). */
 export const PILOT_REGISTRY_KEY = 'novajs:pilots';
@@ -1362,6 +1362,9 @@ function addPilotFromFile(parsed: unknown, storage: PrefsStorage | undefined,
  * than imported and quarantined later. A name that collides with an
  * existing pilot is disambiguated, never overwritten. The writes are all
  * or nothing (commitNewPilot): a full storage refuses the import cleanly.
+ *
+ * A copy from before the Rust engine that was saved as a file
+ * (rustCopyFileName) is taken in as bringing it back would.
  */
 export function importPilot(text: string, storage?: PrefsStorage):
     ImportResult {
@@ -1370,6 +1373,11 @@ export function importPilot(text: string, storage?: PrefsStorage):
         parsed = JSON.parse(text);
     } catch {
         return { ok: false, reason: 'That file is not valid JSON.' };
+    }
+    if ((parsed as { format?: unknown } | null)?.format === COPY_FORMAT) {
+        const copy = readRustCopy(text);
+        return copy ? bringBackRustCopy(copy, storage)
+            : { ok: false, reason: 'That file is a copy from before the Rust engine, in a form this build cannot read.' };
     }
     return addPilotFromFile(parsed, storage, 'imported pilot');
 }
@@ -1423,6 +1431,11 @@ export function rustCopyName(pilotName: string, at: number): string {
         + `${two(date.getMonth() + 1)}-${two(date.getDate())})`;
 }
 
+/** The file that such a copy is saved as, as it is stored. */
+export function rustCopyFileName(pilotName: string, at: number | undefined): string {
+    return exportFileName(at === undefined ? `${pilotName} before Rust` : rustCopyName(pilotName, at));
+}
+
 /**
  * Adds a NEW pilot, the one that `copy` has (client/rust_copies.ts: a pilot as
  * it was before a session on the Rust engine), with its save, its whole
@@ -1452,7 +1465,7 @@ export function bringBackRustCopy(copy: RustCopy, storage?: PrefsStorage,
     })), storage, 'copy', copy.discovery ?? undefined);
     if (result.ok) {
         // Or opening it at its last departure would go back past the copy.
-        anchorRestoredSave(result.pilot.saveKey, storage, at);
+        anchorRestoredSave(result.pilot.saveKey, storage, at, BEFORE_RUST_LABEL);
     }
     return result;
 }

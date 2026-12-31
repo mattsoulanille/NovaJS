@@ -200,6 +200,9 @@ export interface BackendContents {
     readonly side: ReadonlyMap<string, number>;
 }
 
+/** The name and the sequence number for a new record, among the names `there`. */
+export type SideName = (there: readonly string[]) => { key: string, seq: number };
+
 /**
  * The database under the store: IndexedDB in the browser
  * (pilot_store_browser.ts), an in-memory map in specs.
@@ -220,13 +223,18 @@ export interface PilotStoreBackend {
      * be decoded is, as undefined.
      */
     readTogether(keys: readonly string[]): Promise<Map<string, string | undefined>>;
+    /** The same for every record whose key begins with `prefix`. */
+    readUnder(prefix: string): Promise<Map<string, string | undefined>>;
     /**
-     * Writes a record if there is none of its key, in one transaction, and
-     * says whether it did. Aborting `signal` takes the transaction back: it
-     * then rejects, and nothing was or will be written.
+     * Writes a new record. `name` is given the keys that begin with `prefix`
+     * and says which one it gets, in the transaction that writes it: nobody
+     * else can take or pass that name in between. Undefined, and nothing
+     * written, if there is a record of that name already.
+     * Aborting `signal` takes the transaction back: it then rejects, and
+     * nothing was or will be written.
      */
-    add(write: StoreWrite & { readonly value: string }, signal?: AbortSignal):
-        Promise<boolean>;
+    add(prefix: string, name: SideName, value: string, signal?: AbortSignal):
+        Promise<{ key: string, seq: number } | undefined>;
     /** Deletes records outright (side records: no sequence check). */
     remove(keys: readonly string[]): Promise<void>;
     close(): void;
@@ -1023,27 +1031,80 @@ export class PilotStore implements KeyValueStorage {
         return this.backend.readTogether(keys);
     }
 
+    /** The same for every record whose key begins with `prefix`. */
+    readUnder(prefix: string): Promise<Map<string, string | undefined>> {
+        return this.backend.readUnder(prefix);
+    }
+
     /**
-     * Adds a side record under the name that `keyAt` makes of its sequence
-     * number (which is the time, in ms, or a little more). Undefined if there
-     * is one of that name already: nothing is ever overwritten. Rejects if it
-     * cannot be written, and then it is not there.
+     * Adds the side record `prefix`, or if it is to be `numbered`, one of a
+     * number above all that `<prefix><number>` has in the database: the time
+     * in ms, or more if the clock has gone back. Undefined if there is one of
+     * that name already: nothing is ever overwritten. Rejects if it cannot be
+     * written, and then it is not there.
      */
-    async addSide(keyAt: (seq: number) => string, value: string,
+    async addSide(prefix: string, numbered: boolean, value: string,
         signal?: AbortSignal): Promise<string | undefined> {
-        const seq = this.nextSeq();
-        const key = keyAt(seq);
-        if (!isSideKey(key) || !isPilotDataKey(key)) {
-            throw new Error(`'${key}' is no side record's key`);
+        if (!isSideKey(prefix) || !isPilotDataKey(prefix)) {
+            throw new Error(`'${prefix}' is no side record's key`);
         }
-        this.checkRoom(key, value);
-        if (!await this.backend.add({ key, seq, value }, signal)) {
+        this.checkRoom(prefix, value);
+        const now = this.nextSeq();
+        const name: SideName = there => {
+            if (!numbered) {
+                return { key: prefix, seq: now };
+            }
+            const seq = there.map(key => Number(key.slice(prefix.length)))
+                .reduce((most, n) => n >= most ? n + 1 : most, now);
+            return { key: `${prefix}${seq}`, seq };
+        };
+        let added: { key: string, seq: number } | undefined;
+        try {
+            added = await this.backend.add(prefix, name, value, signal);
+        } catch (e) {
+            if (!isQuotaError(e)) {
+                throw e;
+            }
+            await this.refreshEstimate(true);
+            throw new StorageFullError('indexedDB', this.estimate?.usage,
+                this.estimate?.quota, e);
+        }
+        if (!added) {
             return undefined;
         }
-        this.side.set(key, seq);
+        this.lastSeq = Math.max(this.lastSeq, added.seq);
+        this.side.set(added.key, added.seq);
         // (The other tabs list it. They have no use for the value.)
-        this.broadcast([{ key, seq, value: '' }]);
-        return key;
+        this.broadcast([{ ...added, value: '' }]);
+        return added.key;
+    }
+
+    /**
+     * Pilots that were deleted and of which this page still knows a record:
+     * their save keys, each with the keys of what is left. Deleted means that
+     * the save's own deletion is on record. A pilot that localStorage names
+     * anywhere (any scenario's list, a list that cannot be read, a journal) is
+     * never among them, nor is the one of the bare save key, which a later
+     * pilot may get again.
+     */
+    leftOfDeleted(): Map<string, string[]> {
+        const left = new Map<string, string[]>();
+        for (const key of [...this.side.keys(), ...[...this.known]
+            .filter(([, entry]) => entry.value !== null).map(([k]) => k)]) {
+            const pilot = pilotFamilyOf(key);
+            if (pilot?.startsWith('novajs:save:pilot-')
+                && this.known.get(pilot)?.value === null) {
+                left.set(pilot, [...left.get(pilot) ?? [], key]);
+            }
+        }
+        if (left.size > 0) {
+            const local = this.localKeys()
+                .map(key => `${key}\n${this.local.getItem(key)}`).join('\n');
+            for (const pilot of [...left.keys()].filter(key => local.includes(key))) {
+                left.delete(pilot);
+            }
+        }
+        return left;
     }
 
     /** Deletes side records. Rejects if the database will not. */
@@ -1058,8 +1119,8 @@ export class PilotStore implements KeyValueStorage {
         this.broadcast(keys.map(key => ({ key, seq: this.nextSeq(), value: null })));
     }
 
-    /** When a side record was made (ms since the epoch); undefined: there
-     * is none. */
+    /** About when a side record was made (its number, in ms since the epoch);
+     * undefined: this page knows of none. */
     sideAt(key: string): number | undefined {
         return this.side.get(key);
     }
@@ -1288,6 +1349,12 @@ export function storageFullReason(what: string, error: unknown,
     const tail = ' Delete or export a pilot to make room, then try again.';
     const head = `There is not enough browser storage for the ${what}`;
     if (error instanceof StorageFullError && error.store === 'indexedDB') {
+        if (error.original !== undefined && estimate
+            && estimate.usage < 0.9 * estimate.quota) {
+            return `${head}: the browser refused it, though NovaJS is using only `
+                + `${formatBytes(estimate.usage)} of the ${formatBytes(estimate.quota)} `
+                + 'it is allowed. The disk may be full.' + tail;
+        }
         const used = estimate
             ? `: NovaJS is using ${formatBytes(estimate.usage)} of the `
             + `${formatBytes(estimate.quota)} this browser allows it.`

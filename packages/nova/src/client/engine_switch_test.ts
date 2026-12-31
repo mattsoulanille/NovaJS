@@ -60,7 +60,7 @@ describe('the switch between the engines', () => {
     it('copies the pilot before a session on Rust, and marks what is saved in it as Rust\'s', async () => {
         const engine = make();
         await engine.beginSession(KEY);
-        expect(rustCopies(store, KEY).length).toBe(1);
+        expect((await rustCopies(store, KEY)).length).toBe(1);
         expect(engine.forEntry()).toEqual({ kind: 'rust', ...ENGINE });
         engine.entered(undefined);
         engine.live(world);
@@ -76,7 +76,7 @@ describe('the switch between the engines', () => {
         expect(lines).toEqual([]);
         expect(labels.at(-1)).toBe('Rust engine');
         await engine.beginSession(KEY);
-        expect(rustCopies(store, KEY).length).toBe(2);
+        expect((await rustCopies(store, KEY)).length).toBe(2);
     });
 
     it('says in one sentence why it starts on the standard engine, and copies nothing then', async () => {
@@ -102,7 +102,7 @@ describe('the switch between the engines', () => {
             expect(notices).toEqual([`You are on the standard engine: ${why}.`]);
             expect(lines).toEqual(notices);
             expect(labels.at(-1)).toBe('Standard engine (why?)');
-            expect(rustCopies(store, KEY)).toEqual([]);
+            expect((await rustCopies(store, KEY))).toEqual([]);
             expect(clientStorage()).toBe(store);
         }
     });
@@ -162,7 +162,7 @@ describe('the switch between the engines', () => {
         await engine.beginSession(KEY);
         expect(engine.forEntry()).toBeUndefined();
         expect(notices.length).toBe(2);
-        expect(rustCopies(store, KEY).length).toBe(1);
+        expect((await rustCopies(store, KEY)).length).toBe(1);
     });
 
     it('tells it too when the next system refuses, or when the player is gone before it is back', async () => {

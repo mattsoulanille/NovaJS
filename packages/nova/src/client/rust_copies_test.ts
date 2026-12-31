@@ -5,13 +5,13 @@ import {
     historyKeyFor, loadHistory, recordCheckpoint, rewindPilotSave,
 } from '../title/pilot_history.js';
 import {
-    bringBackRustCopy, createPilot, deletePilot, getActivePilot, listPilots, openPilot,
+    bringBackRustCopy, createPilot, deletePilot, getActivePilot, importPilot, listPilots, openPilot,
     PILOT_REGISTRY_KEY, PilotRecord,
 } from '../title/pilot_registry.js';
-import { MAX_BACKUPS_PER_KEY, PilotStore, StoreWrite } from './pilot_store.js';
+import { MAX_BACKUPS_PER_KEY, PilotStore } from './pilot_store.js';
 import { MemoryBackend, MemoryChannelHub, MemoryLocalStorage } from './pilot_store_memory.js';
 import {
-    copyBeforeRust, firstRustCopyKey, NoRustCopyError, readRustCopy, rustCopies,
+    copyBeforeRust, countRustCopies, firstRustCopyKey, NoRustCopyError, readRustCopy, rustCopies,
 } from './rust_copies.js';
 import {
     keepRustMark, markingStorage, pilotTexts, PilotTexts, rustMark, rustMarkFits, rustMarkKey,
@@ -116,8 +116,8 @@ describe('the copies from before the Rust engine', () => {
             expect(textsOf(copies[0].copy!)).toEqual(first);
             expect(textsOf(copies[1].copy!)).toEqual(texts);
             expect(texts.save).toBe(save(credits));
-            expect(rustCopies(store, key).map(c => c.first)).toEqual([true, false]);
-            expect(rustCopies(store, key)[1].at - clock).toBeLessThan(10);
+            expect((await rustCopies(store, key)).map(c => c.first)).toEqual([true, false]);
+            expect((await rustCopies(store, key))[1].at! - Date.now()).toBeLessThan(10);
         }
     });
 
@@ -171,6 +171,186 @@ describe('the copies from before the Rust engine', () => {
         expect(copiesIn(backend, wren.saveKey).map(c => c.copy!.save)).toEqual([save(7)]);
     });
 
+    describe('when the clock has gone back', () => {
+        it('are still numbered above every one there is, and none is taken for older', async () => {
+            const local = new MemoryLocalStorage(), backend = new MemoryBackend(), hub = new MemoryChannelHub();
+            const a = await open(local, backend, hub);
+            const { saveKey: key } = createPilot({ name: 'K', nickname: '', gender: 'male', strict: false }, a);
+            play(a, key, 100);
+            await copyBeforeRust(a, key);
+            clock += 1000;
+            play(a, key, 200);
+            await a.flush();
+            const b = await open(local, backend, hub);
+            clock += 60_000;
+            // Closed right after its copy: no mark.
+            const set = a.setItem.bind(a);
+            a.setItem = (k, v) => {
+                if (k === rustMarkKey(key)) { throw new Error('closed'); }
+                set(k, v);
+            };
+            await copyBeforeRust(a, key);
+            clock -= 120_000;
+            try {
+                play(b, key, 300);
+                await copyBeforeRust(b, key);
+                expect(copiesIn(backend, key).map(c => c.copy!.save)).toEqual([save(100), save(300)]);
+                const next = await open(local, backend);
+                expect((await rustCopies(next, key)).map(c => c.copy!.save)).toEqual([save(100), save(300)]);
+                await copyBeforeRust(next, key);
+                expect(copiesIn(backend, key).map(c => c.copy!.save)).toEqual([save(100), save(300)]);
+            } finally {
+                clock += 120_000;
+            }
+        });
+
+        it('say when they were made, whatever their number', async () => {
+            const { backend, store, key } = await setUp();
+            await copyBeforeRust(store, key);
+            const ahead = Date.now() + 1e9;
+            backend.rows.set(`${firstRustCopyKey(key)}:${ahead}`, { seq: ahead, value: 'of another build' });
+            play(store, key, 200);
+            await copyBeforeRust(store, key);
+            const [, latest] = await rustCopies(store, key);
+            expect(latest.key).toBe(`${firstRustCopyKey(key)}:${ahead + 1}`);
+            expect(Math.abs(latest.at! - Date.now())).toBeLessThan(5000);
+        });
+    });
+
+    it('of the pilot as it is now are not removed, though a newer one is whole', async () => {
+        const { backend, store, key } = await setUp();
+        await copyBeforeRust(store, key);
+        clock += 1000;
+        play(store, key, 200);
+        const texts = await copyBeforeRust(store, key);
+        const now = copiesIn(backend, key)[1];
+        const newer = JSON.stringify({ ...now.copy, save: save(1) });
+        clock += 1000;
+        backend.rows.set(`${firstRustCopyKey(key)}:${clock}`, { seq: clock, value: newer });
+        const next = await open(new MemoryLocalStorage(), backend);
+        await copyBeforeRust(next, key);
+        expect(copiesIn(backend, key).some(c => c.key === now.key && c.copy!.save === texts.save)).toBeTrue();
+    });
+
+    it('that cannot be read stay, and hide no whole one', async () => {
+        for (const damaged of ['text of another build', undefined]) {
+            const { backend, store, key } = await setUp();
+            await copyBeforeRust(store, key);
+            clock += 1000;
+            play(store, key, 200);
+            await copyBeforeRust(store, key);
+            const whole = copiesIn(backend, key)[1].key;
+            clock += 1000;
+            const bad = `${firstRustCopyKey(key)}:${clock}`;
+            backend.rows.set(bad, { seq: clock, value: damaged ?? 'x' });
+            if (damaged === undefined) { backend.undecodable.add(bad); }
+            const next = await open(new MemoryLocalStorage(), backend);
+            expect((await rustCopies(next, key)).map(c => c.key)).toEqual([firstRustCopyKey(key), whole]);
+            await copyBeforeRust(next, key);
+            expect((await rustCopies(next, key)).map(c => c.key)).toEqual([firstRustCopyKey(key), whole]);
+            clock += 1000;
+            play(next, key, 300);
+            await copyBeforeRust(next, key);
+            expect(copiesIn(backend, key).map(c => c.key)).toContain(bad);
+            expect((await rustCopies(next, key))[1].copy!.save).toBe(save(300));
+            // With no other, it is offered: it can be saved as a file.
+            backend.rows.delete((await rustCopies(next, key))[1].key);
+            expect((await rustCopies(next, key))[1]).toEqual(jasmine.objectContaining(
+                { key: bad, copy: undefined, text: damaged }));
+            expect(countRustCopies(next, key)).toBe(2);
+        }
+    });
+
+    it('are offered newest first: of two latest ones, the later', async () => {
+        const { backend, store, key } = await setUp();
+        await copyBeforeRust(store, key);
+        clock += 1000;
+        play(store, key, 200);
+        await copyBeforeRust(store, key);
+        // The older one could not be removed.
+        spyOn(backend, 'remove').and.rejectWith(new Error('no'));
+        clock += 1000;
+        play(store, key, 300);
+        await copyBeforeRust(store, key);
+        expect(copiesIn(backend, key).length).toBe(3);
+        expect((await rustCopies(store, key)).map(c => c.copy!.save)).toEqual([save(100), save(300)]);
+    });
+
+    it('are not made of a text that the database has and nobody can read', async () => {
+        const { backend, store, key } = await setUp();
+        // Another tab's, that has come since this page was loaded; it took
+        // the one that this page had for none, as this page does.
+        store.removeItem(discoveryKeyFor(key));
+        await store.flush();
+        backend.rows.set(discoveryKeyFor(key), { seq: clock + 5, value: 'x' });
+        backend.undecodable.add(discoveryKeyFor(key));
+        expect(await reason(copyBeforeRust(store, key, { settleMs: 60 }))).toContain('is not what the game has');
+        expect(copiesIn(backend, key)).toEqual([]);
+    });
+
+    describe('of a pilot that another tab deletes meanwhile', () => {
+        async function leftBehind() {
+            const local = new MemoryLocalStorage(), backend = new MemoryBackend(), hub = new MemoryChannelHub();
+            const a = await open(local, backend, hub), b = await open(local, backend, hub);
+            const make = (name: string) => createPilot({ name, nickname: '', gender: 'male', strict: false }, a);
+            const stays = make('Stays'), gone = make('Gone');
+            for (const { saveKey } of [stays, gone]) {
+                play(a, saveKey, 100);
+            }
+            await a.flush();
+            const texts = pilotTexts(gone.saveKey, b);
+            deletePilot(gone.id, a);
+            await a.flush();
+            // What the copy leaves that was made at that moment.
+            backend.rows.set(firstRustCopyKey(gone.saveKey), { seq: clock, value: JSON.stringify(
+                { format: 'novajs-pilot-before-rust', version: 1, at: 1, build: '', pilot: null, ...texts }) });
+            backend.rows.set(rustMarkKey(gone.saveKey), { seq: clock, value: rustMark(texts) });
+            const start = async () => {
+                const next = await open(local, backend);
+                await copyBeforeRust(next, stays.saveKey);
+                await new Promise(resolve => setTimeout(resolve, 5));
+                await next.flush();
+                return [...backend.rows].filter(([k, row]) => k.startsWith(gone.saveKey) && row.value !== null)
+                    .map(([k]) => k.slice(gone.saveKey.length));
+            };
+            return { local, backend, stays, gone, start };
+        }
+        const both = [':backup:before-rust', ':rust-mark'];
+
+        it('go at the next start, of any pilot', async () => {
+            const { backend, stays, start } = await leftBehind();
+            expect(await start()).toEqual([]);
+            expect(copiesIn(backend, stays.saveKey).length).toBe(1);
+        });
+
+        it('stay if there is any sign of the pilot', async () => {
+            // In any list, one that cannot be read too; a save; a text; a backup.
+            const signs: Array<(all: Awaited<ReturnType<typeof leftBehind>>) => void> = [
+                ({ local, gone }) => local.setItem('novajs:pilots:of-another-scenario', JSON.stringify([gone])),
+                ({ local, gone }) => local.setItem('novajs:pilots:quarantine', `{"pilots":["${gone.saveKey}`),
+                ({ backend, gone }) => backend.rows.set(gone.saveKey, { seq: clock + 9, value: save(5) }),
+                ({ backend, gone }) => backend.rows.set(historyKeyFor(gone.saveKey), { seq: clock + 9, value: '{}' }),
+                ({ backend, gone }) => backend.rows.set(`${gone.saveKey}:backup:5`, { seq: 5, value: save(5) }),
+                // Never known to have been deleted.
+                ({ backend, gone }) => backend.rows.delete(gone.saveKey),
+            ];
+            for (const [i, sign] of signs.entries()) {
+                const all = await leftBehind();
+                sign(all);
+                expect(await all.start()).withContext(`sign ${i}`).toEqual(jasmine.arrayContaining(both));
+            }
+        });
+
+        it('stay if the pilot has come back in the database since this page was loaded', async () => {
+            const { local, backend, stays, gone } = await leftBehind();
+            const next = await open(local, backend);
+            backend.rows.set(gone.saveKey, { seq: clock + 9, value: save(5) });
+            await copyBeforeRust(next, stays.saveKey);
+            await new Promise(resolve => setTimeout(resolve, 5));
+            expect(copiesIn(backend, gone.saveKey).length).toBe(1);
+        });
+    });
+
     describe('with another tab', () => {
         it('wait while it saves the pilot, and are of one moment', async () => {
             const { backend, store, key } = await setUp();
@@ -222,7 +402,7 @@ describe('the copies from before the Rust engine', () => {
                     get(target, name) {
                         const member = Reflect.get(target, name) as unknown;
                         if (typeof member !== 'function'
-                            || !['readTogether', 'add', 'remove', 'write'].includes(String(name))) {
+                            || !['readTogether', 'readUnder', 'add', 'remove', 'write'].includes(String(name))) {
                             return member;
                         }
                         return async (...args: unknown[]) => {
@@ -265,7 +445,17 @@ describe('the copies from before the Rust engine', () => {
             const add = spyOn(backend, 'add').and.callThrough();
             const full = Object.assign(new Error('full'), { name: 'QuotaExceededError' });
             add.and.rejectWith(full);
-            expect(await reason(copyBeforeRust(store, key))).toMatch(/full/);
+            const said = await reason(copyBeforeRust(store, key));
+            expect(said).toContain('the browser\'s storage quota for NovaJS is used up');
+            expect(said).not.toContain('localStorage');
+            // The browser refuses, and by its own account there is room.
+            const roomy = await PilotStore.open({
+                local: new MemoryLocalStorage(), backend, tabId: 'roomy', now: () => clock, log: quiet,
+                storageManager: { estimate: async () => ({ usage: 30 * 1024 ** 2, quota: 1024 ** 3 }) },
+            });
+            const disk = await reason(copyBeforeRust(roomy, key));
+            expect(disk).toContain('30 MB of the 1.0 GB');
+            expect(disk).toContain('The disk may be full');
             expect(copiesIn(backend, key)).toEqual([]);
             add.and.callThrough();
             await copyBeforeRust(store, key);
@@ -276,7 +466,7 @@ describe('the copies from before the Rust engine', () => {
                 const before = JSON.stringify(copiesIn(backend, key));
                 const rows = pilotRows(backend, key);
                 add.and.rejectWith(full);
-                expect(await reason(copyBeforeRust(store, key))).toMatch(/full/);
+                expect(await reason(copyBeforeRust(store, key))).toContain('not enough browser storage');
                 expect(JSON.stringify(copiesIn(backend, key))).toBe(before);
                 expect(pilotRows(backend, key)).toBe(rows);
                 add.and.callThrough();
@@ -295,9 +485,10 @@ describe('the copies from before the Rust engine', () => {
             clock += 1000;
             play(store, key, 300);
             const add = backend.add.bind(backend);
-            backend.add = async (write: StoreWrite & { readonly value: string }) => {
-                backend.garbleKeys.add(write.key);
-                return add(write);
+            backend.add = async (...args: Parameters<MemoryBackend['add']>) => {
+                const added = await add(...args);
+                backend.garbleKeys.add(added!.key);
+                return added;
             };
             expect(await reason(copyBeforeRust(store, key))).toContain('did not come back');
             expect(JSON.stringify(copiesIn(backend, key))).toBe(before);
@@ -320,6 +511,33 @@ describe('the copies from before the Rust engine', () => {
             backend.hold = false;
             await new Promise(resolve => setTimeout(resolve, 20));
             expect(copiesIn(backend, key)).toEqual([]);
+        });
+
+        it('leave no mark once the time is up', async () => {
+            const { backend, store, key } = await setUp();
+            await copyBeforeRust(store, key);
+            const mark = store.getItem(rustMarkKey(key));
+            for (const credits of [200, 300]) {
+                clock += 1000;
+                play(store, key, credits);
+                await store.flush();
+                if (credits === 200) {
+                    await copyBeforeRust(store, key);
+                }
+            }
+            const last = store.getItem(rustMarkKey(key));
+            expect(last).not.toBe(mark);
+            // The last thing before the mark is the removal of the older one.
+            let go = () => { };
+            const remove = backend.remove.bind(backend);
+            backend.remove = async keys => {
+                await new Promise<void>(resolve => { go = resolve; });
+                return remove(keys);
+            };
+            expect(await reason(copyBeforeRust(store, key, { timeoutMs: 60 }))).toContain('in time');
+            go();
+            await new Promise(resolve => setTimeout(resolve, 20));
+            expect(store.getItem(rustMarkKey(key))).toBe(last);
         });
 
         it('say so in a browser without the database', async () => {
@@ -358,7 +576,7 @@ describe('the copies from before the Rust engine', () => {
                         get(target, name) {
                             const member = Reflect.get(target, name) as unknown;
                             if (typeof member !== 'function'
-                                || !['readTogether', 'add', 'remove', 'write'].includes(String(name))) {
+                                || !['readTogether', 'readUnder', 'add', 'remove', 'write'].includes(String(name))) {
                                 return member;
                             }
                             return async (...args: unknown[]) => {
@@ -376,7 +594,7 @@ describe('the copies from before the Rust engine', () => {
                     });
                     const tab = await open(local, dying);
                     void copyBeforeRust(tab, key, { timeoutMs: 1_000_000 }).catch(() => { });
-                    for (let i = 0; i < 12; i++) {
+                    for (let i = 0; i < 16; i++) {
                         await new Promise(resolve => setImmediate(resolve));
                     }
                     const context = `${had} copies, closed ${done ? 'after' : 'before'} step ${at}`;
@@ -444,7 +662,7 @@ describe('the copies from before the Rust engine', () => {
             play(markingStorage(store, key, texts), key, 200);
             await store.flush();
             const rows = pilotRows(backend, key), copies = JSON.stringify(copiesIn(backend, key));
-            const [{ key: copyKey }] = rustCopies(store, key);
+            const [{ key: copyKey }] = await rustCopies(store, key);
             const result = bringBackRustCopy(readRustCopy(await store.readSide(copyKey))!, store);
             await store.flush();
             if (!result.ok) {
@@ -459,6 +677,8 @@ describe('the copies from before the Rust engine', () => {
             const had = JSON.parse(texts.history!) as { checkpoints: unknown[] };
             expect(loadHistory(back.saveKey, store)!.checkpoints.length)
                 .toBe(had.checkpoints.length + 1);
+            expect(loadHistory(back.saveKey, store)!.checkpoints.at(-1)!.label)
+                .toBe('Copied at: before the Rust engine');
             // Opening it as the title does leaves it where the copy was.
             openPilot(back.id, { atLastDeparture: true }, store);
             expect(store.getItem(back.saveKey)).toBe(texts.save);
@@ -467,12 +687,30 @@ describe('the copies from before the Rust engine', () => {
             expect(active).toBe(pilot.id);
             expect(listPilots(local).map(p => p.id)).toEqual([pilot.id, back.id]);
             // And it has no copy: it gets one of its own.
-            expect(rustCopies(store, back.saveKey)).toEqual([]);
+            expect(await rustCopies(store, back.saveKey)).toEqual([]);
             await copyBeforeRust(store, back.saveKey, { pilot: back });
             expect(copiesIn(backend, back.saveKey).length).toBe(1);
             // Again: another one, not in its place.
             const again = bringBackRustCopy(readRustCopy(await store.readSide(copyKey))!, store);
             expect(again.ok && again.pilot.name).toBe(`${back.name} (2)`);
+        });
+
+        it('are taken in from a file too, which is the copy as it is stored', async () => {
+            const { store, pilot, key } = await setUp();
+            await copyBeforeRust(store, key, { pilot });
+            const [{ text, copy }] = await rustCopies(store, key);
+            const result = importPilot(text!, store);
+            expect(result.ok && store.getItem(result.pilot.saveKey)).toBe(copy!.save!);
+            expect(result.ok && result.pilot.name).toMatch(/^Kestrel \(before Rust/);
+            // A save of a later build: neither way, and nothing is written.
+            const pilots = listPilots(store).length;
+            const later = { ...copy!, save: copy!.save!.replace(/"version":\d+/, '"version":9999') };
+            expect(later.save).not.toBe(copy!.save!);
+            for (const refused of [bringBackRustCopy(later, store), importPilot(JSON.stringify(later), store),
+                importPilot(JSON.stringify({ ...copy, version: 2 }), store)]) {
+                expect(refused.ok).toBeFalse();
+            }
+            expect(listPilots(store).length).toBe(pilots);
         });
     });
 });
@@ -538,6 +776,13 @@ describe('the mark of the Rust engine', () => {
         expect(rewindPilotSave(key, 0, store)).toBeTrue();
         expect(store.getItem(rustMarkKey(key))).toBe(stale);
         keepRustMark(key, { getItem() { throw new Error('no'); }, setItem() { }, removeItem() { } })();
+    });
+
+    it('tells long texts apart that differ in their last unit, or their middle', () => {
+        const long = save(100).repeat(3000);
+        const middle = long.length >> 1;
+        expect(new Set([long, `${long.slice(0, -1)}#`,
+            `${long.slice(0, middle)}#${long.slice(middle + 1)}`].map(textDigest)).size).toBe(3);
     });
 
     it('tells texts apart that differ in one unit, wherever it is', () => {

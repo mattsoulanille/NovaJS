@@ -1,6 +1,6 @@
 /** What the pilot store (pilot_store.ts) stands on, in memory: for specs. */
 import {
-    BackendContents, isSideKey, LocalStorageLike, PilotStoreBackend, StoreWrite,
+    BackendContents, isSideKey, LocalStorageLike, PilotStoreBackend, SideName, StoreWrite,
 } from './pilot_store.js';
 
 export function quotaError(): Error {
@@ -61,8 +61,8 @@ export class MemoryBackend implements PilotStoreBackend {
     async loadAll(): Promise<BackendContents> {
         const unreadable: { key: string, movedTo: string }[] = [];
         for (const key of [...this.undecodable]) {
-            if (key.includes(':undecodable:')) {
-                continue; // Already set aside.
+            if (isSideKey(key)) {
+                continue; // Never decoded at load, as in the real one.
             }
             const movedTo = `${key}:undecodable:1`;
             this.rows.set(movedTo, this.rows.get(key)!);
@@ -126,20 +126,24 @@ export class MemoryBackend implements PilotStoreBackend {
         }
         return found;
     }
-    async add(write: StoreWrite & { readonly value: string }, signal?: AbortSignal) {
+    async readUnder(prefix: string) {
+        return this.readTogether([...this.rows.keys()].filter(key => key.startsWith(prefix)).sort());
+    }
+    async add(prefix: string, name: SideName, value: string, signal?: AbortSignal) {
         if (this.hold) {
             return new Promise<never>((_, reject) => signal?.addEventListener('abort',
                 () => reject(signal.reason)));
         }
         signal?.throwIfAborted();
-        if (this.failAll || this.failKeys.has(write.key)) {
+        const added = name([...this.rows.keys()].filter(key => key.startsWith(prefix)).sort());
+        if (this.failAll || this.failKeys.has(added.key)) {
             throw quotaError();
         }
-        if (this.rows.has(write.key)) {
-            return false;
+        if (this.rows.has(added.key)) {
+            return undefined;
         }
-        this.rows.set(write.key, { seq: write.seq, value: write.value });
-        return true;
+        this.rows.set(added.key, { seq: added.seq, value });
+        return added;
     }
     close() { }
     value(key: string) { return this.rows.get(key)?.value ?? null; }

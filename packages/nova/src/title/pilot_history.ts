@@ -352,6 +352,13 @@ export const COPIED_LABEL_PREFIX = 'Copied at: ';
 export const RESTORED_COPY_LABEL = 'Restored the copy set aside';
 
 /**
+ * The same for a copy from before the Rust engine, brought back as a pilot of
+ * its own. It begins like a fork's, so that every build takes it for an
+ * open-time anchor, those too that know nothing of that engine.
+ */
+export const BEFORE_RUST_LABEL = `${COPIED_LABEL_PREFIX}before the Rust engine`;
+
+/**
  * Anchors a copy of a pilot taken at its newest checkpoint (`history`
  * already truncated there, its save that checkpoint's state): when that
  * checkpoint is not an open-time anchor itself (isDepartureAnchor), a
@@ -666,8 +673,8 @@ export function isDepartureAnchor(checkpoint: Checkpoint): boolean {
 /**
  * The pilot at `saveKey` has just been given its set-aside copy (the Open
  * Pilot dialog's Restore copy...: the save key alone was swapped): records
- * the restored save as a "Restored the copy set aside" checkpoint, an
- * open-time anchor (isDepartureAnchor), so opening the pilot keeps the
+ * the restored save as a "Restored the copy set aside" checkpoint (or
+ * `label`, for a copy from before the Rust engine), an open-time anchor (isDepartureAnchor), so opening the pilot keeps the
  * copy instead of rewinding to the departure the history's newest
  * checkpoints name (issue #450). Writes nothing when the pilot has no
  * readable history (opening then never rewinds) or no readable save, or
@@ -675,7 +682,7 @@ export function isDepartureAnchor(checkpoint: Checkpoint): boolean {
  * whether a checkpoint was written. Never throws.
  */
 export function anchorRestoredSave(saveKey: string, storage?: HistoryStorage,
-    at: number = Date.now()): boolean {
+    at: number = Date.now(), label: string = RESTORED_COPY_LABEL): boolean {
     const store = getStorage(storage);
     if (!store) {
         return false;
@@ -699,7 +706,7 @@ export function anchorRestoredSave(saveKey: string, storage?: HistoryStorage,
     }
     try {
         writeHistory(saveKey, appendCheckpoint(history, envelope, {
-            label: RESTORED_COPY_LABEL,
+            label,
             kind: 'rewind',
             ...metaFromEnvelope(envelope),
             at,

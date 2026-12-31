@@ -9,20 +9,28 @@
  *
  *  - `<saveKey>:backup:before-rust`, the FIRST: from before the first session
  *    on Rust. Never overwritten, never removed but with the pilot.
- *  - `<saveKey>:backup:before-rust:<time>`, the LATEST: made at the start of a
- *    session on Rust if anybody else has saved the pilot since Rust last did
- *    (rust_mark.ts).
+ *  - `<saveKey>:backup:before-rust:<number>`, the LATEST: made at the start of
+ *    a session on Rust if anybody else has saved the pilot since Rust last did
+ *    (rust_mark.ts). The number is the time, but always above every other one
+ *    in the database: it says which was made later, also after the clock has
+ *    gone back. When it was made by the clock is in the copy (`at`).
  *
  * {@link copyBeforeRust} is called before the session reads or writes
  * anything of the pilot, and the session is on Rust only if it succeeds. What
  * it makes is read back from the database and compared before it counts. A new
  * latest copy goes in under a name of its own, and the one before is removed
  * only after that: at every moment, and wherever the tab is closed, there is
- * a whole one. (Two are then left; the next start sees to it.)
+ * a whole one. (Two are then left; the next start sees to it.) What cannot be
+ * read is never removed: another build may be able to.
  *
  * TWO TABS. Copies are only ever added, never written over, and a tab removes
- * only copies older than one it has checked itself. So two that start with one
- * pilot at once may make two latest copies of the same state, and lose none.
+ * only copies that it has read itself, that are older than one it has checked,
+ * and that are not of the pilot as it is now. So two that start with one pilot
+ * at once may make two latest copies of the same state, and lose none.
+ *
+ * A tab that copies a pilot while another deletes it leaves the copy and the
+ * mark behind. The next start on Rust, of any pilot, clears them
+ * ({@link clearLeftovers}).
  *
  * What is copied is what the storage gives the game, at one moment. The three
  * texts and the mark are read from the database in one transaction and must be
@@ -41,7 +49,8 @@ import {
     PILOT_TEXT_NAMES, PILOT_TEXTS, pilotTexts, PilotTexts, rustMark, rustMarkFits, rustMarkKey,
 } from './rust_mark.js';
 
-const COPY_FORMAT = 'novajs-pilot-before-rust';
+/** In the copy, and in the file that one is saved as. */
+export const COPY_FORMAT = 'novajs-pilot-before-rust';
 const COPY_VERSION = 1;
 
 /** The whole of {@link copyBeforeRust} ends after this, one way or the other. */
@@ -62,27 +71,57 @@ export interface RustCopy extends PilotTexts {
 }
 
 /** A copy that there is, for the player to choose. */
-export interface RustCopyEntry { readonly key: string; readonly at: number; readonly first: boolean }
+export interface RustCopyEntry {
+    readonly key: string;
+    readonly first: boolean;
+    /** When it was made, by the clock of then; undefined: not known. */
+    readonly at?: number;
+    /** What is stored; undefined: bytes that are no text. */
+    readonly text?: string;
+    /** Undefined: this build cannot read it. */
+    readonly copy?: RustCopy;
+}
 
 export function firstRustCopyKey(saveKey: string): string {
     return `${saveKey}:backup:before-rust`;
 }
 
-/** The latest copies, the newest first: one, or what a closed tab left. */
-function latestKeys(store: PilotStore, saveKey: string): string[] {
-    const prefix = `${firstRustCopyKey(saveKey)}:`;
-    const time = (key: string) => Number(key.slice(prefix.length));
-    return store.sideKeys().filter(key => key.startsWith(prefix) && time(key) > 0)
-        .sort((a, b) => time(b) - time(a));
+/** How many {@link rustCopies} will offer, as far as this page knows without
+ * reading them. */
+export function countRustCopies(store: PilotStore, saveKey: string): number {
+    const first = firstRustCopyKey(saveKey), keys = store.sideKeys();
+    return Number(keys.includes(first)) + Number(keys.some(key => key.startsWith(`${first}:`)));
 }
 
-/** The copies there are of the pilot at `saveKey`, the first one first. */
-export function rustCopies(store: PilotStore, saveKey: string): RustCopyEntry[] {
-    const first = firstRustCopyKey(saveKey);
-    return [first, ...latestKeys(store, saveKey).slice(0, 1)].flatMap(key => {
-        const at = store.sideAt(key);
-        return at === undefined ? [] : [{ key, at, first: key === first }];
-    });
+/** The latest copies in the database, the newest first: one, or what a closed
+ * tab or another build left. */
+async function latestCopies(store: PilotStore, saveKey: string) {
+    const prefix = `${firstRustCopyKey(saveKey)}:`;
+    return [...await store.readUnder(prefix)]
+        .map(([key, text]) => ({ key, text, number: Number(key.slice(prefix.length)), copy: readRustCopy(text) }))
+        .filter(({ number }) => number > 0)
+        .sort((a, b) => b.number - a.number);
+}
+
+/**
+ * The copies to offer of the pilot at `saveKey`, the first one first, then the
+ * newest latest that can be read. One that cannot is offered only if there is
+ * no other: its text can still be saved as a file.
+ */
+export async function rustCopies(store: PilotStore, saveKey: string): Promise<RustCopyEntry[]> {
+    const firstKey = firstRustCopyKey(saveKey);
+    const [first, latest] = await Promise.all([
+        store.readTogether([firstKey]), latestCopies(store, saveKey),
+    ]);
+    const entry = (key: string, text: string | undefined): RustCopyEntry => {
+        const copy = readRustCopy(text);
+        return { key, first: key === firstKey, at: copy?.at ?? store.sideAt(key), text, copy };
+    };
+    const shown = latest.find(({ copy }) => copy) ?? latest[0];
+    return [
+        ...(first.has(firstKey) ? [entry(firstKey, first.get(firstKey))] : []),
+        ...(shown ? [entry(shown.key, shown.text)] : []),
+    ];
 }
 
 /** `text` as a copy, or undefined if it is none that this build can read. */
@@ -161,27 +200,28 @@ async function secure(store: PilotStore, saveKey: string, options: CopyOptions, 
     const text = JSON.stringify(copy);
     const firstKey = firstRustCopyKey(saveKey);
     const firstCopy = first.there ? readRustCopy(first.text)
-        : await add(store, () => firstKey, text, signal) !== undefined ? copy
+        : await add(store, firstKey, false, text, signal) !== undefined ? copy
         // Another tab was quicker.
         : readRustCopy((await store.readTogether([firstKey])).get(firstKey));
     signal.throwIfAborted();
     if (!firstCopy) {
         throw new NoRustCopyError('its first copy, from before it was ever on the Rust engine, cannot be read');
     }
-    const latest = latestKeys(store, saveKey);
-    const stored = await store.readTogether(latest);
+    const latest = await latestCopies(store, saveKey);
     signal.throwIfAborted();
-    const whole = latest.find(key => readRustCopy(stored.get(key)));
-    const newest = whole === undefined ? firstCopy : readRustCopy(stored.get(whole))!;
-    let checked = whole;
-    if (!rustMarkFits(mark, texts) && !sameTexts(newest, texts)) {
+    const whole = latest.find(({ copy: read }) => read);
+    let checked = whole?.key;
+    if (!rustMarkFits(mark, texts) && !sameTexts(whole?.copy ?? firstCopy, texts)) {
         // (Undefined: again, under the next name.)
         for (checked = undefined; checked === undefined; signal.throwIfAborted()) {
-            checked = await add(store, seq => `${firstKey}:${seq}`, text, signal);
+            checked = await add(store, `${firstKey}:`, true, text, signal);
         }
     }
     if (checked !== undefined) {
-        await removeOlder(store, saveKey, checked);
+        // (A new one is not in the list: all of them are older.)
+        const older = latest.slice(latest.findIndex(({ key }) => key === checked) + 1);
+        await removeOlder(store, older.filter(({ copy: read }) => read && !sameTexts(read, texts))
+            .map(({ key }) => key));
     }
     signal.throwIfAborted();
     try {
@@ -190,7 +230,28 @@ async function secure(store: PilotStore, saveKey: string, options: CopyOptions, 
         // One copy too many, some day.
         console.warn('The mark of the Rust engine was not written:', e);
     }
+    // (Nothing of this session waits for it.)
+    void clearLeftovers(store).catch(e =>
+        console.warn('What is left of a deleted pilot could not be cleared:', e));
     return texts;
+}
+
+/**
+ * Removes the copies and the mark of pilots that were deleted while another
+ * tab copied them (PilotStore.leftOfDeleted says how sure that is). If the
+ * database has anything else of such a pilot, all of it stays.
+ */
+async function clearLeftovers(store: PilotStore): Promise<void> {
+    for (const [saveKey, keys] of store.leftOfDeleted()) {
+        const mark = rustMarkKey(saveKey), first = firstRustCopyKey(saveKey);
+        const copies = keys.filter(key => key === first || key.startsWith(`${first}:`));
+        const stored = await store.readUnder(saveKey);
+        if ([...stored.keys()].some(key => key !== mark && !copies.includes(key))) {
+            continue;
+        }
+        await store.removeSide(copies);
+        store.removeItem(mark);
+    }
 }
 
 /** The pilot as the database has it, once that is what the game is given. */
@@ -223,9 +284,9 @@ async function settled(store: PilotStore, saveKey: string, settleMs: number, sig
  * one of that name already, or if it is gone again: another tab has a newer
  * one that it has checked, and removed this one as an older.
  */
-async function add(store: PilotStore, keyAt: (seq: number) => string, text: string, signal: AbortSignal):
+async function add(store: PilotStore, prefix: string, numbered: boolean, text: string, signal: AbortSignal):
     Promise<string | undefined> {
-    const key = await store.addSide(keyAt, text, signal);
+    const key = await store.addSide(prefix, numbered, text, signal);
     if (key === undefined) {
         return undefined;
     }
@@ -241,11 +302,9 @@ async function add(store: PilotStore, keyAt: (seq: number) => string, text: stri
     return key;
 }
 
-/** Removes the latest copies older than `checked`, which is whole. */
-async function removeOlder(store: PilotStore, saveKey: string, checked: string): Promise<void> {
-    const latest = latestKeys(store, saveKey);
-    const older = latest.slice(latest.indexOf(checked) + 1);
-    if (!latest.includes(checked) || older.length === 0) {
+/** Removes copies older than one that is whole. */
+async function removeOlder(store: PilotStore, older: readonly string[]): Promise<void> {
+    if (older.length === 0) {
         return;
     }
     try {
