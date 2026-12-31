@@ -146,7 +146,7 @@ Known-wrong TS, ported as-is and kept isolated: `assistWillingness`
 | player escorts (wave 4, track E) | done (experiment/rust-core-player-escorts; the player's jump, landing and gates wired in phase 2 of the player track): README "Player escorts stage" | 9 scenes bit-exact on trace and digest, rollback native + wasm; soak `--player --player-escorts` on top of every other option: 34 seeds × 20 NPCs × 1200 ticks, 6 × 110 × 600 (5 of all `--dense`); native A/B vs f48c64bf, 18 rounds: +0.1 to +1.0% on average, inside the noise |
 | encounters and world objects | done but the player's side and defenders' launching (experiment/rust-core-encounters): README "Encounters stage" | 8 scenes bit-exact, reduced = full; soak 48 seeds × 1200 ticks (41 at 20 NPCs, 2 at 50, 5 at 110; 6 of them `--dense`), rollback native + wasm |
 | reputation, NCB, missions, economy | done and integrated (experiment/rust-core-missions, on cc8b79d6): README "Missions, reputation, NCB, economy" (what is simulation and what is the client's, the seams) and "Missions stage", player_escorts + 8 systems, the last stage. The player track's hooks are filled: hails, tribute, boarding, jettison, landing, spawn bits. Left: `shipChange` and capability oütfs in a mission's record (refused at load) | 23 scenes, every earlier scene, dense50/dense110 and missiles110 bit-exact on trace and digest, rollback native + wasm, reduced = full; soak: 52 seeds × 20 NPCs × 1200 ticks with every option, 6 without `--voyages`, 3 without `--player-escorts`, 3 without pilots; 3 × 110 × 600; 3 × 50 × 600 `--dense`; native A/B vs cc8b79d6, 11 rounds: rollback_k60 -0.9 to +1.6%, step -1.3 to +2.2%, resim_k60 +0.6 to +2.7%, snapshot -4.1 to +1.2%, no figure over the 3% flag |
-| bridge-cost prototype | done (experiment/rust-core-bridge): README "Bridge"; what it does not send: "What the bridge does not send yet" below. Measured on 2026-12-24 only; to be measured anew with the last timings | `bench/bridge/check.mjs` (each frame against TS's encoder), `display_texts.mjs`, `display_follow.mjs`, all in `tiny.sh` |
+| bridge to the display | done: it tells all that TypeScript's encoder and host tell (`rust-display`, 2026-12-30): "What the display is told" below, `bench/README.md` "Bridge" | `bench/bridge/check.mjs` (each frame against TS's encoder), `display_texts.mjs`, `display_follow.mjs`, all in `tiny.sh` |
 
 ## Performance agents
 
@@ -516,18 +516,26 @@ What the client and the server need before Rust may run a room. **Nothing of it 
 | the engine's module is **compiled once** by the page and posted to its workers, and better the worker **stays** from system to system: today each system entered gets a new one, which would compile, load the tables and run cold code again. What each way is worth: `DESIGN_FIRST_RUN.md`, `ts_harness/first_run.mjs` (not measured yet) | `makeSimulation`, `client/system_entry.ts` |
 | **for Matthew to decide:** whether a small synthetic room is shipped with the module and played before the first real one, so that V8 has compiled the engine by then. Its size and its gain, and whether a much smaller made-up room does the same: to be measured (`DESIGN_FIRST_RUN.md`, step 3) | new: the simulation's worker |
 
-## What the bridge does not send yet
+## What the display is told
 
-For whoever wires in a renderer. `crates/bridge` sends every registered component but these 49 (`NOT_BRIDGED_YET` there, `LEFT_OUT` in `ts_harness/display.mjs`), and 4 of the 41 registered events. TS sends
-them all. Who reads them was looked up by name in `packages/nova/src` at this branch's tree, in the systems, queries and helpers of every plugin that the display's world gets (`display/display_plugin.ts`) and in `client/`, `spaceport/` and the files
-beside them, through as many helpers as it takes; not by running the client.
+All that TypeScript's display is told: every registered component of every entity that its `DeltaFrameEncoder` tells, by its rules, and every event of `getRegisteredSimulationBridgeEvents`, each when and as it is emitted. Until
+2026-12-30 the bridge left out 49 components and 37 events; there is no list of exceptions any more. (`check.mjs` compares each frame with TS's and fails on whatever one side alone tells; `met.mjs` fails on a name that no scene shows,
+but for those of `NEVER_TOLD`, `ts_harness/display.mjs`, which no frame can have.)
+
+- **State** goes by groups (`crates/bridge`, `FROM_...`): a component is encoded again only if a group that its encoder reads has changed, and told only if what comes out is other than what was sent.
+- **Events** are written down where they are emitted (`sim::outbox`), not at the end of the frame: a ship that lands or jumps is gone by then. The event has the tick it was emitted on, none if between two ticks. A tick is
+  played again after a rollback: the host says up to which tick the display has had them (`bridge_events_after`), `restore` drops those of the ticks it takes back that were not told yet, and who died is asked for each tick anew (`died`).
+- **What the host asks** (`sim::lookups`, exports `stamps_of`, `own_fleet`, `entity_count`, `hashes`, `time_now`, `displayed`): as JSON, with `toJsonSafe`'s words for what JSON has none for (`fromJsonSafe`).
+- **The far end** is `packages/nova/src/rust_engine/frame_decoder.ts`, with `frame_message.ts` on the worker's side. Its frame is the `SimulationFrame` that `applySimulationFrame` takes.
+
+The tables below say who reads the 49, looked up by name in `packages/nova/src` in the systems, queries and helpers of every plugin that the display's world gets (`display/display_plugin.ts`) and in `client/`, `spaceport/` and the files
+beside them; not by running the client. They stay for whoever wants to send less one day.
 
 **No reader in a panel does not mean that it can be left out.** The client takes whole entities out of the display's world: the save is written from the player's entity there (`client/player_save.ts`), a landing keeps
 that entity as the docked ship and gives it back at lift-off (`client/docking.ts`, `onLand`), the escorts that go along are encoded from there (`client/flying_escorts.ts`, `client/fleet_ledger.ts`), and a change of hull copies the lists
-`PLAYER_STATE_COMPONENTS` and `FLIGHT_STATE_COMPONENTS` (`nova_plugin/missions/mission_ship_change.ts`). What was never told is lost there: credits, missions, ranks, records, control bits, stored ships, whose an escort is.
-The two ways to bring it are compared below the lists.
+`PLAYER_STATE_COMPONENTS` and `FLIGHT_STATE_COMPONENTS` (`nova_plugin/missions/mission_ship_change.ts`). What was never told would be lost there: credits, missions, ranks, records, control bits, stored ships, whose an escort is.
 
-**Whoever wires it begins with the first two tables:** there a reader ends in an input to the simulation. Without the component the client sends another input than it does today, or none, so play itself changes and not only the picture.
+In the first two tables a reader ends in an input to the simulation. Without the component the client sends another input than it does today, or none, so play itself changes and not only the picture.
 
 **15 whose reader sends by itself**, without the player doing anything:
 
@@ -581,16 +589,13 @@ The two ways to bring it are compared below the lists.
 | `PendingMissionJump` | TS's encoder: a ship that has it is not told at all. The bridge does the same, so nothing is missing |
 | `HyperspaceArrival`, `RoomSpeed`, `TractorShot`, `MercyHaggle`, `EscortOrders` | no reader found |
 
-**Five of these names, components and events, no synthetic scene shows in a frame.** For four of them none can (`NEVER_TOLD`, `ts_harness/display.mjs`, with the reasons; `met.mjs` fails if one is told after all): `GateArrival`, `PendingMissionJump`, `ControlEvent`, `ControlState`.
-What the first two do is compared in the state and digest of `player_arrive`, `travel_gate` and `mission_jump_in`. The fifth, `SoundEvent`, needs a wëap with a sound, and the synthetic data have none: whoever taps it gives one a sound by a scene's `patches`.
-
-Events that are tapped: `ZeroArmorEvent`, `DeathEvent`, `ProjectileExplodeEvent`, `ProjectileCollision`. The 37 that are not (`NOT_TAPPED`, `ts_harness/display.mjs`; `check.mjs` counts them, and `met.mjs` says which no scene has):
+The events, but for the four that were always told (`ZeroArmorEvent`, `DeathEvent`, `ProjectileExplodeEvent`, `ProjectileCollision`):
 
 | Events | Who hears them |
 |---|---|
 | `LandEvent`, `FinishJumpEvent`, `GateTransitEvent`, `MissionSystemMoveEvent` | **they end in inputs:** the client (`client/game_session.ts`) takes the pilot out of the room and into the next. Without them no pilot lands or leaves. `FinishJumpEvent` also the fade and the star map. All but the first carry the whole ship |
 | `EscortJumpEvent`, `EscortLandedEvent` | **they end in inputs:** the client's fleet, which goes in again with the pilot. Each carries a whole ship |
-| `FighterDockedEvent`, `FightersAbandonedEvent` | **they end in inputs:** the client's ledger. A fighter that goes without one of them (or `DeathEvent`, which is tapped) counts as lost, and `refundFighter` gives its bay a round that it has already, or that is not owed |
+| `FighterDockedEvent`, `FightersAbandonedEvent` | **they end in inputs:** the client's ledger. A fighter that goes without one of them (or `DeathEvent`) counts as lost, and `refundFighter` gives its bay a round that it has already, or that is not owed |
 | `SoundEvent`, `PlayerSoundEvent` | sounds |
 | `AsteroidBreakEvent` | asteroids, particles |
 | `BombExplodedEvent` | bomb display |
@@ -602,34 +607,9 @@ Events that are tapped: `ZeroArmorEvent`, `DeathEvent`, `ProjectileExplodeEvent`
 
 **The display's strings.** Each text is told once, and then by its number, so a display must keep them all, and the table only grows. After each `forget_unused` that freed something the texts in use are told again under new numbers: `caps_visitors`, where pilots come and
 go all the time, told 41,431 in 4,740 ticks (review 15), most scenes some hundred; when it is called every tick, 126,000. A pilot who comes and goes costs one to five such rounds of some hundred texts, so with a pilot a minute
-2,097,152 (`STRINGS`, crates/bridge) are more than ten hours in one room away; with four pilots a second and a call every tick it is some 20 minutes. Before that `bridge_encode` gives 0 with the reason in `last_str`; the display could not tell two uuids apart past it. **Whoever wires it starts the display over before that:** `bridge_reset`
-and a new decoder, for instance at each system entered, or when the decoder has 100,000. The next message then holds everything, so what the display's world has must be replaced and not added to. The events of frames that were refused are gone with `bridge_reset` (an explosion or a sound is missing once), one more reason to do it before.
-
-### Two ways to bring the rest: for Matthew to decide
-
-(a) everything is sent, as TS does; (b) the client asks the engine for a whole entity when it needs one. **All figures here are estimates** from the message's format (about 12 bytes for a number or a text, about as
-much for a record's head) and from the figures of `bench/README.md`, "Bridge", which are of 2026-12-24. None was measured. The events have to be tapped either way.
-
-| | (a) everything is sent | (b) the client asks for a whole entity |
-|---|---|---|
-| What it covers | all 49 | not all: the 33 of the first three tables are read in flight, most of them each step. Those have to be sent as in (a), or their readers changed to ask as well. Asking saves the other 16 |
-| Bytes a frame | none while nothing changes. Under 100 bytes a ship for the three that change each tick for a while (`Autopilot` when it lands, `BombFuses` while they burn, `FoldState` while a ship folds). The long lists go whole when one entry changes: control bits, legal records (12 to 20 bytes an entry), missions (perhaps 0.5 to 2 KB each), so a few KB in the frame of a kill or of a mission's step. Beside 21 KiB a frame for 110 ships | those of the 33, so nearly the same: the long lists are among them. None for the other 16 |
-| First frame of a system | perhaps 5 to 20 KB more for a pilot with a long game behind them, some 300 bytes for an escort | the same for the 33 |
-| Encoder's time a frame | four more groups of state to compare for each entity (pilot, fleet, mission, reputation); a ship without a pilot has nearly none of them. Perhaps a tenth more: 1 to 3 µs of 26 µs (copy and sending included) at 110 ships; more with many pilots | nearly the same, for the same four groups hold the 33. Asked: some tens of µs an entity, at that moment only |
-| In the engine | groups and masks in `crates/bridge` for state whose encoders are there already (the digest's) | that for the 33, and a new export that gives one entity whole. It can be the bridge's own message for one new entity, which the decoder reads already |
-| In the client | nothing: it gets what it gets today | an asynchronous step at each of these moments, and a new call of the worker |
-
-The moments of (b), as the client is today:
-
-- **save:** `saveNow` is synchronous. The one every 10 s can wait for an answer; the one when the page is hidden or closed (`pagehide`, `visibilitychange`) cannot, and would write the last copy that was asked for, up to 10 s old, unless
-  copies are asked for more often. A save also needs every escort in flight, so several entities at once.
-- **landing:** `onLand` takes the ship, changes the client's state and saves in one step. With an answer to wait for, there is a time between, in which the ship is still in the room and may change.
-- **lift-off and a change of hull on the ground:** nothing is asked; both work on the ship that was taken at the landing, so they need only that it was whole then.
-- **escorts going along** from a dock or a gate: asked for before they are removed; that function is asynchronous already (`carryFlyingEscorts`).
-- **a jump, a transit, a mission's move:** nothing is asked; those events carry the whole entity, so whoever taps them has to encode one, in (a) as in (b).
-- **an escort that vanished** (`noteRemoved`): it is gone from the engine by the time the client hears of it. The client writes it down from its own copy, which under (b) is not whole.
-
-The answer to a question waits behind whatever the worker is doing, a rollback for one, and is of a later tick than the frame on the screen.
+2,097,152 (`STRINGS`, crates/bridge) are more than ten hours in one room away; with four pilots a second and a call every tick it is some 20 minutes. Before that `bridge_encode` gives 0 with the reason in `last_str`; the display could not tell two uuids apart past it. **The decoder says so long before that** (`stringsRunOut`: at
+100,000, or four times what its room began with, and at a million at the latest); then the host calls `bridge_reset`. The next message holds everything and says that it does: the decoder starts over by itself, and its frame has in `removed` what the display had
+and is there no more. Events that wait stay. (Those of a message that was refused because the strings had run out are gone.)
 
 ## Next
 

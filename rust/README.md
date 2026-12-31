@@ -28,7 +28,7 @@ rust/
   Cargo.toml, Cargo.lock      workspace (pinned deps: serde, serde_json only)
   crates/detmath/             bit-exact port of nova_ecs/deterministic_math.ts + Random
   crates/sim/                 the simulation slice (World, components, systems, trace)
-  crates/bridge/              per-frame display deltas out of wasm (prototype; bench/README.md "Bridge")
+  crates/bridge/              what the display is told of each frame (PROGRESS.md "What the display is told", bench/README.md "Bridge")
   crates/sim_wasm/            raw C-ABI wasm exports (no wasm-bindgen)
   crates/cli/                 `nova_sim`: run / rollback / parse / detmath helpers
   crates/resource_fork/       read side of packages/resource_fork (resource fork + .rez)
@@ -1949,7 +1949,7 @@ JavaScript objects back to a pool. No state of the simulation depends on it.
 | the ship after it, in this system or another | in | `addEntity`: a whole encoded entity |
 | a pilot disconnects | in | `removePeer` |
 | an escort that goes along | out | EscortJumpEvent, EscortLandedEvent; it comes back by `addEntity` |
-| what a boarding, hail or landing attempt tells the pilot | out | LandingBlocked/Cleared/Request, BoardingBlocked, BoardGrant, BoardingRepelled, PlunderSelfDestruct, sounds: display only, nothing in the simulation reads them |
+| what a boarding, hail or landing attempt tells the pilot | out | LandingBlocked/Cleared/Request, BoardingBlocked, BoardGrant, BoardingRepelled, PlunderSelfDestruct, sounds: display only, nothing in the simulation reads them, so they are told where they are emitted (`sim::outbox`) and not queued |
 | a stellar dominated or let go | out | StellarDominated: the client answers with `stellarSetString` (missions stage) |
 | the room's seed, rules and speed | in | `roomSeed`, `roomRules`, `roomSpeed` |
 
