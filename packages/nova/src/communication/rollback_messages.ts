@@ -1,5 +1,5 @@
 import { Communicator } from "nova_ecs/plugins/multiplayer_plugin";
-import { Subscription } from "rxjs";
+import { Observable, Subscription } from "rxjs";
 import { warnThrottled } from "../common/log_throttle.js";
 import { InputRecord, PROTOCOL_VERSION, RollbackProtocolMessage, SpeedVote, unwrapRollbackMessage, wrapRollbackMessage, DataDeclaration } from "./rollback_protocol.js";
 import { liveWireFingerprint } from "./wire_schemas.js";
@@ -114,7 +114,8 @@ export type CatchUpMessage = Extract<RollbackProtocolMessage, { kind: 'catchUp' 
  */
 export function requestCatchUp(
     communicator: Communicator,
-    { timeoutMs, fresh, request: id, systems, speedVote, data, onRefused }:
+    { timeoutMs, fresh, request: id, systems, speedVote, data, onRefused,
+        giveUp }:
         {
             timeoutMs: number, fresh: boolean, request?: string,
             systems?: string, speedVote?: SpeedVote,
@@ -122,6 +123,8 @@ export function requestCatchUp(
             data?: DataDeclaration,
             /** Told the relay's reason when it refuses the join. */
             onRefused?: (reason: string) => void,
+            /** Ends the wait, as its timeout does. */
+            giveUp?: Observable<unknown>,
         },
     onCatchUp: (catchUp: CatchUpMessage) => void,
 ): Promise<CatchUpMessage | undefined> {
@@ -181,11 +184,17 @@ export function requestCatchUp(
         // stacking those drowns exactly the slow links that need
         // the retry.
         const retry = setInterval(request, 3000);
-        const timeout = setTimeout(() => {
+        const stop = () => {
             clearInterval(retry);
+            clearTimeout(timeout);
             subscription.unsubscribe();
             resolve(undefined);
-        }, timeoutMs);
-        request();
+        };
+        const timeout = setTimeout(stop, timeoutMs);
+        // (With `subscription` it ends too, whichever way that one does.)
+        subscription.add(giveUp?.subscribe(stop));
+        if (!subscription.closed) {
+            request();
+        }
     });
 }

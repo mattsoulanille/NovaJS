@@ -1210,11 +1210,13 @@ async function compareCores({ failures, feeds = [] }) {
         // Half way, what no room asks for by itself: every entity in full, and
         // the states of the last checkpoints.
         const middle = feed.entries.length >> 1;
-        const { at, uuid: id } = feed.entries[middle] ?? { at: feed.start };
+        const next = feed.entries[middle] ?? { at: feed.start };
+        const { at, uuid: id, together } = next;
         feed.entries.splice(middle, 0,
-            { at, uuid: id, kind: 'call', method: 'resetSync', args: [] },
-            { at, uuid: id, kind: 'message', source: 'server',
+            { at, uuid: id, together, kind: 'call', method: 'resetSync', args: [] },
+            { at, uuid: id, together: true, kind: 'message', source: 'server',
                 message: wrapRollbackMessage({ kind: 'desyncDumpRequest' }) });
+        next.together = true;
         const play = makeCore => comparison.playFeed(feed, {
             makeWorld: () => makeSystem('nova:128', gameData, 'worker'), gameData,
             states: module.givesStates !== false,
@@ -1237,7 +1239,8 @@ async function compareCores({ failures, feeds = [] }) {
         }
         const stray = comparison.strayed(feed, a);
         if (stray) {
-            real.log(`   cores: ${uuid} did not play as recorded: ${stray}`);
+            failures.push({ kind: 'replayStrayed',
+                detail: `${uuid} did not play as recorded: ${stray}` });
         } else {
             exact++;
         }

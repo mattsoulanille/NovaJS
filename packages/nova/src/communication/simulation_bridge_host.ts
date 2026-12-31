@@ -202,6 +202,8 @@ const MAX_REFUSAL_REENTRIES = 3;
  * socket) before the failure is reported (#354, handleRefusal).
  */
 const IDENTITY_GRACE_MS = 5_000;
+/** How often `connection` looks for it. */
+const IDENTITY_POLL_MS = 20;
 
 /** A captured entity waiting to be put back (scheduleReinsertions). */
 interface Reinsertion extends CapturedEntity {
@@ -563,6 +565,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private disconnectFleet?: Map<string, CapturedEntity>;
     private diedSinceDisconnect = new Set<string>();
     private wasConnected = false;
+    /** The id this peer had on the connection it lost last. */
+    private lostPeerId?: string;
     private reinsertionInFlight = false;
     /** The identity changed while a resync was running: run another once
      * it ends, so the rejoin happens under the new id. */
@@ -1195,7 +1199,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             }
             again = true;
             try {
-                if (this.recovering && !this.wasConnected) {
+                if (this.recovering) {
                     await this.connection();
                 }
                 if (await this.reconstructFromRoom(serverKnown() ? timeoutMs
@@ -1237,10 +1241,42 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         this.onStandardCore = true;
     }
 
-    /** Until there is a connection. */
+    /**
+     * For a peer whose core could not go on, in an outage: until there is a
+     * connection, and this peer's id on it. Every connection has a new id, and
+     * it is learnt AFTER `connected` (communicator_client.ts): who rejoined
+     * before it would find its fleet gone with the old id, and have let go of
+     * what it captured by the time it hears of the new one.
+     */
     private async connection() {
-        await firstValueFrom(this.communicator!.connected.pipe(
-            filter(connected => connected)));
+        const communicator = this.communicator!;
+        for (let since: number | undefined; ; ) {
+            if (!this.wasConnected) {
+                await firstValueFrom(communicator.connected.pipe(
+                    filter(connected => connected)));
+                since = undefined;
+            } else if (communicator.uuid === this.lostPeerId) {
+                since ??= Date.now();
+                if (Date.now() - since > this.identityGraceMs) {
+                    // Then as the peer it was: better than never.
+                    return;
+                }
+                // (Nothing announces it here, and nothing steps meanwhile.)
+                await new Promise(resolve =>
+                    setTimeout(resolve, IDENTITY_POLL_MS));
+            } else {
+                return;
+            }
+        }
+    }
+
+    /** Emits when the connection goes down under a request of a peer whose
+     * core could not go on: the answer is lost with it, and there is nothing to
+     * play on meanwhile. (Any other peer's request is made again until its
+     * time is up, on whatever connection there is.) */
+    private lostAnswer(communicator: Communicator) {
+        return communicator.connected.pipe(
+            filter(connected => !connected && this.recovering));
     }
 
     /** Puts the world back to its genesis, for a reconstruction to start
@@ -1322,6 +1358,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 this.joinRefusal = reason;
             },
             ...(sentSpeedVote ? { speedVote: sentSpeedVote } : {}),
+            giveUp: this.lostAnswer(communicator),
         },
             reply => {
                 if (sentSpeedVote) {
@@ -2310,7 +2347,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             for (let attempt = 1; ; ) {
                 this.restoreGenesis();
                 try {
-                    if (this.recovering && !this.wasConnected) {
+                    if (this.recovering) {
                         await this.connection();
                         // The fleet goes into the room as after any
                         // reconnect, from what was captured above (reenter).
@@ -2339,6 +2376,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 attempt = next;
             }
         } finally {
+            if (!this.resyncFailed) {
+                // An id that arrived since the last step (a hidden page takes
+                // none): the captured fleet is still at hand (reenter).
+                this.noteIdentity();
+            }
             this.resyncing = false;
             this.preResyncFleet = undefined;
             if (this.resyncAgain) {
@@ -2442,6 +2484,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.disconnectFleet = this.resyncing
                 ? this.preResyncFleet : this.captureOwnFleet();
             this.diedSinceDisconnect.clear();
+            this.lostPeerId = this.communicator?.uuid;
         }
         this.wasConnected = connected;
     }

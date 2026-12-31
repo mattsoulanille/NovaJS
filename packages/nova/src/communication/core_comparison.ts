@@ -54,9 +54,15 @@ export interface HostFeed {
     staged?: { method: string, done?: number, failed?: string }[];
 }
 
-/** `resolved`: how many of the calls before it had their promise resolved by
- * then. It may be what the client waited for to make this one. */
-export type FeedEntry = { at: number, uuid: string | undefined, resolved?: number } & (
+/**
+ * `resolved`: how many of the calls before it had their promise resolved by
+ * then. It may be what the client waited for to make this one.
+ * `together`: it came right after the one before it, with no await between
+ * (messages that a link gave at once): the host could do nothing meanwhile.
+ */
+export type FeedEntry = {
+    at: number, uuid: string | undefined, resolved?: number, together?: true,
+} & (
     { kind: 'message', source: string, message: unknown }
     | { kind: 'connected', connected: boolean }
     | { kind: 'direct', source: string, bytes: Uint8Array }
@@ -78,6 +84,8 @@ const RECORDED_CALLS: ReadonlySet<string> = new Set([
     'catchUpToRoomClock', 'snapshot', 'stepAndSnapshot', 'addEntity',
     'removeEntity', 'setPlayerJumpRoute', 'setSpeedVote', 'spawnNpc',
     'spawnNpcsAcrossSystem', 'rewind', 'resync', 'joinRoom', 'resetSync',
+    // (To be asked moves the lead of its clock, RoomClock.pacing.)
+    'status',
 ]);
 
 /** Where a host's own random numbers come from, in all that it does: two
@@ -221,8 +229,15 @@ export class FeedRecorder {
         | { kind: 'direct', source: string, bytes: Uint8Array }
         | { kind: 'call', method: string, args: unknown[] }) {
         this.feed.entries.push({ at: performance.now(),
-            uuid: this.communicator.uuid, resolved: this.resolved, ...entry });
+            uuid: this.communicator.uuid, resolved: this.resolved,
+            ...this.sameTurn ? { together: true } : {}, ...entry });
+        if (!this.sameTurn) {
+            this.sameTurn = true;
+            queueMicrotask(() => { this.sameTurn = false; });
+        }
     }
+
+    private sameTurn = false;
 
     private resolved = 0;
 
@@ -632,6 +647,9 @@ export async function playFeed(feed: HostFeed,
         let resolved = 0;
         let done = 0;
         for (const [i, entry] of feed.entries.entries()) {
+            if (entry.together && i > 0) {
+                continue;
+            }
             // Not before the entries ahead of it, nor before the calls that
             // had resolved have: a timer of the same moment may do that.
             let tries = 0;
@@ -640,8 +658,11 @@ export async function playFeed(feed: HostFeed,
                     clock.at(clock.now, attempt);
                     return;
                 }
-                done = i + 1;
-                hostRandom.run(random, perform, entry);
+                let next = i;
+                do {
+                    hostRandom.run(random, perform, feed.entries[next++]!);
+                } while (feed.entries[next]?.together);
+                done = next;
             };
             clock.at(entry.at, attempt);
         }
