@@ -25,7 +25,7 @@
 #               and two late joiners of each room, at ticks that its seed draws (scene_baselines.mjs, the normal build)
 #     always    the seeds of ALWAYS below, each of which found something once, with the options it was found
 #               with, in this build and in the normal one, whatever --seed and --no-soaks say
-#     harness   whether every script that plays TS makes sure first that it is this checkout's (own_checkout.mjs), whether each plant still has its place in the sources (plants.mjs --check), whether hold_of_all and hold_full do with a hold what they are for (hold_coverage.mjs), the names of TypeScript's components against the engine's (refusal_names.mjs), what of a
+#     harness   whether every script that plays TS makes sure first that it is this checkout's (own_checkout.mjs), whether a room that is played on other data than it was made on fails (wrong_data.mjs), whether each plant still has its place in the sources (plants.mjs --check), whether hold_of_all and hold_full do with a hold what they are for (hold_coverage.mjs), the names of TypeScript's components against the engine's (refusal_names.mjs), what of a
 #               bundle passes unread, in TS (unread.mjs), what TS's decoder takes of a ship that a record sends, against the
 #               engine's (wire_shapes.mjs), each component
 #               on every kind of ship (component_sweep.mjs), and every call of the wasm module
@@ -239,7 +239,7 @@ odd_data() { # What data files can say and ours do not: each wëap of the synthe
 many_pilots() { # Three to eight pilots in one room, the rare things that befall them in one tick, and records that name any thing of the room.
   local n="$NORMAL/release/nova_sim" w="$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" d="$OUT/many_pilots" s="$1" at; shift; mkdir -p "$d"
   node ts_harness/many_pilots.mjs "$s" "$d/$s.json" "$@" > "$d/$s.made" 2>&1 || { echo "many_pilots FAILED ($d/$s.made)"; return; }
-  at=$(node -p "const t = JSON.parse(require('fs').readFileSync('$d/$s.json')).ticks; [t / 3 | 0, 2 * t / 3 | 0, t - 5].join()")
+  at=$(node -p "const t = JSON.parse(require('fs').readFileSync('$d/$s.json')).ticks; [...(JSON.parse(require('fs').readFileSync('$d/$s.json')).fresh ? [0, 1] : []), t / 3 | 0, 2 * t / 3 | 0, t - 5].join()")
   harness "many_check.$s" node ts_harness/many_check.mjs "$n" "$w" "$d/$s" "$d/$s.json" --seed "$s" --joiners "$at"
   # (Told also when all is well: what the engine alone refused there, which TS was then not given either.)
   tail -n1 "$OUT/harness.many_check.$s" | node -e 'const o = JSON.parse(require("fs").readFileSync(0)); console.log(`many_check.${process.argv[1]}: refused by Rust alone: ${Object.entries(o.refusedAlone).map(([k, n]) => `${n} x ${k}`).join("; ") || "nothing"}`)' "$s" || echo "many_check.$s FAILED (it says nothing)"
@@ -279,7 +279,8 @@ export JOBS SEED
   [ -n "$SCENES" ] && [ ${#NAMES[@]} = 0 ] && { node ts_harness/hull_changes.mjs --names "$SEED" 6; for s in player player_escorts missions; do echo "random.$s"; done; } | sed "s/^/hulled $SEED /"
   [ -n "$HARNESS" ] && {
     echo 'weapon_refusals'; echo moved_room; echo display_texts; echo first_run; echo kept_engine; echo odd_data
-    echo "many_pilots $((SEED + 900))"; echo "many_pilots $((SEED + 901)) --values"; echo "many_pilots $((SEED + 902)) --anything"; echo "many_pilots $((SEED + 903)) --anything --values"; echo "many_pilots $((SEED + 904)) --loops"
+    echo "many_pilots $((SEED + 900))"; echo "many_pilots $((SEED + 901)) --values"; echo "many_pilots $((SEED + 902)) --anything"; echo "many_pilots $((SEED + 903)) --anything --values"; echo "many_pilots $((SEED + 904)) --loops"; echo "many_pilots $((SEED + 905)) --session"
+    echo 'harness session_rooms node ts_harness/session_rooms.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/session_rooms" --seed "$SEED" --ticks 200 --jobs 3'
     echo 'harness ids node ts_harness/take_ids.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/ids" --seed "$SEED" --no-baselines --jobs 2 $TAKEN'
     echo 'harness joiners node ts_harness/scene_baselines.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/joiners" --seed "$SEED" --jobs 2 --draw 4 --joined 1 $JOINED'
     echo 'harness flying node ts_harness/scene_baselines.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/flying" --at flying --seed "$SEED" --jobs 2 --draw 3'
@@ -287,6 +288,7 @@ export JOBS SEED
     echo 'harness plain_state node ts_harness/plain_state.mjs --check'
     echo 'harness refused_data node ts_harness/refused_data.mjs --check'
     echo 'harness refusal_names node ts_harness/refusal_names.mjs'
+    echo 'harness wrong_data node ts_harness/wrong_data.mjs "$NORMAL/release/nova_sim" "$OUT/wrong_data"'
     echo 'harness own_checkout node ts_harness/own_checkout.mjs --check'
     echo 'harness plants node ts_harness/plants.mjs --check --out "$OUT/plants"'
     echo 'harness hold_coverage node ts_harness/hold_coverage.mjs scenes/hold_of_all.json --check'

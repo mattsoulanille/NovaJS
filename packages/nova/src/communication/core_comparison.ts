@@ -12,6 +12,7 @@ import {
     CoreOptions, CoreStaging, SimulationCore,
 } from "./simulation_core.js";
 import { SimulationFrame } from "./simulation_frame.js";
+import { InputRecord } from "./simulation_input.js";
 import { TypeScriptCore } from "./typescript_core.js";
 
 /**
@@ -522,8 +523,19 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
             }
         },
         stampsOf: (result, [uuid]) => row('stampsOf', [uuid, result]),
-        captureOwnFleet: (result, [ids]) => row('captureOwnFleet',
-            [[...ids as Set<string>], [...result as Map<string, unknown>]]),
+        futureInputs: result => {
+            const lists = result as InputRecord[][];
+            row('futureInputs', lists);
+            const later = [...inputs].filter(([tick]) => tick > core.tick)
+                .sort(([a], [b]) => a - b);
+            if (lists.length !== later.length
+                || lists.some((list, i) => list !== later[i]![1])) {
+                contract('futureInputs() are not the arrays that were set');
+            }
+        },
+        stampedWith: (result, [ids]) => row('stampedWith',
+            [[...ids as Set<string>], [...result as string[]].sort()]),
+        encodedEntity: (result, [uuid]) => row('encodedEntity', [uuid, result]),
         checkpoints: result => {
             if (states) {
                 row('checkpoints', (result as ReturnType<SimulationCore['checkpoints']>)

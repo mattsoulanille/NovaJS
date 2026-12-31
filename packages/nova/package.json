@@ -31,7 +31,7 @@
         "stats.js": "^0.17.0",
         "url-join": "^5.0.0",
         "uuid": "^13.0.0",
-        "ws": "^8.21.0"
+        "ws": "^8.23.2"
     },
     "devDependencies": {
         "@msgpack/msgpack": "3.1.2",
@@ -51,7 +51,7 @@
         "pixelmatch": "^5.3.0",
         "pngjs": "^7.0.0",
         "puppeteer-core": "^25.3.0",
-        "rimraf": "^5.0.5",
+        "rimraf": "^6.1.6",
         "ts-node": "^10.9.1",
         "typescript": "5.9.3"
     }

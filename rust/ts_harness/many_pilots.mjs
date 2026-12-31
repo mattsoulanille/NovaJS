@@ -7,13 +7,15 @@
 // anything the room has: a shot, a beam, a blast, a rock, a box, a stellar, the room itself; and there are rocks and boxes. No client sends most of it.
 // --loops: wëaps that release each other, beams among them, each with a limit of its own from -1 to 4; and most prizes and hired ships come with an identity of an earlier room, whose uuids this one
 // gives again: bare, with a stamp, or the same as another ship has.
+// --session: as the game begins a room. Its world is `makeSystem`'s own, with its traffic, and nobody has stepped it; what is there else comes by the records from the first tick on: the relay's
+// opening, then each pilot with his fleet (and the others that the room begins with otherwise), most of them on that very tick. So the records alone tell the room (replay_rooms.mjs, genesis).
 // Neither: what a real client can send, so the engine must refuse nothing of it that TS lets in (many_check.mjs). `made_with` in the scene says which of the two it was made with.
 // Prints one JSON line: what met what, how often.
 import './own_checkout.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { draws } from './late_room.mjs';
-const args = process.argv.slice(2), VALUES = args.includes('--values'), ANYTHING = args.includes('--anything'), LOOPS = args.includes('--loops'), [SEED, OUT] = args.filter(a => !a.startsWith('--'));
+const args = process.argv.slice(2), VALUES = args.includes('--values'), ANYTHING = args.includes('--anything'), LOOPS = args.includes('--loops'), SESSION = args.includes('--session'), [SEED, OUT] = args.filter(a => !a.startsWith('--'));
 const quiet = () => { }; const say = console.log; console.log = console.warn = console.info = console.debug = quiet;
 const { buildSceneWorld, buildNpc, sceneGameData, plainText } = await import('./scene_world.mjs');
 const { applyPlayerRecords } = await import('./player_scene.mjs');
@@ -104,7 +106,20 @@ if (LOOPS) {
     const earlier = k => `nova:128:npc:${k}`, stamp = () => `@${int3(1, 9)}.${some3(['00000001deadbeef0000000000abcdef', 'ffffffff00000000123456789abcdef0'])}`;
     for (const x of npcs) if (x.components?.PlayerEscort && r3() < 0.7) x.components.EscortIdentity = { id: earlier(int3(1, 12)) + (r3() < 0.6 ? stamp() : '') };
 }
-const scene = { name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && a !== '--loops') } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
+const scene = { name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && !['--loops', '--session'].includes(a)) } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
+
+/** tick -> the records that bring everybody, of a room that begins empty. */
+const COMING = new Map();
+if (SESSION) {
+    const r4 = draws(seed * 30011 + 3), { encodeArrivals } = await import('./player_scene.mjs'), { applyShipState } = await import('./scene_world.mjs');
+    Object.assign(scene, { fresh: true, natural: true, players: [], npcs: [] });
+    delete scene.rngSeed;
+    const of = Map.groupBy(npcs, x => NAMES.find(n => x.uuid.startsWith(`${n}-`)) ?? NAMES[0]);
+    const all = players.map((p, k) => ({ ...p, tick: r4() < 0.6 ? 0 : 1 + Math.floor(r4() * 40), steps: r4() < 0.5 ? 0 : 1 + Math.floor(r4() * 5), ...(of.has(p.uuid) ? { fleet: of.get(p.uuid) } : {}) }));
+    for (const [a, input] of await encodeArrivals({ ...scene, arrivals: all }, async s => buildSceneWorld({ ...s, natural: false }), applyShipState, buildNpc)) {
+        COMING.set(a.tick, [...COMING.get(a.tick) ?? [], { tick: a.tick, peerId: peer(a.uuid), inputs: [...a.with[0], input, ...a.with[1]] }]);
+    }
+}
 
 // ---------------------------------------------------------------- what a pilot does
 const NUMBERS = [0, -0, 1, -1, 0.5, 2, 255, 32767, 65535, 1e6], odd = v => VALUES && odds(0.35) ? pick(NUMBERS) : v;
@@ -360,6 +375,7 @@ function returns(t) {
 const BUSY = 0.045 + r() * 0.05;
 const first = await play(new Map(), async t => {
     const out = [];
+    out.push(...COMING.get(t) ?? []);
     if (t > 3) for (const n of NAMES) if (odds(BUSY) || t < 12 && odds(0.12)) { const d = deed(); if (shipOf(n) || odds(0.1)) { out.push({ tick: t, peerId: peer(n), inputs: d[2](n) }); if (odds(0.25)) out.at(-1).inputs.push(...deed()[2](n)); } }
     for (const n of NAMES) { const i = plotted(n, t); if (i[0] === 'LAND') out.push(...goes(n, t, i[1] ? 'removePeer' : 'lands')); else if (i.length) out.push({ tick: t, peerId: peer(n), inputs: i }); }
     if (t > 20 && odds(0.008)) out.push(...goes(pick(NAMES), t));

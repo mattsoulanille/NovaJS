@@ -87,6 +87,9 @@ const inputs = JSON.parse(fs.readFileSync(to, 'utf8'));
 fs.rmSync(to);
 
 let ticking = false;
+let first = false;
+/** The one reader that the engine has too: in the first step of a room that nobody has stepped, a stellar without an AnimationComponent gets this one (`planet_providers`). */
+const OURS = { 'PlanetData.animation': /^(Object\.)?factory \(?planet_plugin\.js/ };
 /** --break: what a tick reads of it. A trap needs no more; nonsense must change the tick, as a rule would that goes by it. */
 let broken = [];
 function readBroken(world) {
@@ -102,7 +105,10 @@ function trap(of, field, what) {
     if (!of || typeof of !== 'object' || !(field in of) || Object.getOwnPropertyDescriptor(of, field)?.get) return;
     let value = of[field];
     Object.defineProperty(of, field, { configurable: true, enumerable: true, set: v => { value = v; }, get: () => {
-        if (ticking) read[what] ??= new Error().stack.split('\n').slice(2, 6).map(l => l.trim().replace(/^at /, '').replace(/\(?file:\S*\/(\S+?)\)?$/, '$1')).join(' < ');
+        if (ticking && !read[what]) {
+            const by = new Error().stack.split('\n').slice(2, 6).map(l => l.trim().replace(/^at /, '').replace(/\(?file:\S*\/(\S+?)\)?$/, '$1')).join(' < ');
+            if (!(first && OURS[what]?.test(by))) read[what] = by;
+        }
         return value;
     } });
     laid[what] = true;
@@ -148,6 +154,7 @@ async function play(nonsense) {
     const by = recordsByTick(withoutDropped(log)), out = [];
     for (let t = 0; t < log.frames.length; t++) {
         ticking = !nonsense;
+        first = t === 0;
         applyInputs(world, scene, log.frames[t]);
         applyPlayerRecords(world, by, t);
         readBroken(world);
