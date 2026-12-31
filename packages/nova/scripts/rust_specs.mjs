@@ -29,8 +29,6 @@ const CANNOT = [
         'it reads the world out of the TypeScript core itself'],
     ['captured_fleet', 'whose player\'s ship is still to come', ['both'], BY_HAND],
     ['input_room_integration', 'detects a desync and the diverged peer resyncs', ['both'], BY_HAND],
-    ['input_room_integration', 'converges two peers exchanging only input records', ['both', 'replay'],
-        'its ship has a secondary weapon selected that the data does not have: Rust refuses it'],
     ['gate_bridge_insert', '', ['both', 'replay'],
         NO_CLIENT + 'one that comes through a gate, and is nobody\'s'],
     ['reconnect_reentry', 'returns the fleet un-destroyed', ['both'], BY_HAND],

@@ -323,7 +323,7 @@ describe('a player whose Rust engine breaks down in any call', () => {
         const archive = new RoomArchive(relay, async () =>
             await makeSystem(SYSTEM, gameData, 'node', { npcs: false }), { autoUpdate: false });
         process.on('unhandledRejection', reject);
-        const calls = callsOf(engine);
+        const calls = callsOf(engine), late = moment === 'a new connection while it is left';
         let trap: ReturnType<typeof trapped> | undefined, core: RustCore | undefined;
         try {
             const worldOfA = await emptyWorld(ME, comms.get(ME)), worldOfB = await emptyWorld(OTHER, comms.get(OTHER));
@@ -331,7 +331,7 @@ describe('a player whose Rust engine breaks down in any call', () => {
             const makeCore = await rustCoreFactory(engine, worldOfA);
             const start = () => { trap ??= trapped(calls, traps); };
             if (moment === 'entering') { start(); }
-            const a = new SimulationBridgeHost(worldOfA, gameData, { resyncCooldownMs: 0, makeCore: options => core = makeCore(options) });
+            const a = new SimulationBridgeHost(worldOfA, gameData, { resyncCooldownMs: 0, resyncJoinTimeoutMs: late ? 20 : undefined, makeCore: options => core = makeCore(options) });
             const arm = change(a, core!);
             let threw: unknown;
             const step = async (ticks: number) => {
@@ -349,7 +349,7 @@ describe('a player whose Rust engine breaks down in any call', () => {
             };
             await b.addEntity('ship b', await shipOf(worldOfB, OTHER, -300));
             await a.addEntity('ship a', await shipOf(worldOfA, ME, 100));
-            const escort = await shipOf(worldOfA, ME, 200, 'ship a'), late = moment === 'a new connection while it is left';
+            const escort = await shipOf(worldOfA, ME, 200, 'ship a');
             if (!late) { await a.addEntity('escort a', escort); }
             await step(20);
             if (late) {
@@ -357,7 +357,11 @@ describe('a player whose Rust engine breaks down in any call', () => {
                 await a.addEntity('escort a', escort);
                 start();
                 arm?.();
-                await step(1);
+                // (The next step leaves the core. The connection is dead before anyone is told: an answer of
+                // the room's would have the ships in it, and nothing had to be kept.)
+                comms.get(ME)!.sendMessage = () => { };
+                a.step();
+                a.step();
                 void a.resync(true);
             }
             if (moment === 'a resync') {
@@ -375,6 +379,7 @@ describe('a player whose Rust engine breaks down in any call', () => {
                 present();
                 await step(3);
                 comm.uuid = 'a again';
+                Reflect.deleteProperty(comm, 'sendMessage');
                 comms.set(comm.uuid, comm);
                 present();
                 comm.connected.next(true);
@@ -396,7 +401,9 @@ describe('a player whose Rust engine breaks down in any call', () => {
             }
             await archive.update();
             const has = (world: World) => SHIPS.map(uuid => [uuid, DEAR.map(component =>
-                [component.name, canonical(jsonOf(world.entities.get(uuid)?.components.get(component as typeof CargoComponent)))])]);
+                [component.name, canonical(jsonOf(world.entities.get(uuid)?.components.get(component as typeof CargoComponent)))
+                    // (An escort that was back a moment before its leader. It means the same as nothing there.)
+                    ?.replace('"detached":false,', '')])]);
             return { asked: trap!.asked, after: trap!.after, broken, refusal, threw, rejections, desyncs,
                 resyncs: a.status().desyncCount, joined: a.status().joined,
                 a: has(worldOfA), b: has(worldOfB), room: has(archive.archiveWorld!),
