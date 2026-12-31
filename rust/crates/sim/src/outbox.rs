@@ -265,7 +265,11 @@ impl Rec {
     pub(crate) fn entity(&mut self, w: &World, data: &Data, i: usize, less: &[&str]) {
         self.key("entity");
         let e = &w.entities[i];
-        let v = View { uuid: Some(e.uuid), ..View::entity(w, data, &e.c) };
+        self.encoded(&View { uuid: Some(e.uuid), ..View::entity(w, data, &e.c) }, less);
+    }
+
+    /// The entity itself.
+    pub(crate) fn encoded(&mut self, v: &View, less: &[&str]) {
         self.obj();
         self.key("components");
         let at = self.toks.len();
@@ -275,7 +279,7 @@ impl Rec {
             let (toks, text) = (self.toks.len(), self.text.len());
             self.arr(2);
             self.str(name);
-            if !less.contains(name) && encode(&v, self) {
+            if !less.contains(name) && encode(v, self) {
                 n += 1;
             } else {
                 self.toks.truncate(toks);
@@ -283,7 +287,7 @@ impl Rec {
             }
         }
         self.toks[at] = Tok::Arr(n);
-        if let Some(parts) = digest::name_parts(&v) {
+        if let Some(parts) = digest::name_parts(v) {
             self.key("name");
             self.str_parts(&parts);
         }
@@ -294,15 +298,6 @@ impl Rec {
         self.obj();
         write(self);
         self.end();
-    }
-
-    /// The entity at `i` as simulation_core.ts `CapturedEntity`.
-    pub(crate) fn captured(&mut self, w: &World, data: &Data, i: usize, fleet: bool) {
-        self.object(|r| {
-            r.entity(w, data, i, &[]);
-            r.flag("fleet", fleet);
-            r.number("leftAt", w.time.time);
-        });
     }
 
     /// Its text as JSON; what that has no word for as snapshot_plugin.ts `toJsonSafe` writes it.

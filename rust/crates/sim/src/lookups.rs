@@ -1,12 +1,10 @@
-//! What a room's host asks of the state between two ticks (communication/simulation_core.ts `SimulationCore`): whose an entity is, a pilot's
-//! ships as a record would send them, how many there are, and the digest in its parts. Answered as JSON, in the form of TS's answers
+//! What a room's host asks of the state between two ticks (communication/simulation_core.ts `SimulationCore`): whose an entity is, which are
+//! somebody's, one as a record would send it, how many there are, and the digest in its parts. Answered as JSON, in the form of TS's answers
 //! (typescript_core.ts); what JSON has no word for is written as snapshot_plugin.ts `toJsonSafe` does. Changes nothing.
 
 use crate::data::Data;
 use crate::digest::{self, components as dc, View};
 use crate::outbox::Rec;
-use crate::reused::PeerNo;
-use crate::systems::{missions, player_escorts as pe};
 use crate::trace::json_str;
 use crate::world::{Uuid, World};
 
@@ -30,48 +28,29 @@ pub fn stamps_of(w: &World, data: &Data, uuid: &str) -> String {
     v.map_or("null".into(), |v| list(stamps(&v).into_iter().flatten().map(json_str)))
 }
 
-/// Whether peer_departure.ts `inFleet` counts the entity at `i` as one of the peers that `is_peer` names.
-fn in_fleet(w: &World, i: usize, owner: Option<&str>, is_peer: &dyn Fn(&str) -> bool, data: &Data) -> bool {
-    let is = |p: PeerNo| is_peer(&data.player.peers[p]);
-    let ship_of = |u: Uuid| w.get(u).and_then(|e| w.group::<crate::groups::PlayerState>(&e.c)?.peer).is_some_and(is);
-    let e = &w.entities[i];
-    if ship_of(e.uuid) {
-        return true;
-    }
-    if missions::mission_ship(w, &e.c).is_some() {
-        return false;
-    }
-    let marker = pe::marker_of(w, &e.c);
-    marker.is_some_and(|m| ship_of(m.player))
-        || owner.is_some_and(is_peer) && (marker.is_some() || pe::link(w, e.uuid).is_some_and(|l| ship_of(l.0)))
-}
-
 /// These uuids, as a list.
 pub fn uuids(data: &Data, of: &[Uuid]) -> String {
     list(of.iter().map(|&u| json_str(&data.format_uuid(u))))
 }
 
-/// `captureOwnFleet(peerIds)`, of a JSON list of them: `[[uuid, {entity, fleet, leftAt}], ..]`, players' ships first, then by uuid. (The component that is
-/// a peer's own, and is left out, the engine doesn't have: PEER_LOCAL_COMPONENTS.)
-pub fn own_fleet(w: &World, data: &Data, peers: &str) -> Result<String, String> {
+/// `stampedWith(peerIds)`, of a JSON list of them: the uuids of all that `stampsOf` gives one of them for, whatever it is.
+pub fn stamped_with(w: &World, data: &Data, peers: &str) -> Result<String, String> {
     let peers: Vec<String> = serde_json::from_str(peers).map_err(|e| e.to_string())?;
-    let is_peer = |p: &str| peers.iter().any(|x| x == p);
-    let mut own: Vec<(bool, Uuid, usize, Option<&str>)> = Vec::new();
-    for (i, e) in w.entities.iter().enumerate() {
-        if e.c.kind == crate::components::Kind::Removed {
-            continue;
-        }
-        let [controller, owner] = stamps(&View::entity(w, data, &e.c));
-        if [controller, owner].into_iter().flatten().any(is_peer) && data.format_uuid(e.uuid) != "singleton" {
-            own.push((controller.is_none(), e.uuid, i, owner));
-        }
-    }
-    own.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| data.uuid_cmp(a.1, b.1)));
-    Ok(list(own.into_iter().map(|(_, uuid, i, owner)| {
+    let theirs = |v: &View| stamps(v).into_iter().flatten().any(|p| peers.iter().any(|x| x == p));
+    let live = w.live().filter(|e| theirs(&View::entity(w, data, &e.c))).map(|e| json_str(&data.format_uuid(e.uuid)));
+    Ok(list(live.chain(data.static_entities.iter().filter(|s| theirs(&View::stat(data, s))).map(|s| json_str(&s.uuid)))))
+}
+
+/// `encodedEntity(uuid)`: serializer_plugin.ts `encode` of it, every component; or `null` when there is no such entity. (The components in the order of
+/// `COMPONENTS`, as in a frame. The one that is a peer's own the engine doesn't have: PEER_LOCAL_COMPONENTS.)
+pub fn encoded_entity(w: &World, data: &Data, uuid: &str) -> String {
+    let live = data.parse_input_uuid(uuid).and_then(|u| w.get(u)).map(|e| View { uuid: Some(e.uuid), ..View::entity(w, data, &e.c) });
+    let v = live.or_else(|| data.static_entities.iter().find(|s| s.uuid == uuid).map(|s| View::stat(data, s)));
+    v.map_or("null".into(), |v| {
         let mut r = Rec::default();
-        r.captured(w, data, i, in_fleet(w, i, owner, &is_peer, data));
-        format!("[{},{}]", json_str(&data.format_uuid(uuid)), r.json(data))
-    })))
+        r.encoded(&v, &[]);
+        r.json(data)
+    })
 }
 
 /// `entityCount`.

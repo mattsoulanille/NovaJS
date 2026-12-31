@@ -7,7 +7,7 @@
 // The order of a record's components is free (Maps), that of entities is not
 // (the display creates its entities in it), nor that of events, each with its tick and the uuids it is for.
 // Nothing is left out: whatever only one side tells is a mismatch, and is named: an entity, a component, an event.
-// After every tick: who died. At the first, the last and every 50th: what the host asks of the state (sim::lookups), against TypeScriptCore's answers.
+// After every frame: which entities the display has (`displayed`, a set). After every tick: who died. At the first, the last and every 50th: what the host asks of the state (sim::lookups), against TypeScriptCore's answers.
 // --met: how often each component and event was told goes there; met.mjs adds up those of many scenes and says which no scene had.
 // Of a shot's explosion or collision the bridge tells the wëap's id, not its data, which a display has itself: here they are TS's own on both sides, so only the id is compared.
 // Players' records are played too, by both. tiny.sh runs it on every scene that it plays, and on four without them.
@@ -27,6 +27,7 @@ import { stageInputShips } from '../../ts_harness/missions_scene.mjs';
 import { applyPlayerRecords, recordsByTick, stageRecords } from '../../ts_harness/player_scene.mjs';
 import { readScene } from '../../ts_harness/visitors.mjs';
 import { loadWasmEngine } from '../../ts_harness/wasm_engine.mjs';
+import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { getRegisteredSimulationBridgeEvents } from 'nova/dist/src/communication/simulation_bridge_events.js';
 import { byTick, readRoom, useData, worldAt } from '../../ts_harness/room_world.mjs';
@@ -124,20 +125,24 @@ function lookups(core, eng, world) {
         const d = diff(want ?? null, got, `stampsOf(${u})`);
         if (d) return d;
     }
-    const sorted = h => ({ hash: h.hash, entities: byName(h.entities), resources: byName(h.resources) });
+    const sorted = h => ({ tick: h.tick, hash: h.hash, entities: byName(h.entities), resources: byName(h.resources) });
     const same = diff(ts.entityCount, eng.exports.entity_count(), 'entityCount') ?? diff(sorted(ts.hashes()), sorted(ask('hashes')), 'hashes') ?? diff(ts.time, ask('time_now'), 'time');
     if (same) return same;
     for (const some of [[], ['a stranger'], ...[...peers].map(p => [p]), [...peers, 'a stranger']]) {
-        const text = m => [...m].map(([u, e]) => [u, whole(e)]);
-        const want = text(ts.captureOwnFleet(new Set(some))), got = text(ask('own_fleet', JSON.stringify(some)));
-        const d = diff(want, got, `captureOwnFleet(${some})`);
+        const want = uuids.filter(u => ts.stampsOf(u).some(p => some.includes(p)));
+        const d = diff(want.sort(), ask('stamped_with', JSON.stringify(some)).sort(), `stampedWith(${some})`);
         if (d) return d;
-        counts.captured += want.length;
+    }
+    for (const u of [...uuids, 'nobody at all']) {
+        const e = world.entities.get(u), want = e && whole({ entity: world.resources.get(SerializerResource).encode(e) }), got = ask('encoded_entity', u);
+        const d = diff(want?.entity ?? null, got && whole({ entity: got }).entity, `encodedEntity(${u})`);
+        if (d) return d;
+        counts.encoded += want ? 1 : 0;
     }
     counts.asked++;
 }
 
-const counts = { frames: 0, records: 0, events: 0, bytes: 0, asked: 0, captured: 0 };
+const counts = { frames: 0, records: 0, events: 0, bytes: 0, asked: 0, encoded: 0 };
 let failed = 0;
 for (const dir of dirs) {
     const name = path.basename(dir);
@@ -166,7 +171,8 @@ for (const dir of dirs) {
         const msg = copyMessage(x, x.bridge_encode());
         const ws = decoder.decode(msg);
         eng.call('bridge_events_after', frame0 + tick);
-        bad = oneSided(ts, ws) ?? diff(norm(ts), norm(ws), 'frame');
+        bad = oneSided(ts, ws) ?? diff(norm(ts), norm(ws), 'frame')
+            ?? diff([...host.encoder.sentUuids()].sort(), JSON.parse(eng.text('displayed')).sort(), 'displayed');
         counts.frames++;
         counts.records += ws.added.length + ws.changed.length + ws.removed.length;
         counts.events += ws.events.length;
@@ -198,7 +204,7 @@ for (const dir of dirs) {
         if ((t + 1) % every === 0 && !bad) present(t + 1);
         if (((t + 1) % 50 === 0 || t + 1 === frames.length) && !bad) { bad = lookups(core, eng, world); if (bad) bad = `tick ${t + 1}: ${bad}`; }
     }
-    console.log(`${bad ? 'BRIDGE MISMATCH' : 'BRIDGE OK'} ${name}: ${counts.frames} frames, ${counts.records} entity records, ${counts.events} events, ${counts.captured} ships captured in ${counts.asked} lookups, `
+    console.log(`${bad ? 'BRIDGE MISMATCH' : 'BRIDGE OK'} ${name}: ${counts.frames} frames, ${counts.records} entity records, ${counts.events} events, ${counts.encoded} entities encoded in ${counts.asked} lookups, `
         + `${(counts.bytes / counts.frames / 1024).toFixed(1)} KiB/frame${bad ? `\n  ${bad}` : ''}`);
     if (bad) failed++;
 }

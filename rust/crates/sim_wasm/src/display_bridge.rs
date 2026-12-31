@@ -59,7 +59,8 @@ pub extern "C" fn bridge_events_after(tick: u32) -> u32 {
     })
 }
 
-/// A text of the state between two ticks, for the host (sim::lookups); null, and why in last_str, if there is none to ask.
+/// A text of the state between two ticks, for the host (sim::lookups). After a tick that was refused too, of the last one that
+/// was played whole (but the answer takes the place of the refusal in last_str: read that first). null, and why in last_str, if there is none to ask.
 fn answer(f: impl FnOnce(&World, &Data) -> Result<String, String>) -> *const u8 {
     let said = with_or(None, |e| super::whole(e).map(|e| f(&e.scene.world, &e.scene.data)));
     match said {
@@ -82,11 +83,18 @@ pub unsafe extern "C" fn stamps_of(ptr: *const u8, len: usize) -> *const u8 {
     answer(|w, data| Ok(sim::lookups::stamps_of(w, data, uuid?)))
 }
 
-/// The entities of these peers (a JSON list of their ids), as `captureOwnFleet` gives them: `[[uuid, {entity, fleet, leftAt}], ..]`.
+/// The uuids of all that is stamped with one of these peer ids (a JSON list), in no order that says anything.
 #[no_mangle]
-pub unsafe extern "C" fn own_fleet(ptr: *const u8, len: usize) -> *const u8 {
+pub unsafe extern "C" fn stamped_with(ptr: *const u8, len: usize) -> *const u8 {
     let peers = super::str_arg(ptr, len);
-    answer(|w, data| sim::lookups::own_fleet(w, data, peers?))
+    answer(|w, data| sim::lookups::stamped_with(w, data, peers?))
+}
+
+/// The entity with this uuid in its wire form, or `null`.
+#[no_mangle]
+pub unsafe extern "C" fn encoded_entity(ptr: *const u8, len: usize) -> *const u8 {
+    let uuid = super::str_arg(ptr, len);
+    answer(|w, data| Ok(sim::lookups::encoded_entity(w, data, uuid?)))
 }
 
 #[no_mangle]
@@ -118,7 +126,8 @@ pub extern "C" fn bridge_components() -> *const u8 {
 }
 
 /// Writes the next frame's message; returns `State::out`. 0, and why in last_str: no room is loaded, or the display has been sent so many strings that it
-/// must start over (`bridge_reset`).
+/// must start over (`bridge_reset`). It can find that out as it writes: the events that it had taken out for this message are lost then. (So the display starts
+/// over long before, by itself: FrameDecoder.stringsRunOut.) Nothing else takes the events out: while they are collected, somebody has to call this.
 #[no_mangle]
 pub extern "C" fn bridge_encode() -> *const u32 {
     STATE.with(|s| {

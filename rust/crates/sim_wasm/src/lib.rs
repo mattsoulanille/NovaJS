@@ -62,8 +62,8 @@
 //!   bridge_events_after(tick) -> 0 / 1 collect events, but none of that tick or before; restore drops what waits of later ticks than its own
 //!   bridge_events(on) -> 0 / 1         collect them or not
 //!   died() -> ptr, last_len()          who died in the last tick, each time it is played: JSON, a list of uuids
-//!   stamps_of(ptr, len), own_fleet(ptr, len), entity_count(), hashes(), time_now(), displayed()
-//!                                      what the host asks of the state between two ticks (sim::lookups), as JSON
+//!   stamps_of(ptr, len), stamped_with(ptr, len), encoded_entity(ptr, len), entity_count(), hashes(), time_now(), displayed()
+//!                                      what the host asks of the state between two ticks (sim::lookups), as JSON; also after a refused one
 //!   (feature raw_step only, for benchmarks:)
 //!   raw_steps(on), step_raw() -> 0 / 1 the bare step: a void tick stays half done
 //!
@@ -97,7 +97,7 @@
 //! |---|---|---|---|
 //! | `alloc` | nothing yet | the caller's | their `dealloc`, with the same length; `add_data_file` takes both of its own over |
 //! | `last_str` | why a call was refused, or a text of the next row | `LAST` | the next call that is refused or gives such a text |
-//! | `trace_line`, `digest_line`, `state_text`, `state_by_name`, `in_use`, `list_forms`, `dropped`, `bridge_components`, `died`, `stamps_of`, `own_fleet`, `hashes`, `time_now`, `displayed` | the text, made whole by the call (names of the room are copied into it) | `LAST` | as above |
+//! | `trace_line`, `digest_line`, `state_text`, `state_by_name`, `in_use`, `list_forms`, `dropped`, `bridge_components`, `died`, `stamps_of`, `stamped_with`, `encoded_entity`, `hashes`, `time_now`, `displayed` | the text, made whole by the call (names of the room are copied into it) | `LAST` | as above |
 //! | `input_buffer` | 4 bytes an input ship, for the caller to write | `Engine::input_buf` | the next room (`load_bundle`, `load_room`, and those that derive the hulls) that is taken; it never grows |
 //! | `display_state` | f64s, numbers only: no name | `Engine::display` | the next `display_state`, or room that is taken |
 //! | `bridge_encode` | 8 u32: four addresses with their lengths | `display_bridge::State::out` | the next `bridge_encode`; it lies at one place for good |
@@ -786,6 +786,38 @@ mod tests {
         }
         assert_eq!(run(30..60, true), want[30..]);
         assert!(!own(), "a second snapshot, where there was one");
+    }
+
+    /// What the host asks for its way out of a room that this engine cannot follow: of the last tick that was played whole, in a rollback too.
+    #[cfg(feature = "bridge")]
+    #[test]
+    fn a_refused_tick_leaves_the_answers() {
+        use super::display_bridge::*;
+        let text = |p: *const u8| { assert!(!p.is_null(), "{}", why()); why() };
+        let ask = || {
+            let hashes: serde_json::Value = serde_json::from_str(&text(hashes())).unwrap();
+            let uuids: Vec<String> = hashes["entities"].as_array().unwrap().iter().map(|e| e[0].as_str().unwrap().into()).collect();
+            let of = |f: unsafe extern "C" fn(*const u8, usize) -> *const u8, s: &str| text(unsafe { f(s.as_ptr(), s.len()) });
+            let mut said = vec![hashes.to_string(), text(time_now()), text(displayed()), entity_count().to_string(), of(stamped_with, r#"["p-ann"]"#)];
+            for u in &uuids {
+                said.extend([of(stamps_of, u), of(encoded_entity, u)]);
+            }
+            assert!(uuids.len() > 5 && said[4].len() > 2, "{} entities, {}", uuids.len(), said[4]);
+            said
+        };
+        room();
+        run(0..20, true);
+        assert!(!bridge_encode().is_null());
+        let at_20 = ask();
+        run(20..26, true);
+        let at_26 = ask();
+        void(26);
+        assert_eq!(ask(), at_26);
+        // Back to tick 19, and the second tick from there cannot be done.
+        assert_eq!(restore(18 % 8), 0);
+        run(19..20, true);
+        void(20);
+        assert_eq!(ask(), at_20);
     }
 
     #[test]
