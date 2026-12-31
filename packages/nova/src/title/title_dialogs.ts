@@ -655,6 +655,7 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 const bring = button(copy.label, 'open-pilot-bring-back', false);
                 bring.style.marginLeft = '0';
                 bring.style.marginRight = '8px';
+                bring.style.marginBottom = '6px';
                 bring.addEventListener('click', () => {
                     if (suspended) { return; }
                     suspended = true;
