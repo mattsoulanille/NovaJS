@@ -2685,6 +2685,21 @@ describe('a socket reconnect mid-game (#354)', () => {
             expect(error.calls.allArgs().flat().join()).toContain('Giving up re-inserting ship a');
         }, SPEC_MS);
 
+        it('gives the old connection 90 s again at each reconnect', async () => {
+            const a = await makePeer('a', 100);
+            await step(60);
+            const first = await backBeside(a);
+            await step(30);
+            a.host['oldConnectionHeld'].ms = 89_000;
+            const second = await backBeside(a);
+            await step(120);
+            expect([...a.host['reinsertions'].keys()]).toEqual(['ship a']);
+            await first();
+            await second();
+            await settle();
+            expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['ship a']);
+        }, SPEC_MS);
+
         it('keeps the fleet when its re-insertion is not applied yet', async () => {
             const a = await makePeer('a', 100, { hostOptions: lead });
             await addEscort(a, 'escort a', 150);
