@@ -1,8 +1,8 @@
 # The Rust engine in the game
 
 `rust/` holds a second engine for the simulation, compiled to wasm
-(rust/README.md). This is what the game itself has for it so far; nothing
-starts it yet, and nobody who plays without it loads or waits for any of this.
+(rust/README.md). This is what the game itself has for it. Nobody who plays
+without it loads or waits for any of this.
 
 ## What it is loaded with
 
@@ -12,7 +12,7 @@ Maps as pairs):
 | | The tables | A room |
 |---|---|---|
 | Made by | `makeGameTables(gameData)` (`rust_engine/game_tables.ts`) | `makeRoom(world, {baseline})`, `roomText(dataId, room)` (`rust_engine/room_text.ts`) |
-| Of | all of the game's data that the engine reads | one system: a world of `makeSystem` that has made **one step**, or a server's snapshot (`baseline`) with the world that has restored it |
+| Of | all of the game's data that the engine reads | one system: a world as `makeSystem` made it, that nobody has stepped, or a server's snapshot (`baseline`) with the world that has restored it |
 | Named by | `dataId`, a hash of all the rest of the text | the `dataId` of its tables: the engine refuses a room of others |
 
 `systemOrder` in the tables is the build's (`rust_engine/system_order.ts`): the
@@ -108,12 +108,74 @@ reason. When the engine itself fails (a trap), its memory is in no known state:
 that is an `EngineBrokenError`, and that instance answers every later call with
 it. Make a new one.
 
+## Playing a room
+
+The bridge host plays on a `SimulationCore` (`communication/simulation_core.ts`),
+and is given a factory of another than TypeScript's:
+
+```ts
+const engine = await startRustEngine(module, tables);     // rust_engine/rust_core.ts
+const makeCore = await rustCoreFactory(engine, world);     // or comparingCoreFactory
+new SimulationBridgeHost(world, gameData, { makeCore });
+```
+
+One engine is kept from system to system and plays one room at a time. `world` is
+the system as `makeSystem` made it. It is not stepped: it gives the room's
+beginning, and new data (ships that come in, for one) is loaded with it.
+
+- **The records stay in TypeScript.** The wasm gets those of one tick just before
+  it plays it (`set_records`). It is never given the whole log.
+- **The states** of the last ticks are snapshots in the wasm, each in a slot.
+- **Frames are decoded in the worker**, so the page gets the same `SimulationFrame`
+  from both engines and knows nothing of this one. Decoding costs about 0.03 ms a
+  frame with 50 ships and 0.13 ms with 110. If the page decoded, it would
+  save the posting of objects, about 0.4 ms a frame in both threads together with
+  50 ships; that would need a second format on the page.
+
+### When it cannot go on
+
+`refusal` then has a sentence for the player, and the host goes back into the
+room on the TypeScript engine. The records stay, those of ticks that were not
+played again too.
+
+- **It says no.** An input that TypeScript drops too is dropped, and the log says
+  so. One that this engine alone would drop is a refusal *before* that tick is
+  played (`apply_as_ts`): silence there would be a desync.
+- **It breaks down** (a trap). Nothing in that wasm is asked any more. Every 15
+  ticks the core takes out what the host may ask for (stamps and wire forms of all
+  entities), and answers from there: `tick` is then up to 15 ticks earlier, and
+  the records after it are all still to come. Ships that died in between are left
+  out. The next room gets a new instance.
+
+### Both at once
+
+`comparing_core.ts` has Rust play what the player sees and TypeScript the same
+beside it, and compares the digests at every checkpoint, after every rollback to
+one and at the end of a fast forward. At the first difference it refuses and hands
+over a JSON with the beginning, the records and both digests. To play that again:
+
+```sh
+cd rust && node ts_harness/replay_difference.mjs <file> [--wasm]
+```
+
+It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
+`packages/nova`) measures all three.
+
 ## Testing
 
 * Specs: `rust_engine/*_test.ts`, `server/engine_routes_test.ts`,
   `server/breathe_test.ts`, `common/kept_promise_test.ts`,
   `client/byo/data_worker_answer_test.ts`, `scripts/engine_sources_test.ts`.
   Those that load the engine need `build:rust`.
+* The specs of the room and of reconnects on this engine: `node scripts/rust_specs.mjs`
+  (in `packages/nova`). `both` runs each host on both engines at once. `replay` gives
+  what TypeScript's host was given to both, and compares state, frames, events and
+  answers after every tick. It lists the specs that can't be run so, and why.
+* Rooms at random, with late records: `node scripts/late_inputs_fuzz.mjs <from> <to>
+  --cores=scripts/lib/rust_cores.mjs` (or `both_cores.mjs`).
+* One engine kept through many systems: `node scripts/kept_engine_check.mjs`.
+* Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
+  into the wrapper, one at a time.
 * Headless: `scripts/rust_tables_browser.mjs` (made-up data, three servers of its
   own): the client's modules in a worker load the wasm and the tables; tables
   made in the browser are byte for byte the server's from the same files; a
