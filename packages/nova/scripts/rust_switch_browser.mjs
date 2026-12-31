@@ -18,7 +18,9 @@
  *     setting, the player's own files.
  *  5. WIPED. `?reset` clears the pilot at the start of the session: the copy
  *     is of before that.
- *  6. AS BUILT. The build's own worker, whatever its engine does.
+ *  6. AS A FILE. A copy that this build cannot bring back is saved as a file
+ *     and says so; the file of one that it can is imported.
+ *  7. AS BUILT. The build's own worker, whatever its engine does.
  *
  * Exits 0 when every check passed.
  */
@@ -271,6 +273,85 @@ try {
         errorsOf(page, 'wiped');
     }
 
+    async function asFile() {
+        const context = await fresh();
+        const page = await openPage(context);
+        const downloads = path.join(work.dir, 'downloads-copy');
+        await (await page.createCDPSession()).send('Browser.setDownloadBehavior',
+            { behavior: 'allow', downloadPath: downloads, browserContextId: context.id });
+        await openTitle(page, `${server.url}/?mute=1&nointro`);
+        await newPilot(page);
+        await wait(1000);
+        await leaveToTitle(page);
+        const values = await records(page);
+        const [pilot] = await pilots(page);
+        const [save, history, discovery] = textsOf(values, pilot.saveKey);
+        const whole = { format: 'novajs-pilot-before-rust', version: 1, at: Date.now(), build: 'x', pilot,
+            save, history, discovery };
+        const later = JSON.stringify({ ...whole, save: JSON.stringify({ ...JSON.parse(save), version: 9999 }) });
+        // The first has a later build's save. Of the latest ones the newest cannot be read.
+        const first = `${pilot.saveKey}:backup:before-rust`;
+        await page.evaluate(rows => new Promise((resolve, reject) => {
+            const request = indexedDB.open('novajs');
+            request.onsuccess = () => {
+                const tx = request.result.transaction('pilotData', 'readwrite');
+                rows.forEach(row => tx.objectStore('pilotData').put(row));
+                tx.oncomplete = () => { request.result.close(); resolve(); };
+                tx.onabort = () => reject(tx.error);
+            };
+        }), [{ key: first, seq: 1, enc: 'plain', data: later },
+            { key: `${first}:1000`, seq: 1000, enc: 'plain', data: JSON.stringify(whole) },
+            { key: `${first}:2000`, seq: 2000, enc: 'plain', data: 'damaged' }]);
+        await openTitle(page, `${server.url}/?mute=1&nointro`);
+        // Where the dialog's Open is, in every frame that it is there.
+        await page.evaluate(() => {
+            window.openAt = new Set();
+            const look = () => {
+                const open = document.querySelector('[data-testid=open-pilot-open]');
+                if (open) { window.openAt.add(Math.round(open.getBoundingClientRect().y)); }
+                requestAnimationFrame(look);
+            };
+            look();
+            window.novaTitle.action.next('openPilot');
+        });
+        const button = '[data-testid=open-pilot-bring-back]';
+        const status = () => page.$eval('[data-testid=open-pilot-status]', e => e.textContent);
+        await page.waitForSelector(button, { visible: true, timeout: 10000 });
+        const offered = await page.$$(button);
+        check(offered.length === 2, `as a file: of three copies ${offered.length} are offered`);
+        const places = await page.evaluate(() => [...window.openAt]);
+        check(places.length === 1, `as a file: no button moves when the copies have been read (${places})`);
+        await offered[0].click();
+        await page.waitForSelector('[data-testid=open-pilot-copy-file]', { visible: true, timeout: 10000 });
+        check(/could not be read by this build.*save the copy as a file/.test(await status()),
+            `as a file: ${await status()}`);
+        await picture(page, 'as_a_file');
+        await page.click('[data-testid=open-pilot-copy-file]');
+        let files = [];
+        for (let i = 0; i < 50 && !files.some(name => name.endsWith('.plt')); i++) {
+            await wait(100);
+            files = fs.existsSync(downloads) ? fs.readdirSync(downloads) : [];
+        }
+        check(files.length === 1 && fs.readFileSync(path.join(downloads, files[0]), 'utf8') === later,
+            `as a file: the copy letter for letter; it says: ${await status()}`);
+        // Taken in again: refused in words by this build; a whole one is a new pilot.
+        const file = path.join(work.dir, 'whole.plt');
+        fs.writeFileSync(file, JSON.stringify(whole));
+        for (const [name, expected] of [[path.join(downloads, files[0]), /could not be read by this build/],
+            [file, /^Imported ".* \(before Rust, /]]) {
+            await (await page.$('[data-testid=open-pilot-file]')).uploadFile(name);
+            await page.waitForFunction(source => new RegExp(source).test(
+                document.querySelector('[data-testid=open-pilot-status]').textContent),
+            { timeout: 10000 }, expected.source).catch(() => { });
+            check(expected.test(await status()), `as a file, imported: ${await status()}`);
+        }
+        const listed = await pilots(page), after = await records(page);
+        const added = listed.find(p => p.id !== pilot.id);
+        check(listed.length === 2 && after[added.saveKey] === save && after[pilot.saveKey] === save
+            && after[first] === later, 'as a file: one new pilot, with its game; everything else is as it was');
+        errorsOf(page, 'as a file');
+    }
+
     async function asBuilt() {
         const page = await openPage(await fresh());
         await page.goto(`${server.url}/?mute=1&nointro&enter&engine=rust`, { waitUntil: 'domcontentloaded' });
@@ -284,7 +365,7 @@ try {
 
     const none = await readEngine(work.dir, {});
     const scenarios = [
-        off, () => back('rust'), () => back('both'), ownFiles, wiped, asBuilt,
+        off, () => back('rust'), () => back('both'), ownFiles, wiped, asFile, asBuilt,
         () => without('no Rust in the build', none.reason, { answers: { '/rust/engine.json': json(none) } }),
         () => without('no tables', 'the server did not give the game\'s data for the Rust engine',
             { answers: { '/gameData/engineTables.json': { status: 404, body: '' } } }),

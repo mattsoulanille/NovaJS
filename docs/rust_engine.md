@@ -37,13 +37,24 @@ copied: its save, its history and what it has discovered. There are two copies a
 
 - the first, from before it was ever on Rust. It is never overwritten;
 - the latest, made anew at the start of a session on Rust if the standard engine (or
-  an import, a restored copy, another build) has saved the pilot since.
+  an import, a restored copy, another build) has saved the pilot since. It is
+  numbered above every latest copy in the database, also after the clock has gone
+  back, so that the newest is always known; the date that Open Pilot shows is the
+  clock's when it was made.
+
+A copy that this build can't read is never removed, and hides no older one that it
+can.
 
 To get one back: title screen, Open Pilot, select the pilot, and "Bring back
 the first" or "the latest" with its date. It is added as a pilot of its own, named
 "<name> (before Rust, <date>)"; the played one and the copy stay. This works without
 `?engine=` too. Deleting a pilot deletes its copies with it (the dialog says so);
-one that was brought back is another pilot and stays.
+one that was brought back is another pilot and stays. If another tab was copying
+the pilot at that moment, its copy is cleared at the next start on Rust.
+
+If a copy can't be brought back (its save is of a later build, say, or the storage is
+full), the dialog says why and has a button "Save it as a file": the copy as it is
+stored. Open Pilot's Import takes that file, as bringing the copy back would.
 
 **What to send when something goes wrong:**
 
@@ -173,7 +184,7 @@ it. Make a new one.
 * Headless: `scripts/rust_switch_browser.mjs` (made-up data and pilots): the page
   without the switch, each way to the standard engine with its sentence, the way
   back at a tick of a seed (a core of TypeScript's that refuses in Rust's place),
-  the report, a pilot's copy made and brought back.
+  the report, a pilot's copy made and brought back, or saved as a file and imported.
 * Headless: `scripts/rust_copies_other_build_browser.mjs`: a store with copies
   in it, opened, played and pruned by another build (main's) on the same origin.
 * Headless: `scripts/rust_tables_browser.mjs` (made-up data, three servers of its
