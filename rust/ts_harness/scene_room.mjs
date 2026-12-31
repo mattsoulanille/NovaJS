@@ -72,7 +72,9 @@ async function build(data) {
 const { world, gameData } = await build();
 // (A record of tick index t is applied in the step from t + 1 to t + 2, where the room begins at 1.)
 const B = unstepped(scene) ? 0 : 1, records = (inputs.records ?? []).map(r => ({ ...r, tick: r.tick + B + 1 })), end = inputs.frames.length + B, hashes = {}, baselines = [];
-const ticks = PARTS ? new Set() : new Set(AT ?? Array.from({ length: COUNT }, (_, k) => B + Math.floor(draw(name, k) * (end - B))));
+const ticks = new Set(PARTS ? [] : AT ?? []);
+// (`--count` of them that differ: two draws may give one tick, and then no two joiners could be compared. A short scene has no more than it has.)
+if (!PARTS && !AT) for (let k = 0; ticks.size < Math.min(COUNT, end - B); k++) ticks.add(B + Math.floor(draw(name, k) * (end - B)));
 /** What an input does to ships: its kind, and which of these it carries; undefined if it does nothing to them. */
 function changes(input) {
     const has = (v, k) => typeof v === 'object' && v !== null && (k in v && (typeof v[k] !== 'object' || v[k] !== null && Object.keys(v[k]).length > 0) || Object.values(v).some(x => has(x, k)));
