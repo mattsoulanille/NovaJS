@@ -24,7 +24,7 @@ for (const { file, line, text } of texts) {
     groups.set(key, [...groups.get(key) ?? [], `${file}:${line}: \`${text.replace(/\s+/g, ' ')}\``]);
 }
 console.log(`# ${texts.length} texts of the Rust engine, and what the player reads\n`);
-console.log('An input that this engine alone would drop is told by its kind instead ("A ship came into this system that ...").\n');
+console.log('An input that this engine alone would drop is told by its kind instead ("Something about a ship that came into this system is new to the Rust engine").\n');
 for (const [key, of] of [...groups].sort(([, a], [, b]) => a.length - b.length)) {
     const [game, system, tick] = key.split('\n');
     console.log(`## ${of.length} texts\n\n- In the game's data: ${game}.\n- In a system: ${system}.\n- In a tick: ${tick}.\n`);
