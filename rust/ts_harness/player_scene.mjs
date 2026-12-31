@@ -8,6 +8,8 @@ import { forgetOutfitDerived } from 'nova/dist/src/nova_plugin/combat/index.js';
 import { JammingComponent } from 'nova/dist/src/nova_plugin/combat/jamming_plugin.js';
 import { AnimationComponent } from 'nova/dist/src/nova_plugin/core/index.js';
 import { completeEntity, loadEntityGameData, loadOutfitsGameData } from 'nova/dist/src/nova_plugin/spawn/index.js';
+import { makeRoom } from 'nova/dist/src/rust_engine/room_text.js';
+import { copyOf } from './bundle_text.mjs';
 import { DefenseFleetsResource, stageDefenseFleets, planetEntityUuid } from 'nova/dist/src/nova_plugin/spawn/defense_fleet_system.js';
 import { stageDudeSpawn } from 'nova/dist/src/nova_plugin/spawn/npc_spawn_plugin.js';
 import { ControlledByComponent } from 'nova/dist/src/nova_plugin/player/ship_control.js';
@@ -202,12 +204,15 @@ export async function stageRecords(world, inputs) {
 }
 
 /** The bundle's `added` (sim::systems::player::world_input): every addEntity
- * input, in the records' order, with `entity`, the ship as its record sends it. */
+ * input, in the records' order, with `entity`, the ship as its record sends it. `alone`: the room, with nobody in it, in which
+ * each of them took its step, as the engine loads one (sim::derive_check). */
 export async function addedBundle(scene, inputs, build, componentsOf) {
     const added = [];
+    let alone;
     for (const input of (inputs?.records ?? []).flatMap(r => r.inputs)) {
         if (input.kind !== 'addEntity') continue;
         const { world } = await build(emptyScene(scene));
+        alone ??= copyOf(await makeRoom(world, { name: scene.name }));
         // (What this one names. All records each time would be the square of the pilots.)
         await stageRecords(world, { records: [{ inputs: [input] }] });
         const decoded = world.resources.get(SerializerResource).decode(structuredClone(input.entity));
@@ -217,13 +222,17 @@ export async function addedBundle(scene, inputs, build, componentsOf) {
         entity.components.delete(CarriedClockComponent);
         deriveEntityComponents(world, entity);
         const derived = componentsOf(entity);
+        const ship = { uuid: input.uuid, entity: input.entity, name: entity.name, ...(clock ? { clock: { ...clock } } : {}), derived };
+        added.push(ship);
+        // (`applyInputRecords` lets nobody in under that name: there is no first step of it.)
+        if (input.uuid === 'singleton') continue;
         world.entities.set(input.uuid, entity);
         world.step();
         const { time, frame } = world.resources.get(TimeResource);
-        added.push({ uuid: input.uuid, entity: input.entity, name: entity.name, at: { time, frame }, ...(clock ? { clock: { ...clock } } : {}), derived,
-            provided: componentsOf(entity), ...(world.entities.has(input.uuid) ? {} : { left: true }) }); // (An escort that landed in that step, say.)
+        // (`left`: an escort that landed in that step, say.)
+        Object.assign(ship, { at: { time, frame }, provided: componentsOf(entity), ...(world.entities.has(input.uuid) ? {} : { left: true }) });
     }
-    return added;
+    return { added, alone };
 }
 
 export const peerOf = player => player.peerId ?? `peer-${player.uuid}`;

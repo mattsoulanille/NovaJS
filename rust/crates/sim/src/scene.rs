@@ -189,6 +189,12 @@ pub fn load_room(text: &str, game: &Arc<GameTables>) -> Result<Scene, String> {
         .map_err(|why| of_the_room(&why))
 }
 
+/// The room `b`, of the same scene as `data`, on its tables. For `derive_check`.
+pub(crate) fn load_beside(b: &Value, data: &Data) -> Result<Scene, String> {
+    let mut b = b.clone();
+    check_complete(&b).and_then(|()| check_numbers(&mut b)).and_then(|()| read_room(&mut b, data.game.clone(), false))
+}
+
 /// A refusal of a whole bundle, whose room it is, as `load_room` says it. The text is named where a line begins; what comes later may be the room's own words.
 pub fn of_the_room(why: &str) -> String {
     let named = |l: &str| ["the bundle ", "bundle ", "encounters stage: the bundle "].into_iter().find_map(|b| Some(format!("the room's text {}", l.strip_prefix(b)?)));

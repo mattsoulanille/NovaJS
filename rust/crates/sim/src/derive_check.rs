@@ -5,8 +5,12 @@
 //! (ts_harness/bundle_text.mjs `writeBundle`), which no room reads. A check for the harness
 //! (`nova_sim derive <bundle>`): no room runs it.
 //!
-//! What is not compared, by name: what a ship does in its one step (its target, a cloak, where it
-//! flies). That no other component of the first step
+//! A ship that a record brings takes that step here too: it comes into the room that the harness had for it, with
+//! nobody else in it (`alone`), and the engine's own step is played, all of it. Then all that the engine holds of it must be
+//! what it holds of TypeScript's, to the bit. So nothing here knows what a step does to a ship that has just come in, and no rule of one can be missing.
+//!
+//! The templates' ships take none. What is not compared of theirs, by name: what a ship does in its one step (its target, a
+//! cloak, where it flies). That no other component of the first step
 //! differs is in `known::check_stepped`, and what is left out there in `known::STEPPED`.
 //!
 //! No ship is left out without a word: each the file has is compared, or in `Report::refused` with
@@ -14,15 +18,15 @@
 
 use crate::components::*;
 use crate::data::{Data, GuidanceKind};
-use crate::groups::{Group, PlayerState, ShipStatus, Whole};
+use crate::groups::{Group, NpcExtra, PlayerState, ShipStatus, Whole};
 use crate::spill::Spill;
 use crate::known;
 use crate::state::{self, first_difference};
 use crate::systems::player::arrival::{self, Arrival, By};
-use crate::systems::player::control::STRICT_PLAY_SPEED_FACTOR;
-use crate::systems::travel::{decayed_speed_cap, OVERSPEED_DECAY_FACTOR};
-use crate::systems::{bays, derive, ionization, ship, spawn, travel};
-use crate::world::{IdKind, Time, World};
+use crate::systems::player::world_input;
+use crate::systems::travel::{self, decayed_speed_cap, OVERSPEED_DECAY_FACTOR};
+use crate::systems::{bays, derive, ship, spawn};
+use crate::world::{IdKind, Time, Uuid, World};
 use detmath::{self as m, Random};
 use serde_json::Value;
 
@@ -141,7 +145,7 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
             r.differences.push(format!("{}: {} hulk {}, TS has {} hulk {}", name, mine, ours.hulk, theirs, hulk));
         }
         let ours = half(its, data);
-        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"])), Some(None), None, false, &|_| false);
+        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"], None)), &|_| false);
     }
     for (bay, t) in ts["fighterTemplates"].as_object().into_iter().flatten() {
         let name = format!("fighter template {}", bay);
@@ -166,14 +170,25 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
         }
         let ours = half(parsed, data);
         let carrier = t["carrierSpeed"].as_f64().ok_or_else(|| format!("{}: carrierSpeed", name))?;
-        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"])), Some(Some(carrier)), None, false, &|_| false);
+        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"], Some(carrier))), &|_| false);
     }
     data.strangers.clear();
     data.begin_log();
-    for (list, by, comps) in [("added", By::AddEntity, "derived"), ("missionShips", By::Mission, "components")] {
-        for v in ts[list].as_array().into_iter().flatten() {
-            arrival(&mut r, data, v, by, comps, Odd { rounds: ts["oddRounds"] == true, counts: ts["oddCounts"] == true, listed: ts["oddCounts"].as_array().is_some_and(|l| l.contains(&v["uuid"])) })?;
+    let odd = |v: &Value| Odd { rounds: ts["oddRounds"] == true, counts: ts["oddCounts"] == true, listed: ts["oddCounts"].as_array().is_some_and(|l| l.contains(&v["uuid"])) };
+    let added = ts["added"].as_array().map_or(&[][..], |l| l);
+    if !added.is_empty() {
+        let mut alone = crate::scene::load_beside(&ts["alone"], data).map_err(|e| format!("derive: the room of an arrival's first step (alone): {e}"))?;
+        alone.data.begin_log();
+        for v in added {
+            // (Under that name nobody comes in, in TypeScript either.)
+            let no_step = v["uuid"] == "singleton" && v.get("provided").is_none();
+            if let Some(a) = arrival(&mut r, &mut alone.data, v, By::AddEntity, "derived", odd(v))?.filter(|_| !no_step) {
+                first_step(&mut r, &alone.world, &mut alone.data, a, v)?;
+            }
         }
+    }
+    for v in ts["missionShips"].as_array().into_iter().flatten() {
+        arrival(&mut r, data, v, By::Mission, "components", odd(v))?;
     }
     let of = |v: &Value| v.as_object().map_or(0, |o| o.len()) + v.as_array().map_or(0, |a| a.len());
     let there = LISTS.iter().map(|l| of(&ts[*l])).sum::<usize>();
@@ -184,8 +199,8 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
 }
 
 /// A ship that an input brings: `v.entity` as the engine reads it of the record against `v[comps]`, the same as TypeScript
-/// decodes and derives it, all of it; and an entrant's first step.
-fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd: Odd) -> Result<(), String> {
+/// decodes and derives it, all of it. None: it does not come in.
+fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd: Odd) -> Result<Option<Arrival>, String> {
     let uuid = v["uuid"].as_str().ok_or("a ship without a uuid")?;
     let name = format!("{} {}", if by == By::Mission { "mission ship" } else { "addEntity of" }, uuid);
     let a = match crate::intake::check(&v["entity"]) {
@@ -197,19 +212,11 @@ fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd:
     }
     if a.is_undecoded() || a.refused.is_some() {
         r.refused.push(format!("{}: {}", name, a.refused.as_deref().unwrap_or("TS cannot decode it")));
-        return Ok(());
+        return Ok(None);
     }
-    let ours = a.ship.expect("it is not refused");
-    let mut load = |half: &str| {
-        let mut c = v[half].clone();
-        // (A fighter called home sets out in that step. What it is caught by, no room reads.)
-        crate::scene::take_hurt_hull(&mut c, &v["uuid"])?;
-        let w = arrival::load(uuid, v["name"].clone(), c, &format!("{}, {}", name, half), data);
-        data.strangers.clear();
-        w
-    };
-    let (ts, provided) = (load(comps)?, if by == By::AddEntity { Some(load("provided")?) } else { None });
-    if let Some(what) = first_difference(&state::text(&ours), &state::text(&ts)) {
+    let ours = a.ship.as_ref().expect("it is not refused");
+    let ts = loaded(uuid, v, comps, &name, data)?;
+    if let Some(what) = first_difference(&state::text(ours), &state::text(&ts)) {
         r.differences.push(format!("{}: {}", name, what));
     }
     if v.get("clock").map(|c| c["leftAt"].as_f64()) != a.clock {
@@ -217,10 +224,76 @@ fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd:
     }
     // (What the record sends of it nobody derives: it may be of outfits, or of a hull, that the ship no longer has.)
     let sent = |what: &str| v["entity"]["components"].as_array().into_iter().flatten().any(|c| c[0] == what);
-    let clock = v["at"]["time"].as_f64().zip(v["at"]["frame"].as_f64()).map(|(time, frame)| Time { time, frame, delta_s: 1.0 / 60.0, delta_ms: 1000.0 / 60.0 });
-    let landed = v["left"] == true && sent("EscortLanding");
-    ship(r, data, &name, ours, odd, provided.map(|w| (w, &v["provided"])), None, clock, landed, &sent);
+    ship(r, data, &name, ours.clone(), odd, None, &sent);
+    Ok(Some(a))
+}
+
+/// TypeScript's own of the ship `v`, as a room loads it: its `half`.
+fn loaded(uuid: &str, v: &Value, half: &str, name: &str, data: &mut Data) -> Result<World, String> {
+    let mut c = v[half].clone();
+    // (A fighter called home sets out in that step. What it is caught by, no room reads.)
+    crate::scene::take_hurt_hull(&mut c, &v["uuid"])?;
+    let w = arrival::load(uuid, v["name"].clone(), c, &format!("{}, {}", name, half), data);
+    data.strangers.clear();
+    w
+}
+
+/// The first step of the entrant `a` in the room `alone`, whose world is as the harness's was: afterwards it is TypeScript's, in all that
+/// the engine holds of it, or is gone as that one is.
+fn first_step(r: &mut Report, alone: &World, data: &mut Data, mut a: Arrival, v: &Value) -> Result<(), String> {
+    let name = format!("addEntity of {} ({}), a step later", v["uuid"].as_str().unwrap_or("?"), hull(data, &a.ship.as_ref().expect("it came in").entities[0].c));
+    // (The harness puts it in without the clock, which applying a record is there for: the rooms have that.)
+    a.clock = None;
+    let mut on = alone.clone();
+    world_input::apply_add(&mut on, data, &a);
+    crate::step_raw(&mut on, data);
+    if let Some(why) = on.fault.take() {
+        r.differences.push(format!("{name}: the engine cannot: {why}"));
+        return Ok(());
+    }
+    if (on.time.time, on.time.frame) != (v["at"]["time"].as_f64().unwrap_or(f64::NAN), v["at"]["frame"].as_f64().unwrap_or(f64::NAN)) {
+        return Err(format!("{name}: it is {:?}, in TypeScript's room {}", on.time, v["at"]));
+    }
+    let left = v["left"] == true;
+    if on.get(a.uuid).is_none() != left {
+        r.differences.push(format!("{name}: it has left: {}, in TS: {left}", !left));
+    }
+    if left || on.get(a.uuid).is_none() {
+        return Ok(());
+    }
+    // (What a load makes good if it is not there.)
+    for k in ["OutfitsStateComponent", "WeaponsStateComponent", "ShipPhysicsComponent", "JammingComponent", "RepairComponent", "CloakComponent", "CloakScannerComponent", "IffComponent"] {
+        if v["provided"][k].is_null() {
+            r.differences.push(format!("{name}: {k}: there, TS has none"));
+        }
+    }
+    let ts = loaded(v["uuid"].as_str().unwrap_or("?"), v, "provided", &name, data)?;
+    if let Some(what) = first_difference(&state::text(&only(&ts, a.uuid)), &state::text(&only(&on, a.uuid))) {
+        r.differences.push(format!("{name}: {what}"));
+    }
     Ok(())
+}
+
+/// The ship `uuid` of `w` in a world of its own, without what is a room's, or is told in two ways: where its hull lay when it was last posed, which
+/// every step does before it looks at one, a stellar's target that is empty, and what an NPC has of the full AI, with nothing in it: it once had something,
+/// and none reads the same (`first_difference` has the rest).
+fn only(w: &World, uuid: Uuid) -> World {
+    let mut o = empty();
+    let i = o.insert_copy(uuid, w, w.index_of(uuid).expect("it is there"));
+    o.pilots.extend(w.pilots.iter().filter(|p| p.uuid == uuid).cloned());
+    o.aggression.extend(w.aggression.iter().filter(|p| p.victim == uuid).copied());
+    o.haggles.extend(w.haggles.iter().filter(|p| p.ship == uuid).copied());
+    let c = &mut o.entities[i].c;
+    for h in [&mut c.hitbox, &mut c.hurtbox].into_iter().flatten() {
+        h.stamp_pose(0.0, 0.0, 0.0, 0.0, None);
+    }
+    if let Some(p) = o.group_mut::<PlayerState>(i) {
+        p.stellar.get_or_insert_default();
+    }
+    if o.group::<NpcExtra>(&o.entities[i].c) == Some(&NpcExtra::EMPTY) {
+        o.entities[i].c.npc_extra = None;
+    }
+    o
 }
 
 /// What a scene says of its records: that they send a ship what its oütfs do not give. `arrival` compares it as it was sent.
@@ -238,11 +311,9 @@ fn hull<'a>(data: &'a Data, c: &Components) -> &'a str {
     c.ship.map_or("?", |s| &data.ship_ids[s as usize])
 }
 
-/// `provided`: the ship one step later as TS has it, and the bundle's own components of it, for what the engine
-/// makes anew and so does not read (`known::PROVIDED`). `template`: of a template's ship; of a
-/// fighter, how fast its carrier flew in that step. `clock`: of the step that the harness took with a ship of a record. `landed`: an escort that was
-/// over the stellar it had orders for, and so left the room in that step. `sent`: whether a record sent it that component.
-fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provided: Option<(World, &Value)>, template: Option<Option<f64>>, clock: Option<Time>, landed: bool, sent: &dyn Fn(&str) -> bool) {
+/// `provided`: of a template's ship, the one a step later as TS has it, and the bundle's own components of it, for what the engine
+/// makes anew and so does not read (`known::PROVIDED`); of a fighter, how fast its carrier flew in that step. `sent`: whether a record sent it that component.
+fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provided: Option<(World, &Value, Option<f64>)>, sent: &dyn Fn(&str) -> bool) {
     r.ships += 1;
     let of = hull(data, &w.entities[0].c).to_string();
     let mut differs = |what: &str, ours: &dyn std::fmt::Debug, ts: &dyn std::fmt::Debug| {
@@ -291,22 +362,18 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         same!("CloakScannerComponent", Some(d.caps.cloak_scanner), s.cloak_scanner);
         same!("IffComponent", Some(d.caps.iff), s.iff);
     }
-    let Some((ts, raw)) = provided else { return };
+    let Some((ts, raw, carrier)) = provided else { return };
     let mut launched = w.entities[0].c.movement.map_or(0.0, |m| m.velocity.length());
-    // A ship on its way out, one that was let go say, has no jump under way when it comes in: it begins one in that step, and
-    // brakes for it before its top speed is looked at. The engine's own systems say by how much.
-    if raw["JumpSequence"].is_object() && !sent("JumpSequence") {
+    // One that jumps away at once begins it in that step, and brakes for it before its top speed is looked at. The engine's own systems say by how much.
+    if raw["JumpSequence"].is_object() {
         let (jump, speed) = travel::first_step_of_a_departure(&mut w, data, 0);
         same!("JumpSequence", Ok(jump), travel::parse_jump(&raw["JumpSequence"], name));
         launched = speed;
     }
     derive::complete(&mut w, data);
-    // (An entrant comes in the scene it is of, where the digest has all of it.)
-    if template.is_some() {
-        if let Err(why) = known::check_stepped(&w, data, raw, name) {
-            r.differences.push(why);
-            return;
-        }
+    if let Err(why) = known::check_stepped(&w, data, raw, name) {
+        r.differences.push(why);
+        return;
     }
     let (a, b) = (&w.entities[0].c, &ts.entities[0].c);
     same!("CollisionVulnurability", a.vulnerable_to, b.vulnerable_to);
@@ -317,54 +384,12 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
     // it flies in its carrier's frame, its own top speed on top of the carrier's (npc_formation.ts `formationJoinSpeedCap`). (The
     // harness's carrier starts at rest and drifts where there is gravity.)
     let mut physics = a.physics;
-    if let (Some(speed), Some(p)) = (template.flatten(), physics.as_mut()) {
+    if let (Some(speed), Some(p)) = (carrier, physics.as_mut()) {
         let base = w.parts(a).and_then(|x| x.ship_physics.as_ref());
         let (own, acceleration) = base.map_or((p.max_velocity, p.acceleration), |x| (x.speed(), x.acceleration()));
         p.max_velocity = m::js_max(decayed_speed_cap(own, launched, acceleration * OVERSPEED_DECAY_FACTOR, 1.0 / 60.0), speed + own);
     }
-    // (One that a record sends may be of the outfits or the hull it had. EffectiveMovementPhysicsSystem has made it anew in that step.
-    // A ship that comes with an ion charge has lost a step's worth of it by then.)
-    let mut s = status(&w);
-    // (One that lands in that step is gone before its charge has its turn: EscortLandingSystem comes before IonizedSystem.)
-    if !landed {
-        ionization::ionization_recharge_at(&mut s, 1.0 / 60.0);
-    }
-    let uncharged = w.parts(a).and_then(|p| p.ship_physics.as_ref()).map(crate::systems::ship::get_ship_movement_physics);
-    let own = uncharged.zip(w.parts(a).and_then(|p| p.ship_physics.as_ref())).map(|(own, p)| {
-        let (acceleration, turn) = ionization::ion_slowdown(s.ionization.as_ref(), p.turn_rate());
-        // (And a pilot of strict play has a lower top speed.)
-        let strict = if w.group::<PlayerState>(a).is_some_and(|p| p.strict == Some(true)) { STRICT_PLAY_SPEED_FACTOR } else { 1.0 };
-        MovementPhysics { acceleration: own.acceleration * acceleration, turn_rate: own.turn_rate * turn, max_velocity: own.max_velocity * strict, ..own }
-    });
-    // (And whoever comes out of hyperspace faster than its top speed slows down to it, as a fighter thrown out does.)
-    let slowing = own.zip(w.parts(a).and_then(|p| p.ship_physics.as_ref())).map(|(p, x)| MovementPhysics {
-        max_velocity: decayed_speed_cap(p.max_velocity, launched, x.acceleration() * OVERSPEED_DECAY_FACTOR, 1.0 / 60.0), ..p });
-    // (Whom no record sent any has what is its own.)
-    if template.is_none() && (own == b.physics || slowing == b.physics) && (a.physics == uncharged || sent("MovementPhysics")) {
-        physics = b.physics;
-    }
-    // (One that comes in the middle of a jump goes on with it in that step, and flies by the jump's speeds when it burns, or it has paid for it. And one that comes
-    // with the trigger held and so many guns that they reload within the harness's two steps fires: the engine's own systems say how.)
-    let jumps = template.is_none() && sent("JumpSequence");
-    let fires = template.is_none() && sent("WeaponsStateComponent") && w.parts(a).and_then(|p| p.state_in(w.spill())).into_iter().flatten().any(|s| s.firing);
-    let mut played = None;
-    if jumps || fires {
-        let Some(at) = clock else { return differs("its first step", &"it jumps or fires", &"no clock of it") };
-        let mut on = w.clone();
-        on.time = at;
-        *on.group_or_insert::<ShipStatus>(0) = s;
-        if jumps {
-            same!("JumpSequence", travel::first_step_of_a_jump(&mut on, data, 0), ts.group::<crate::groups::TravelState>(b).and_then(|t| t.jump));
-            physics = on.entities[0].c.physics;
-        }
-        if fires {
-            // (The harness's room has the scene's rules, by which a shot may be one too many.)
-            on.in_force = crate::rules::InForce { limits: data.limits[data.rules.limits_original as usize].expect("`rules::check`"), point_defense_novajs: !data.rules.point_defense_original };
-            crate::systems::weapons::weapons_system(&mut on, data);
-        }
-        played = Some(on);
-    }
-    let after = played.as_ref().unwrap_or(&w);
+    let s = status(&w);
     same!("MovementPhysics", physics, b.physics);
     same!("TargetComponent", a.target.is_some(), b.target.is_some());
     same!("MovementState", a.movement.is_some(), b.movement.is_some());
@@ -388,7 +413,7 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         return;
     }
     let (p, q) = (w.parts(a).expect("its parts"), ts.parts(b).expect("its parts"));
-    let (x, y) = stat(after.parts(&after.entities[0].c).and_then(|p| p.fuel), q.fuel);
+    let (x, y) = stat(p.fuel, q.fuel);
     same!("Fuel", x, y);
     // (TS's step took it out, before it came to the hold: a mission's ship whose owner is not in the harness's room.)
     if raw["Cargo"].is_array() || !raw["MissionShipComponent"].is_object() {
@@ -397,10 +422,7 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
     // What TS's step has made of every wëap's clock: as a rule nothing has fired, and the engine's list is empty until it looks.
     // (Nor has TS made any for a ship whose triggers it does not look at. A point defense gun has gone on to its
     // next exit where a shot was refused.)
-    // (Nor for one that came disabled and is so no more: its armor is above the threshold, and that step repaired it after its guns' turn.)
-    let disabled = !raw["DisabledComponent"].is_null();
-    let repaired = !disabled && sent("DisabledComponent");
-    let idle = disabled || repaired || !raw["FoldState"].is_null();
+    let idle = !raw["DisabledComponent"].is_null() || !raw["FoldState"].is_null();
     let clocks = raw["WeaponsComponent"].as_array().map(|l| l.iter().map(|e| {
         let of = e[0].as_str().unwrap_or("?");
         let pd = data.weapon_index(of).is_some_and(|w| matches!(data.weapons[w as usize].guidance, GuidanceKind::PointDefense | GuidanceKind::PointDefenseBeam));
@@ -412,25 +434,11 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         let num = |k: &str| clock[k].as_f64().map(f64::to_bits);
         (of, (["lastFired", "burstCount", "exitIndex"].map(num), ["reloadingBurst", "wasFiring"].map(|k| clock[k].as_bool()), !clock["lastShot"].is_null()))
     }).collect::<Vec<_>>());
-    let none_made = idle && clocks.as_ref().is_some_and(|l| l.is_empty());
-    {
-        let p = after.parts(&after.entities[0].c).expect("its parts");
-        let local = p.local_in(after.spill());
-        let clock = |k: usize| {
-            let l = local.and_then(|l| l.get(k)).filter(|l| fires && !l.absent).copied().unwrap_or_default();
-            ([l.last_fired, l.burst_count, l.exit_index].map(|v| Some(v.to_bits())), [l.reloading_burst, l.was_firing].map(Some), l.last_shot.is_some())
-        };
+    let unused = { let l = crate::components::WeaponLocal::default(); ([l.last_fired, l.burst_count, l.exit_index].map(|v| Some(v.to_bits())), [l.reloading_burst, l.was_firing].map(Some), false) };
+    if !(idle && clocks.as_ref().is_some_and(|l| l.is_empty())) {
         // (By wëap: in TS they lie as they were first asked for, and nothing goes by that.)
         let sorted = |mut l: Vec<(_, _)>| { l.sort_by_key(|c: &(&str, ([Option<u64>; 3], [Option<bool>; 2], bool))| c.0); l };
-        if none_made {
-            // (Then none of the engine's has moved either.)
-            let slots = p.state_in(after.spill()).map_or(0, |l| l.len());
-            let unused = { let l = crate::components::WeaponLocal::default(); ([l.last_fired, l.burst_count, l.exit_index].map(|v| Some(v.to_bits())), [l.reloading_burst, l.was_firing].map(Some), false) };
-            same!("WeaponsComponent of an idle ship", (0..slots).filter(|&k| clock(k) != unused).count(), 0);
-        } else {
-            same!("WeaponsComponent", p.weapons_local.as_ref().map(|_| sorted(p.state_in(after.spill()).into_iter().flatten().enumerate()
-                .map(|(k, s)| (data.weapon_id(s), clock(k))).collect())), clocks.map(sorted));
-        }
+        same!("WeaponsComponent", p.weapons_local.as_ref().map(|_| sorted(p.state_in(w.spill()).into_iter().flatten().map(|s| (data.weapon_id(s), unused)).collect())), clocks.map(sorted));
     }
     let num = |v: &Value| v.as_f64().map(f64::to_bits);
     same!("VulnerableToPD", s.vulnerable_to_pd.is_some(), !raw["VulnerableToPD"].is_null());

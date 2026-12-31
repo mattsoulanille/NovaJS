@@ -737,7 +737,7 @@ export async function makeBundle(scene, world, gameData, inputs = undefined, mis
     // (The game's own makers, rust_engine/, know the whole engine only: an earlier stage gets what its slice reads.)
     const { gameData: data, outfitOrder, weaponOrder, hulls, otherIds, systems, law, junk } =
         JSON.parse(new TextDecoder().decode((await makeGameTables(gameData)).bytes));
-    const added = ships && hasPilots(scene) ? await addedBundle(scene, inputs, s => buildSceneWorld(s, 'reduced', [], gameData), componentsOf) : []; // player-track hook
+    const { added, alone } = ships && hasPilots(scene) ? await addedBundle(scene, inputs, s => buildSceneWorld(s, 'reduced', [], gameData), componentsOf) : { added: [] }; // player-track hook
     return {
         scene: name,
         ...(process.env.ALL_FLAGS ? { allFlags: true } : {}), // (sim::flags)
@@ -745,7 +745,7 @@ export async function makeBundle(scene, world, gameData, inputs = undefined, mis
         tsShips: ships ? {
             ...await spawnTemplatesOf(scene, world, gameData, [...missionShips.flatMap(s => s.want ?? []), ...scene.templates ?? []], added),
             // What the inputs bring (sim::systems::player::arrival).
-            added, missionShips: missionShips.map(({ want, ...s }) => s),
+            added, ...(alone ? { alone } : {}), missionShips: missionShips.map(({ want, ...s }) => s),
             // Parts of the reasons for which ships of the scene are rightly turned away (nova_sim derive).
             ...(scene.refusedShips ? { refusedShips: scene.refusedShips } : {}),
             // Its records send `ammoOutfits` that their ships' oütfs do not give. (`oddCounts`: wëaps, which ships or `true`.)
