@@ -5,7 +5,7 @@
 //!     [--inputs-told <file>] (every input of the records: what became of it (`Seen`), the digest and its pilot's keys right after it)
 //!     [--perturb-digest T]   (TEST ONLY: nudge one untraced value after tick T)
 //!   nova_sim refusals <bundle.json> <inputs.json>   (the run is the one without the inputs it drops)
-//!   nova_sim rollback <bundle.json> <inputs.json>   (snapshot/restore/rerun check, trace + digest)
+//!   nova_sim rollback <bundle.json> <inputs.json> [tick]   (at the middle, or at that tick: snapshot/restore/rerun check, trace + digest)
 //!   nova_sim two-worlds <a.json> <b.json> <inputs.json> [ticks]   (each world as in a thread of its own:
 //!     after the other, and in turns with it; ts_harness/two_bundles.mjs)
 //!   nova_sim apart <bundle.json> <inputs.json> [<bundle.json> <inputs.json> ...]   (each room loaded in two texts, all
@@ -89,7 +89,7 @@ fn main() {
         }
         Some("digest-tokens") => digest_tokens(&args[2], &args[3], &args[4], &args[5..]),
         Some("digestbench") => digestbench(&args[2], &args[3], &args[4], args.get(5), args.get(6)),
-        Some("rollback") => rollback(&args[2], &args[3]),
+        Some("rollback") => rollback(&args[2], &args[3], args.get(4)),
         Some("refusals") => refusals(&args[2], &args[3]),
         Some("two-worlds") => two_worlds(&args[2], &args[3], &args[4], args.get(5)),
         Some("detmath") => detmath_cmd(&args[2], &args[3]),
@@ -231,13 +231,16 @@ fn digestbench(bundle: &str, inputs: &str, tick: &str, entities: Option<&String>
     Ok(())
 }
 
-/// Run to the midpoint, snapshot, run to the end (A), restore, rerun to the
+/// Run to the midpoint or to `from`, snapshot, run to the end (A), restore, rerun to the
 /// end (B): A and B must be identical at every tick, in trace, digest and
 /// everything a snapshot holds (sim::state).
-fn rollback(bundle: &str, inputs: &str) -> Result<(), String> {
+fn rollback(bundle: &str, inputs: &str, from: Option<&String>) -> Result<(), String> {
     let (mut scene, log) = load(bundle, inputs)?;
     let n = log.frames.len();
-    let mid = n / 2;
+    let mid = from.map_or(Ok(n / 2), |t| t.parse::<usize>().map_err(|e| format!("{t}: {e}")))?;
+    if mid >= n {
+        return Err(format!("no tick to play again from {mid} of {n}"));
+    }
     for t in 0..mid {
         one_tick(&mut scene.world, &scene.data, &log, t)?;
     }

@@ -1,0 +1,564 @@
+{
+ "name": "tick0_stellars",
+ "_doc": "Missions stage: a system without a ship, in which three armed stellars have never been stepped: no WeaponsComponent, no picture. An outlaw comes in beside one on the first tick, a room without a seed; the rest as in tick0_session.",
+ "system": "nova:132",
+ "slice": "missions",
+ "fresh": true,
+ "natural": true,
+ "ships": [],
+ "players": [],
+ "npcs": [],
+ "ticks": 300,
+ "inputSeed": 47002002,
+ "arrivals": [
+  {
+   "uuid": "ann",
+   "peerId": "p-ann",
+   "tick": 0,
+   "shipId": "nova:130",
+   "x": 150,
+   "y": -120,
+   "rotation": 1.3,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 6959
+    },
+    "JumpRouteComponent": {
+     "route": []
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:132",
+      -9000
+     ]
+    ]
+   },
+   "random": {
+    "fire": 0.4,
+    "target": 0.02,
+    "orders": 0.01
+   },
+   "with": [
+    [],
+    [
+     {
+      "kind": "setTurretAim",
+      "accurate": false
+     },
+     {
+      "kind": "analogControl",
+      "heading": 1,
+      "throttle": 1
+     },
+     {
+      "kind": "control",
+      "events": [
+       {
+        "action": "nearestTarget",
+        "state": "start"
+       },
+       {
+        "action": "firePrimary",
+        "state": "start"
+       },
+       {
+        "action": "nextSecondary",
+        "state": "start"
+       }
+      ]
+     },
+     {
+      "kind": "setTarget",
+      "target": "nobody"
+     },
+     {
+      "kind": "setPlanetTarget",
+      "target": "planet nova:138"
+     },
+     {
+      "kind": "autopilot",
+      "target": "planet nova:138"
+     },
+     {
+      "kind": "autopilot",
+      "target": null
+     },
+     {
+      "kind": "jettisonCargo"
+     },
+     {
+      "kind": "setJumpRoute",
+      "route": [
+       "nova:132"
+      ]
+     },
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "requestAssistance",
+       "target": "nobody"
+      }
+     },
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "message",
+       "target": "nobody",
+       "message": "greetings"
+      }
+     },
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "bribe",
+       "target": "nobody"
+      }
+     },
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "lowerPrice",
+       "target": "planet nova:138"
+      }
+     },
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "demandTribute",
+       "target": "planet nova:138"
+      }
+     },
+     {
+      "kind": "hail",
+      "action": {
+       "kind": "releaseTribute",
+       "target": "planet nova:138"
+      }
+     },
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:900",
+       "mission": {
+        "id": "nova:900",
+        "shipObjective": {
+         "goal": 0,
+         "total": 1
+        }
+       },
+       "ships": [
+        {
+         "uuid": "ann-goal",
+         "shipId": "nova:128",
+         "x": 300,
+         "y": 200,
+         "rotation": 1,
+         "vx": 0,
+         "vy": 0,
+         "aiType": 3,
+         "govt": "nova:128",
+         "missionShip": {
+          "mission": "nova:900",
+          "owner": "ann"
+         },
+         "hold": "missionGoal"
+        }
+       ],
+       "creditsDelta": 50,
+       "bitsSet": [
+        3
+       ]
+      }
+     },
+     {
+      "kind": "acceptMission",
+      "accepted": {
+       "missionId": "nova:901",
+       "mission": {
+        "id": "nova:901",
+        "shipObjective": {
+         "goal": 0,
+         "total": 1
+        }
+       },
+       "ships": [
+        {
+         "uuid": "ann",
+         "shipId": "nova:128",
+         "x": 0,
+         "y": 0,
+         "rotation": 1,
+         "vx": 0,
+         "vy": 0,
+         "aiType": 3,
+         "govt": "nova:128",
+         "missionShip": {
+          "mission": "nova:901",
+          "owner": "ann"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "kind": "missionSetString",
+      "record": {
+       "missionId": "nova:900",
+       "kind": "shipDone",
+       "creditsDelta": 50,
+       "bitsSet": [
+        3
+       ]
+      }
+     },
+     {
+      "kind": "abortMission",
+      "aborted": {
+       "missionId": "nova:900",
+       "creditsDelta": 50,
+       "bitsSet": [
+        3
+       ]
+      }
+     },
+     {
+      "kind": "refuseMission",
+      "refused": {
+       "missionId": "nova:902",
+       "creditsDelta": 50,
+       "bitsSet": [
+        3
+       ]
+      }
+     },
+     {
+      "kind": "stellarSetString",
+      "record": {
+       "seq": 0,
+       "planetId": "nova:138",
+       "creditsDelta": 50,
+       "bitsSet": [
+        3
+       ]
+      }
+     },
+     {
+      "kind": "nebulaExplored",
+      "record": {
+       "nebulaId": "nova:128",
+       "bitsSet": [
+        5
+       ]
+      }
+     },
+     {
+      "kind": "captureShip",
+      "capture": {
+       "name": "Heron",
+       "escort": true
+      }
+     },
+     {
+      "kind": "escortAction",
+      "action": {
+       "kind": "queueSale",
+       "target": "ann-hire"
+      }
+     },
+     {
+      "kind": "refundFighter",
+      "refund": {
+       "carrier": "ann",
+       "bayWeaponId": "nova:133"
+      }
+     },
+     {
+      "kind": "removeEntity",
+      "uuid": "nobody"
+     }
+    ]
+   ]
+  },
+  {
+   "uuid": "ben",
+   "peerId": "p-ben",
+   "tick": 0,
+   "shipId": "nova:130",
+   "x": -121,
+   "y": -781,
+   "rotation": 3.7,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 108
+    },
+    "JumpRouteComponent": {
+     "route": []
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:132",
+      -400
+     ]
+    ]
+   },
+   "random": {
+    "fire": 0.4,
+    "target": 0.02,
+    "orders": 0.01
+   },
+   "steps": 1,
+   "fleet": [
+    {
+     "uuid": "ben-hire",
+     "shipId": "nova:130",
+     "x": 756,
+     "y": 462,
+     "rotation": 5.6,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "owner": "p-ben",
+     "hiredBy": "ben",
+     "slot": 0,
+     "outfits": [
+      [
+       "nova:128",
+       1
+      ],
+      [
+       "nova:138",
+       1
+      ],
+      [
+       "nova:139",
+       1
+      ]
+     ],
+     "components": {
+      "PlayerEscort": {
+       "player": "ben",
+       "parent": "ben",
+       "provenance": "hired",
+       "deal": {
+        "kind": "none"
+       }
+      },
+      "FormationComponent": {
+       "leader": "ben",
+       "slot": 0
+      }
+     }
+    },
+    {
+     "uuid": "ben-wing",
+     "shipId": "nova:128",
+     "x": 198,
+     "y": 29,
+     "rotation": 0.8,
+     "vx": 0,
+     "vy": 0,
+     "aiType": 0,
+     "govt": null,
+     "owner": "p-ben",
+     "launched": true,
+     "marks": [
+      "ReturnWhenTargetRemoved"
+     ],
+     "components": {
+      "PlayerEscort": {
+       "player": "ben",
+       "parent": "ben-hire",
+       "deal": {
+        "kind": "none"
+       }
+      },
+      "FormationComponent": {
+       "leader": "ben-hire",
+       "slot": 0
+      },
+      "EscortCommand": {
+       "command": "formation"
+      },
+      "FiringGroup": {
+       "group": "ben"
+      },
+      "Owner": {
+       "owner": "ben-hire"
+      },
+      "Source": "ben-hire",
+      "BayFighterComponent": {
+       "bayWeaponId": "nova:133",
+       "ammoOutfit": "nova:139"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "uuid": "cy",
+   "peerId": "p-cy",
+   "tick": 0,
+   "shipId": "nova:132",
+   "x": -660,
+   "y": -548,
+   "rotation": 3.5,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 2388
+    },
+    "JumpRouteComponent": {
+     "route": []
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:132",
+      50
+     ]
+    ]
+   }
+  },
+  {
+   "uuid": "dee",
+   "peerId": "p-dee",
+   "tick": 0,
+   "shipId": "nova:133",
+   "x": -366,
+   "y": 88,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 3822
+    },
+    "JumpRouteComponent": {
+     "route": []
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:132",
+      -400
+     ]
+    ]
+   },
+   "entity": {
+    "name": "dee",
+    "components": [
+     [
+      "Ship",
+      5
+     ]
+    ]
+   }
+  },
+  {
+   "uuid": "eve",
+   "peerId": "p-eve",
+   "tick": 1,
+   "shipId": "nova:129",
+   "x": 615,
+   "y": -80,
+   "rotation": 3.8,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 640
+    },
+    "JumpRouteComponent": {
+     "route": []
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:132",
+      50
+     ]
+    ]
+   },
+   "random": {
+    "fire": 0.4,
+    "target": 0.02,
+    "orders": 0.01
+   }
+  },
+  {
+   "uuid": "fay",
+   "peerId": "p-fay",
+   "tick": 274,
+   "shipId": "nova:132",
+   "x": 701,
+   "y": -90,
+   "rotation": 3.2,
+   "vx": 0,
+   "vy": 0,
+   "pilot": {
+    "Credits": {
+     "credits": 2704
+    },
+    "JumpRouteComponent": {
+     "route": []
+    },
+    "SystemLegalRecords": [
+     [
+      "nova:132",
+      50
+     ]
+    ]
+   },
+   "random": {
+    "fire": 0.4,
+    "target": 0.02,
+    "orders": 0.01
+   }
+  }
+ ],
+ "dropped": [
+  {
+   "tick": 0,
+   "peer": "p-dee",
+   "seq": 0,
+   "input": 0,
+   "kind": "addEntity",
+   "uuid": "dee",
+   "why": "its entity does not decode",
+   "ts": true
+  }
+ ],
+ "records": [
+  {
+   "tick": 0,
+   "peerId": "server",
+   "seq": 1,
+   "inputs": [
+    {
+     "kind": "removePeer",
+     "peerId": "p-cy"
+    },
+    {
+     "kind": "removePeer",
+     "peerId": "p-nobody"
+    }
+   ]
+  },
+  {
+   "tick": 21,
+   "peerId": "server",
+   "inputs": [
+    {
+     "kind": "roomSpeed",
+     "speed": 2
+    }
+   ]
+  }
+ ],
+ "refusedShips": [
+  "addEntity of dee: TS cannot decode it"
+ ]
+}

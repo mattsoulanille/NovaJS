@@ -56,7 +56,7 @@ export async function pool(jobs, tasks) {
 }
 
 /** The checks of the row `r` of replay_rooms.mjs, whose bundle and inputs are at `r.base`: wasm, late records, rollback. What they say goes into `r.reruns`. */
-export function checksOf(r, NATIVE, WASM, { problems, each = () => { }, late, share, maxdelay, display }) {
+export function checksOf(r, NATIVE, WASM, { problems, each = () => { }, late, share, maxdelay, display, start }) {
     const data = [`${r.base}.bundle.json`, `${r.base}.inputs.json`], tool = path.join(import.meta.dirname, 'run_wasm.mjs');
     r.reruns = {};
     const check = (name, cmd, a, after = () => ({})) => ({ go: async () => {
@@ -74,6 +74,8 @@ export function checksOf(r, NATIVE, WASM, { problems, each = () => { }, late, sh
     return [
         ...['rollback-ring', 'rollback-many', 'rollback'].map(m => check(m, 'node', [tool, WASM, ...data, '-', `--${m}`])),
         check('rollback, native', NATIVE, ['rollback', ...data]),
+        // (`start`: back to the room as it was loaded, too.)
+        ...(start ? [check('rollback to the start, native', NATIVE, ['rollback', ...data, '0'])] : []),
         // (`late`: a seed; `share`: of how many records; `maxdelay`: by how many ticks at most.)
         ...(late === undefined ? [] : [check('late log', 'node', [path.join(import.meta.dirname, 'late_log.mjs'), WASM, dir, '--seed', String(late), ...(share === undefined ? [] : ['--late', String(share)]), ...(maxdelay === undefined ? [] : ['--maxdelay', String(maxdelay)])])]),
         // (`display`: the recording that the row is of. What the display is told, each frame, against TS's encoder.)

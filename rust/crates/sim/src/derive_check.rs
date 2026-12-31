@@ -141,7 +141,7 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
             r.differences.push(format!("{}: {} hulk {}, TS has {} hulk {}", name, mine, ours.hulk, theirs, hulk));
         }
         let ours = half(its, data);
-        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"])), Some(None), &|_| false);
+        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"])), Some(None), None, &|_| false);
     }
     for (bay, t) in ts["fighterTemplates"].as_object().into_iter().flatten() {
         let name = format!("fighter template {}", bay);
@@ -166,7 +166,7 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
         }
         let ours = half(parsed, data);
         let carrier = t["carrierSpeed"].as_f64().ok_or_else(|| format!("{}: carrierSpeed", name))?;
-        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"])), Some(Some(carrier)), &|_| false);
+        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"])), Some(Some(carrier)), None, &|_| false);
     }
     data.strangers.clear();
     data.begin_log();
@@ -217,7 +217,8 @@ fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd:
     }
     // (What the record sends of it nobody derives: it may be of outfits, or of a hull, that the ship no longer has.)
     let sent = |what: &str| v["entity"]["components"].as_array().into_iter().flatten().any(|c| c[0] == what);
-    ship(r, data, &name, ours, odd, provided.map(|w| (w, &v["provided"])), None, &sent);
+    let clock = v["at"]["time"].as_f64().zip(v["at"]["frame"].as_f64()).map(|(time, frame)| Time { time, frame, delta_s: 1.0 / 60.0, delta_ms: 1000.0 / 60.0 });
+    ship(r, data, &name, ours, odd, provided.map(|w| (w, &v["provided"])), None, clock, &sent);
     Ok(())
 }
 
@@ -236,8 +237,8 @@ fn hull<'a>(data: &'a Data, c: &Components) -> &'a str {
 
 /// `provided`: the ship one step later as TS has it, and the bundle's own components of it, for what the engine
 /// makes anew and so does not read (`known::PROVIDED`). `template`: of a template's ship; of a
-/// fighter, how fast its carrier flew in that step. `sent`: whether a record sent it that component.
-fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provided: Option<(World, &Value)>, template: Option<Option<f64>>, sent: &dyn Fn(&str) -> bool) {
+/// fighter, how fast its carrier flew in that step. `clock`: of the step that the harness took with a ship of a record. `sent`: whether a record sent it that component.
+fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provided: Option<(World, &Value)>, template: Option<Option<f64>>, clock: Option<Time>, sent: &dyn Fn(&str) -> bool) {
     r.ships += 1;
     let of = hull(data, &w.entities[0].c).to_string();
     let mut differs = |what: &str, ours: &dyn std::fmt::Debug, ts: &dyn std::fmt::Debug| {
@@ -331,6 +332,28 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
     if template.is_none() && (own == b.physics || slowing == b.physics) && (a.physics == uncharged || sent("MovementPhysics")) {
         physics = b.physics;
     }
+    // (One that comes in the middle of a jump goes on with it in that step, and flies by the jump's speeds when it burns, or it has paid for it. And one that comes
+    // with the trigger held and so many guns that they reload within the harness's two steps fires: the engine's own systems say how.)
+    let jumps = template.is_none() && sent("JumpSequence");
+    let fires = template.is_none() && sent("WeaponsStateComponent") && w.parts(a).and_then(|p| p.state_in(w.spill())).into_iter().flatten().any(|s| s.firing);
+    let mut played = None;
+    if jumps || fires {
+        let Some(at) = clock else { return differs("its first step", &"it jumps or fires", &"no clock of it") };
+        let mut on = w.clone();
+        on.time = at;
+        *on.group_or_insert::<ShipStatus>(0) = s;
+        if jumps {
+            same!("JumpSequence", travel::first_step_of_a_jump(&mut on, data, 0), ts.group::<crate::groups::TravelState>(b).and_then(|t| t.jump));
+            physics = on.entities[0].c.physics;
+        }
+        if fires {
+            // (The harness's room has the scene's rules, by which a shot may be one too many.)
+            on.in_force = crate::rules::InForce { limits: data.limits[data.rules.limits_original as usize].expect("`rules::check`"), point_defense_novajs: !data.rules.point_defense_original };
+            crate::systems::weapons::weapons_system(&mut on, data);
+        }
+        played = Some(on);
+    }
+    let after = played.as_ref().unwrap_or(&w);
     same!("MovementPhysics", physics, b.physics);
     same!("TargetComponent", a.target.is_some(), b.target.is_some());
     same!("MovementState", a.movement.is_some(), b.movement.is_some());
@@ -354,13 +377,13 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         return;
     }
     let (p, q) = (w.parts(a).expect("its parts"), ts.parts(b).expect("its parts"));
-    let (x, y) = stat(p.fuel, q.fuel);
+    let (x, y) = stat(after.parts(&after.entities[0].c).and_then(|p| p.fuel), q.fuel);
     same!("Fuel", x, y);
     // (TS's step took it out, before it came to the hold: a mission's ship whose owner is not in the harness's room.)
     if raw["Cargo"].is_array() || !raw["MissionShipComponent"].is_object() {
         same!("Cargo", p.cargo_in(w.spill()), q.cargo_in(ts.spill()));
     }
-    // What TS's step has made of every wëap's clock, with nothing fired: the engine's list is empty until it looks.
+    // What TS's step has made of every wëap's clock: as a rule nothing has fired, and the engine's list is empty until it looks.
     // (Nor has TS made any for a ship whose triggers it does not look at. A point defense gun has gone on to its
     // next exit where a shot was refused.)
     let idle = !raw["DisabledComponent"].is_null() || !raw["FoldState"].is_null();
@@ -371,14 +394,21 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         if pd && clock["exitIndex"].is_number() {
             clock["exitIndex"] = 0.into();
         }
-        (of, clock)
+        // (Its last shot's uuid is of the harness's world.)
+        let num = |k: &str| clock[k].as_f64().map(f64::to_bits);
+        (of, (["lastFired", "burstCount", "exitIndex"].map(num), ["reloadingBurst", "wasFiring"].map(|k| clock[k].as_bool()), !clock["lastShot"].is_null()))
     }).collect::<Vec<_>>());
     if !(idle && clocks.as_ref().is_some_and(|l| l.is_empty())) {
-        let blank = serde_json::json!({ "lastFired": 0, "burstCount": 0, "reloadingBurst": false, "wasFiring": false, "exitIndex": 0 });
+        let p = after.parts(&after.entities[0].c).expect("its parts");
+        let local = p.local_in(after.spill());
+        let clock = |k: usize| {
+            let l = local.and_then(|l| l.get(k)).filter(|l| fires && !l.absent).copied().unwrap_or_default();
+            ([l.last_fired, l.burst_count, l.exit_index].map(|v| Some(v.to_bits())), [l.reloading_burst, l.was_firing].map(Some), l.last_shot.is_some())
+        };
         // (By wëap: in TS they lie as they were first asked for, and nothing goes by that.)
-        let sorted = |mut l: Vec<(_, _)>| { l.sort_by_key(|c: &(&str, Value)| c.0); l };
-        same!("WeaponsComponent", p.weapons_local.as_ref().map(|_| sorted(p.state_in(w.spill()).into_iter().flatten()
-            .map(|s| (data.weapons[s.weapon as usize].id.as_str(), blank.clone())).collect())), clocks.map(sorted));
+        let sorted = |mut l: Vec<(_, _)>| { l.sort_by_key(|c: &(&str, ([Option<u64>; 3], [Option<bool>; 2], bool))| c.0); l };
+        same!("WeaponsComponent", p.weapons_local.as_ref().map(|_| sorted(p.state_in(after.spill()).into_iter().flatten().enumerate()
+            .map(|(k, s)| (data.weapons[s.weapon as usize].id.as_str(), clock(k))).collect())), clocks.map(sorted));
     }
     let num = |v: &Value| v.as_f64().map(f64::to_bits);
     same!("VulnerableToPD", s.vulnerable_to_pd.is_some(), !raw["VulnerableToPD"].is_null());

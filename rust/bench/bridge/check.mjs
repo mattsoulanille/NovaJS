@@ -109,7 +109,7 @@ const norm = f => ({
 /** The room as replay_rooms.mjs had it when the engine's bundle was made, and what TS plays from there: tick -> records. */
 async function roomOf(dir) {
     const room = readRoom(roomFile), start = v8.deserialize(fs.readFileSync(`${dir}.start`)) ?? undefined, gameData = await useData(room.patches, room.set);
-    const records = room.records.filter(r => r.tick > (start?.tick ?? 0)), world = await worldAt(room, start, records, gameData), by = byTick(records), T0 = start?.tick ?? 1;
+    const records = room.records.filter(r => r.tick > (start?.tick ?? 0)), world = await worldAt(room, start, records, gameData), by = byTick(records), T0 = start?.tick ?? 0;
     const apply = t => { const now = by.get(t); if (now) applyInputRecords(world, structuredClone(now)); };
     while (world.resources.get(TimeResource).frame < T0) { apply(world.resources.get(TimeResource).frame + 1); world.step(); }
     return { world, gameData, play: t => apply(T0 + t + 1) };

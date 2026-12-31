@@ -286,7 +286,7 @@ fn load_world_entity(s: &Value, b: &Value, w: &mut World, data: &mut Data)
             }
             "SingletonComponent" => g.singleton = Some(true),
             // PlanetAnimationProvider's: the planet's own spöb animation
-            // (hashed by reference, {owner: 'planet', id}).
+            // (hashed by reference, {owner: 'planet', id}). The first step gives it (`planet_providers`).
             "AnimationComponent" => anim = true,
             "NpcSpawner" => {
                 g.npc_spawner = Some(crate::systems::spawn::parse_spawner(v, b, uuid_s, data)?);
@@ -324,6 +324,13 @@ fn load_world_entity(s: &Value, b: &Value, w: &mut World, data: &mut Data)
     } else {
         None
     };
+    // (TS makes none without: `makePlanet`, `makeAsteroid`, `makeDebris`; and a joiner looks the first up himself. The step would stop at the one, and show a picture of the others that TS has not.)
+    if g.planet.is_some() && g.planet_data.is_none() {
+        return Err(format!("{uuid_s}: a Planet without PlanetData"));
+    }
+    if (g.asteroid.is_some() || g.debris.is_some()) && !comps.contains_key("AnimationComponent") {
+        return Err(format!("{uuid_s}: a rock without AnimationComponent"));
+    }
     Ok((uuid, c, g, parts))
 }
 
@@ -908,6 +915,15 @@ pub(crate) fn first_step_of_a_departure(w: &mut World, data: &Data, i: usize) ->
     let speed = w.entities[i].c.movement.expect("a ship").velocity.length();
     w.entities[i].c.movement = before;
     (jump, speed)
+}
+
+/// The ship at `i` goes on in a step with the jump that it came with: that jump then (none: it is over). What it flies by is made anew, and the end of a jump takes its fuel.
+/// For `derive_check`.
+pub(crate) fn first_step_of_a_jump(w: &mut World, data: &Data, i: usize) -> Option<Jump> {
+    let time = w.time;
+    jump_sequence_at(w, data, time, i);
+    effective_movement_physics_at(w, time, i);
+    w.group::<TravelState>(&w.entities[i].c).and_then(|t| t.jump)
 }
 
 /// `jump_sequence_system` on entity `i`.

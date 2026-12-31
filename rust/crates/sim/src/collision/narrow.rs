@@ -273,6 +273,23 @@ fn polygons_touch_slow(buf: &mut PoseBuf, a: &Posed, i: usize, b: &Posed, j: usi
     !separates(an, a_pts, b_pts, ox, oy) && !separates(bn, a_pts, b_pts, ox, oy)
 }
 
+/// `isBeam && clearOfBeam(x, y, radius)`: whether the circle about (x, y) lies beyond one of the two sides' axes of `a`, one polygon of four corners.
+pub(crate) fn clear_of_beam(buf: &mut PoseBuf, a: &Posed, x: f64, y: f64, radius: f64) -> bool {
+    let ShapeKind::Poly { start, len: 4 } = buf.shape(a, 0).kind else { return false };
+    buf.need_normals(a, 0);
+    let (points, start) = (&buf.calc, start as usize);
+    buf.normals[start..start + 2].iter().any(|&[nx, ny]| {
+        let (mut min, mut max) = (f64::INFINITY, f64::NEG_INFINITY);
+        for p in &points[start..start + 4] {
+            let p = (p[0] + a.x) * nx + (p[1] + a.y) * ny;
+            if p < min { min = p; }
+            if p > max { max = p; }
+        }
+        let p = x * nx + y * ny;
+        p - radius > max || p + radius < min
+    })
+}
+
 /// The axes of a hull of one polygon, with how far it reaches along each.
 #[derive(Clone, Copy, Debug)]
 pub struct OwnAxes {

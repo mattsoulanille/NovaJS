@@ -45,7 +45,7 @@ pub const PASSES: &[(Of, &str, &str, &str)] = &[
     (Of::World, "AsteroidData.prefix", "its plug-in", "unread"),
     (Of::World, "AsteroidData.writerPrefix", "as prefix", "unread"),
     (Of::World, "AsteroidData.debrisAnimation", "the picture of its boxes. That it has one is read (`rock`), and whose it is comes with `encounters.asteroids`", "unread"),
-    (Of::World, "PlanetData.animation", "its picture: the engine has the AnimationComponent, which must be this one where there is one", "unread"),
+    (Of::World, "PlanetData.animation", "its picture: the engine has the AnimationComponent, which must be this one where there is one, and is this one after the first step of a room where there is none", "unread"),
     (Of::World, "PlanetData.animationDelay", "how it is drawn", "unread"),
     (Of::World, "PlanetData.firstFrameBetween", "how it is drawn", "unread"),
     (Of::World, "PlanetData.firstFrameBias", "how it is drawn", "unread"),

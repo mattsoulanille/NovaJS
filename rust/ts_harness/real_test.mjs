@@ -61,7 +61,7 @@ function report(dirs) {
             types.set(e.what, t);
             t.times++; t.rooms.add(whole.room); t.late += e.came ? 1 : 0;
             for (const r of rows) {
-                const from = r.from === 'genesis' ? 1 : Number(r.from.split(' ')[1]);
+                const from = r.from === 'genesis' ? 0 : Number(r.from.split(' ')[1]);
                 if (from >= e.tick || !r.matchedTo) continue;
                 t.starts++; t.checks += Object.values(r.reruns ?? {}).filter(c => c.ok).length;
             }

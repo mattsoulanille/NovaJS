@@ -1,6 +1,5 @@
 //! What a bundle's or an input log's JSON may hold at all, checked before
-//! anything in it is read: so that no number of it can overflow, vanish or
-//! become a NaN in the arithmetic of a tick, and no list outgrow the u16s that
+//! anything in it is read: so that no number of it can overflow in the arithmetic of a tick, and no list outgrow the u16s that
 //! number its entries. And `count`, for a number that says how often to do
 //! something or how much to make: it is bounded before it is used.
 //!
@@ -11,10 +10,8 @@ use serde_json::Value;
 
 /// The largest whole number an f64 counts to (2^53). Data stays far below it, and
 /// so does the "never" of npc_plugin.ts (1e15 ms).
+/// (There is no least one: an inertialess ship that brakes takes from its target speed all but a rounding of it in each tick, and rests at 5e-324.)
 pub const MAX_NUMBER: f64 = 9_007_199_254_740_992.0;
-/// The smallest number that is not 0. Under about 1e-162 a square is 0, and a
-/// vector that is not zero has no length.
-pub const MIN_NUMBER: f64 = 1e-60;
 /// Ids, record tables and the like are numbered in u16s, with one to spare.
 pub const MAX_LIST: usize = 65_535;
 
@@ -137,7 +134,7 @@ fn fits(v: &Value, left: &mut usize, depth: usize) -> bool {
     }
 }
 
-/// Refuses numbers outside what `MAX_NUMBER` and `MIN_NUMBER` say, and lists
+/// Refuses numbers past `MAX_NUMBER`, and lists
 /// and records of more than `MAX_LIST` entries.
 pub fn check(v: &Value) -> Result<(), String> {
     /// What is wrong with a value, and where: its path backwards, written down
@@ -153,7 +150,7 @@ pub fn check(v: &Value) -> Result<(), String> {
         match v {
             Value::Number(n) => {
                 let x = n.as_f64().unwrap_or(f64::NAN).abs();
-                if !(x == 0.0 || (MIN_NUMBER..=MAX_NUMBER).contains(&x)) {
+                if !(x <= MAX_NUMBER) {
                     return bad(format!("is {}: no number the simulation can work with", n));
                 }
             }
@@ -227,9 +224,8 @@ mod tests {
 
     #[test]
     fn what_no_tick_can_reckon_with() {
-        assert_eq!(check(&json!({"a": [0, -1.5, 1e15, 4.6e-17, -0.0], "b": "NaN"})), Ok(()));
-        for (v, at) in [(json!({"a": [1, {"b": 1e16}]}), "a.1.b"), (json!([-1e300]), "0"), (json!({"x": 1e-61}), "x"),
-            (json!({"x": u64::MAX}), "x")] {
+        assert_eq!(check(&json!({"a": [0, -1.5, 1e15, 4.6e-17, -0.0, 1e-61, 5e-324, -5e-324], "b": "NaN"})), Ok(()));
+        for (v, at) in [(json!({"a": [1, {"b": 1e16}]}), "a.1.b"), (json!([-1e300]), "0"), (json!({"x": u64::MAX}), "x")] {
             let e = check(&v).unwrap_err();
             assert!(e.starts_with(&format!("{at} is ")), "{e}");
         }

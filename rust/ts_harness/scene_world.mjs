@@ -76,6 +76,17 @@ for (const [stage, fields] of Object.entries(SCHEMA.stageFields ?? {})) {
 }
 
 /**
+ * (`natural: true`: the room has the traffic of its system, as `makeSystem` puts it there.)
+ * Whether the room begins as a session does, with a world that nobody has stepped: a scene with `fresh: true`, and with FRESH=1 every one
+ * of the last stage that can. (`atGenesis` and `brokenRocks` need the step: they are what it would undo, and what an event does in it, of which no snapshot says a word.)
+ */
+export function unstepped(scene) {
+    const stepped = !!scene.brokenRocks || [...scene.players ?? [], ...scene.npcs ?? []].some(s => s.atGenesis);
+    if (scene.fresh && stepped) throw new Error(`${scene.name ?? 'the scene'} needs its first step (\`atGenesis\`, \`brokenRocks\`) and cannot be \`fresh\``);
+    return scene.fresh ?? (process.env.FRESH === '1' && scene.slice === 'missions' && !stepped);
+}
+
+/**
  * Builds the scene's world. mode 'reduced' keeps only the slice's systems
  * (slices.json[scene.slice]); 'full' keeps all ~170. `gameData` defaults to
  * the synthetic set (getSyntheticGameData).
@@ -85,7 +96,7 @@ for (const [stage, fields] of Object.entries(SCHEMA.stageFields ?? {})) {
  * recorded inputs steers them. Each is staged with completeEntity and given
  * the scene's position/rotation/velocity before insertion.
  *
- * Genesis is the world AFTER ONE STEP with no inputs: the first step runs the
+ * Genesis is the world AFTER ONE STEP with no inputs (but `unstepped`): the first step runs the
  * Provide systems that complete freshly inserted entities (MovementPhysics,
  * Shield, Armor, hulls, ...), and the Rust port starts from that state.
  */
@@ -94,7 +105,7 @@ export async function buildSceneWorld(scene, mode = 'reduced', drop = [], gameDa
     // worker's data path); parity runs use the synthetic aggregator.
     gameData = gameData ?? await sceneGameData(scene);
     if (hasPilots(scene)) await loadPlayerData(gameData); // player-track hook
-    const world = await makeSystem(scene.system, gameData, 'worker', { npcs: false });
+    const world = await makeSystem(scene.system, gameData, 'worker', { npcs: scene.natural === true });
     TRACE_STAGE.set(world, scene.slice);
     if (mode === 'reduced') {
         reduceWorld(world, SLICES[scene.slice]);
@@ -158,6 +169,7 @@ export async function buildSceneWorld(scene, mode = 'reduced', drop = [], gameDa
     await applyTravelScene(world, scene, gameData);
     applyAi2Scene(world, scene);
     await applyPlayerScene(world, scene, gameData); // player-track hook
+    if (unstepped(scene)) return { world, gameData };
     world.step();
     // An NPC's or a player's `atGenesis: {component: encoded}`, and `lastShots: {wëap: uuid}`: what the genesis step would clear at once, but a step in play may
     // leave (the room is taken between two steps).

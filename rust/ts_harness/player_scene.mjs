@@ -15,6 +15,7 @@ import { applyInputRecords, loadInputRecordsGameData } from 'nova/dist/src/commu
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { deriveEntityComponents } from 'nova/dist/src/nova_plugin/core/entity_factory.js';
 import { CarriedClockComponent } from 'nova/dist/src/nova_plugin/pilot/transition_prep.js';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { Position } from 'nova_ecs/datatypes/position';
@@ -218,7 +219,8 @@ export async function addedBundle(scene, inputs, build, componentsOf) {
         const derived = componentsOf(entity);
         world.entities.set(input.uuid, entity);
         world.step();
-        added.push({ uuid: input.uuid, entity: input.entity, name: entity.name, ...(clock ? { clock: { ...clock } } : {}), derived,
+        const { time, frame } = world.resources.get(TimeResource);
+        added.push({ uuid: input.uuid, entity: input.entity, name: entity.name, at: { time, frame }, ...(clock ? { clock: { ...clock } } : {}), derived,
             provided: componentsOf(entity) });
     }
     return added;

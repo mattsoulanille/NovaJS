@@ -61,7 +61,6 @@ const INTAKE = 'sim/src/intake.rs', SCENE = 'sim/src/scene.rs';
 function walk(v, where) {
     if (typeof v === 'number') {
         see('a number, at most', INTAKE, 'MAX_NUMBER', Math.abs(v), where);
-        if (v !== 0) see('a number but 0, at least', INTAKE, 'MIN_NUMBER', Math.abs(v), where, true);
     } else if (v && typeof v === 'object') {
         const keys = Object.keys(v);
         see('entries of a list or record', INTAKE, 'MAX_LIST', keys.length, where);

@@ -26,43 +26,55 @@ const args = process.argv.slice(2), option = (name, or) => { const i = args.inde
 const flag = name => { const i = args.indexOf(name); return i >= 0 && !!args.splice(i, 1); };
 const SEED = option('--seed', '1'), COUNT = option('--count', '3'), AT = option('--at'), LATE = option('--late'), IDS = option('--ids'), JOBS = Number(option('--jobs', 2)), MEASURE = flag('--measure'), LOAD_ONLY = flag('--load-only'), NO_DISPLAY = flag('--no-display'), DRAW = Number(option('--draw', 0)), WANTED = option('--moments'), JOINED = Number(option('--joined', 0));
 const [NATIVE, WASM, DIR, ...SCENES] = args, tool = f => path.join(import.meta.dirname, f);
+/** The scenes that the seed draws after those: one in which there is nothing to join at hands its place on. */
+let more = [];
 if (DRAW) {
     const all = tool('../scenes'), named = new Set(SCENES.map(s => path.basename(s))), by = f => createHash('sha256').update(`${SEED} ${f}`).digest('hex');
-    SCENES.push(...fs.readdirSync(all).filter(f => f.endsWith('.json') && !named.has(f)).map(f => [by(f), f]).sort().slice(0, DRAW).map(([, f]) => path.join(all, f)));
+    more = fs.readdirSync(all).filter(f => f.endsWith('.json') && !named.has(f)).map(f => [by(f), f]).sort().map(([, f]) => path.join(all, f));
+    SCENES.push(...more.splice(0, DRAW));
 }
 if (!SCENES.length) { console.error('usage: see the head of scene_baselines.mjs'); process.exit(2); }
 fs.mkdirSync(DIR, { recursive: true });
 const rows = [], problems = [], together = [], still = [], few = [], met = new Map();
 const letPass = new LetPass();
 let inFlight = 0;
-const tickOf = r => Number(r.from.match(/\d+/)[0]);
+// (`genesis`: the room by its log alone, where a scene is what `makeSystem` makes and no more: `natural`.)
+const tickOf = r => Number(r.from.match(/\d+/)?.[0] ?? 0);
 let could = 0, joiners = 0, shown = 0, texts = 0, followed = 0, toFollow = 0;
-await pool(JOBS, SCENES.map(scene => ({ go: async () => {
+const NAMED = SCENES.length - DRAW;
+await pool(JOBS, SCENES.map((first, k) => ({ go: async function play(_, scene = first) {
     const name = path.basename(scene, '.json'), room = path.join(DIR, `${name}.room`), scratch = path.join(DIR, name);
     fs.rmSync(scratch, { recursive: true, force: true });
     const made = await run('node', [tool('scene_room.mjs'), scene, room, '--seed', SEED, '--count', COUNT, ...(AT ? ['--at', AT] : []), ...(IDS ? ['--ids', IDS] : [])]).done;
-    if (['ships', 'flying', 'births'].includes(AT) && /baselines of \s*$/.test(made.text.trimEnd() + ' ')) { console.error(made.text.trim()); return; }
+    if (['ships', 'flying', 'births'].includes(AT) && /baselines of \s*$/.test(made.text.trimEnd() + ' ')) {
+        console.error(made.text.trim());
+        return k >= NAMED && more.length ? play(_, more.shift()) : undefined;
+    }
     if (made.code !== 0) { problems.push(`${name}: TS makes no room of it: ${made.text.trim().slice(-400)}`); return; }
-    const { code, text } = await run('node', [tool('replay_rooms.mjs'), NATIVE, scratch, '--baselines', 'all', '--no-genesis', '--keep', room]).done;
+    const { code, text } = await run('node', [tool('replay_rooms.mjs'), NATIVE, scratch, '--baselines', 'all', ...(JSON.parse(fs.readFileSync(scene)).natural ? [] : ['--no-genesis']), '--keep', room]).done;
     const here = text.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
     rows.push(...here);
     if (code !== 0 || !here.length) problems.push(`the replay of ${name} broke off (${code}): ${text.slice(-300)}`);
+    // (Which data it was played on, by the replay's own word.)
+    for (const r of here) if (!r.failed && r.set !== (process.env.NOVA_LOCAL_DATA ?? 'synthetic')) problems.push(`WRONG DATA: ${name} was played on ${r.set}`);
     const { moments = {} } = AT === 'flying' ? v8.deserialize(fs.readFileSync(room)) : {};
     for (const r of here) if (r.first === 'matched') for (const what of moments[tickOf(r)] ?? []) met.set(what, (met.get(what) ?? new Set()).add(name));
     // (One after the other: the scenes are what goes side by side.)
-    for (const r of here.filter(r => r.base && !LOAD_ONLY)) for (const c of checksOf(r, NATIVE, WASM, { problems, late: SEED, share: LATE })) await c.go();
+    for (const r of here.filter(r => r.base && !LOAD_ONLY)) for (const c of checksOf(r, NATIVE, WASM, { problems, late: SEED, share: LATE, start: tickOf(r) === 0, ...(r.from === 'genesis' && r.whole && !NO_DISPLAY ? { display: room } : {}) })) await c.go();
     // (All of them on one set of tables.)
     const all = here.filter(r => r.base).flatMap(r => ['bundle', 'inputs'].map(x => `${r.base}.${x}.json`));
     if (all.length && !LOAD_ONLY) {
         const { code, text } = await run('node', [tool('apart.mjs'), NATIVE, WASM, ...all]).done;
         if (code !== 0) problems.push(`the joiners of ${name} on one set of tables: ${text.trim().slice(-600)}`);
-        joiners += all.length / 2;
-        const told = NO_DISPLAY ? undefined : await run('node', [tool('display_texts.mjs'), '--any', WASM, ...all.filter((_, k) => k % 2 === 0)]).done;
+        // (Nobody was sent the room that begins by its log: there is no baseline to hold the display against. Its frames are compared above, bench/bridge/check.mjs.)
+        const sent = here.filter(r => r.base && r.from !== 'genesis').map(r => `${r.base}.bundle.json`);
+        joiners += sent.length;
+        const told = NO_DISPLAY || !sent.length ? undefined : await run('node', [tool('display_texts.mjs'), '--any', WASM, ...sent]).done;
         const [, n, t] = told?.text.match(/OK: (\d+) rooms, \d+ values and (\d+) texts/) ?? [];
         if (told?.code === 0) { shown += +n; texts += +t; } else if (told) problems.push(`what the display is told of the joiners of ${name}: ${told.text.trim().slice(0, 600)}`);
     }
     // (Those that nothing was taken out of are of one room.)
-    const whole = here.filter(r => r.base && r.first === 'matched');
+    const whole = here.filter(r => r.base && r.first === 'matched' && r.from !== 'genesis');
     if (!LOAD_ONLY) could += here.filter(r => r.base).reduce((n, r) => n + (JSON.parse(fs.readFileSync(`${r.base}.inputs.json`, 'utf8')).records ?? []).length, 0);
     if (whole.length < 2) few.push(name);
     else if (!LOAD_ONLY) {
@@ -117,5 +129,5 @@ else if (!LOAD_ONLY) {
     if (followed !== toFollow) problems.push(`a display that followed was compared at ${followed} of ${toFollow} later baselines`);
     if (shown !== joiners || joiners && !texts) problems.push(`what the display is told was checked of ${shown} of ${joiners} joiners, ${texts} texts`);
 }
-console.log(problems.length ? `\n## Not passed (seed ${SEED})\n\n${problems.map(p => `- ${p}`).join('\n')}` : `\nPassed: ${rows.length} baselines of ${SCENES.length} scenes, seed ${SEED}.`);
+console.log(problems.length ? `\n## Not passed (seed ${SEED})\n\n${problems.map(p => `- ${p}`).join('\n')}` : `\nPassed: ${rows.length} baselines of ${SCENES.length} scenes, seed ${SEED}${process.env.NOVA_LOCAL_DATA ? `, ${rows.filter(r => r.set === process.env.NOVA_LOCAL_DATA).length} of them played on '${process.env.NOVA_LOCAL_DATA}'` : ''}.`);
 process.exit(problems.length ? 1 : 0);

@@ -1229,6 +1229,66 @@ fn a_baseline_and_a_genesis() {
     }
 }
 
+/// TS makes no stellar without its data and no rock without its picture: such a room is refused as it is loaded, and not in its first step.
+#[test]
+fn a_thing_without_what_it_is_made_with() {
+    let said = |scene: &str, kind: &str, gone: &[&str]| {
+        let mut b = fixture::good(scene).bundle;
+        // (An armed one is refused for its guns' sake.)
+        let one = b["statics"].as_array_mut().unwrap().iter_mut().find(|s| s["components"][kind].is_object() && s["components"]["WeaponsStateComponent"].is_null()).unwrap();
+        for k in gone { one["components"].as_object_mut().unwrap().remove(*k).unwrap(); }
+        load_bundle(&b.to_string()).err().unwrap_or_default()
+    };
+    let (stepped, unstepped) = (["PlanetData", "AnimationComponent"], ["PlanetData", "AnimationComponent", "ProjectileFireTime"]);
+    for gone in [&stepped[..], &unstepped] {
+        assert!(said("pilot_derelicts", "Planet", gone).contains("a Planet without PlanetData"), "{gone:?}");
+    }
+    assert!(said("pilot_derelicts", "Planet", &["PlanetData"]).contains("an AnimationComponent without PlanetData"));
+    assert!(said("asteroid_mining", "Asteroid", &["AnimationComponent"]).contains("a rock without AnimationComponent"));
+    assert_eq!(said("asteroid_mining", "Asteroid", &[]), "");
+    // (A baseline has it as a list.)
+    let mut b = fixture::good("join_tractor").bundle;
+    let has = |e: &serde_json::Value, k: &str| e["components"].as_array().unwrap().iter().any(|c| c[0] == k);
+    let rock = b["baseline"]["entities"].as_array_mut().unwrap().iter_mut().find(|e| has(e, "Asteroid")).unwrap();
+    rock["components"].as_array_mut().unwrap().retain(|c| c[0] != "AnimationComponent");
+    assert!(load_bundle(&b.to_string()).err().unwrap_or_default().contains("a rock without AnimationComponent"));
+}
+
+/// The first step gives a stellar its clock, its picture and the state of its guns, whichever of them it is without.
+#[test]
+fn a_stellar_that_nobody_has_stepped() {
+    let g = fixture::good("pilot_derelicts");
+    let planet = g.bundle["statics"].as_array().unwrap().iter().position(|s| s["components"]["PlanetData"].is_object()).unwrap();
+    let digests = |gone: &[&str]| {
+        let mut b = g.bundle.clone();
+        for k in gone { b["statics"][planet]["components"].as_object_mut().unwrap().remove(*k).unwrap(); }
+        let mut s = load_bundle(&b.to_string()).unwrap();
+        let before = sim::digest::digest(&s.world, &s.data);
+        sim::step_raw(&mut s.world, &s.data);
+        assert!(s.world.entities.iter().all(|e| e.c.create_time.is_some()));
+        (before, sim::digest::digest(&s.world, &s.data))
+    };
+    let whole = digests(&[]);
+    let (before, after) = digests(&["AnimationComponent"]);
+    assert!(before != whole.0 && after == whole.1);
+    // (Its clock is another then: that of this step.)
+    let (before, after) = digests(&["ProjectileFireTime"]);
+    assert!(before != whole.0 && after != whole.1);
+    assert_eq!(digests(&["AnimationComponent", "ProjectileFireTime"]).1, after);
+    // An armed one has no WeaponsComponent before that step, which no digest tells.
+    let mut b = fixture::good("player_tribute").bundle.clone();
+    let armed = |b: &mut serde_json::Value| b["statics"].as_array_mut().unwrap().iter_mut().filter(|s| s["components"]["WeaponsStateComponent"].is_array()).map(|s| {
+        for k in ["AnimationComponent", "ProjectileFireTime", "WeaponsComponent"] { s["components"].as_object_mut().unwrap().remove(k).unwrap(); }
+    }).count();
+    assert!(armed(&mut b) > 0);
+    let mut s = load_bundle(&b.to_string()).unwrap();
+    let guns = |w: &sim::world::World| w.entities.iter().filter(|e| e.c.ship.is_none()).filter_map(|e| e.c.parts).map(|h| w.ship_parts.get(h).weapons_local.is_some()).collect::<Vec<_>>();
+    let before = guns(&s.world);
+    assert!(!before.is_empty() && before.iter().all(|g| !g), "{before:?}");
+    sim::step_raw(&mut s.world, &s.data);
+    assert!(guns(&s.world).iter().all(|g| *g));
+}
+
 /// The whole bundle, or what the load takes apart of it, is a text, a number, a flag, null or a list: refused, as anything else that is wrong. (An index into a
 /// `&mut Value` that is no object is a panic.) So of a dump, which has a genesis.
 #[test]
