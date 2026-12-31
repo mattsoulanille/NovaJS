@@ -16,7 +16,7 @@ import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
-import { SimulationBridgeHost } from './simulation_bridge_host.js';
+import { newHost } from './host_for_specs.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 
 /**
@@ -53,7 +53,7 @@ describe('Room speed vote integration (#371)', () => {
         systemId ??= [...ids.System].sort()[0]!;
         const world = await makeSystem(systemId, gameData, 'worker', { npcs: false });
         world.resources.set(CommunicatorResource, comms.get(peerId)!);
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const serializer = world.resources.get(SerializerResource)!;
         const client = new SimulationBridgeClient(host, serializer);
         return { world, host, client, systemId };

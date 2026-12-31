@@ -27,6 +27,7 @@ import { unwrapRollbackMessage } from './rollback_protocol.js';
 import { RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
+import { newHost } from './host_for_specs.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 import { SocketMessage } from './socket_message.js';
@@ -139,7 +140,7 @@ describe('Room spawn bits (#140)', () => {
         if (communicator) {
             world.resources.set(CommunicatorResource, communicator);
         }
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const client = new SimulationBridgeClient(host,
             world.resources.get(SerializerResource)!);
         return { world, host, client };
@@ -188,7 +189,7 @@ describe('Room spawn bits (#140)', () => {
                 const gameData = await getSyntheticGameData();
                 const world = await makeSystem(SYNTHETIC.systems.thessaly,
                     gameData, 'worker');
-                const host = new SimulationBridgeHost(world, gameData);
+                const host = await newHost(world, gameData);
                 const client = new SimulationBridgeClient(host,
                     world.resources.get(SerializerResource)!);
                 const genesis = JSON.stringify(spawnerOf(world));

@@ -55,6 +55,7 @@ import { unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.
 import { DesyncInfo, RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
+import { newHost } from './host_for_specs.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 import { SocketChannelClient } from './socket_channel_client.js';
@@ -432,7 +433,7 @@ describe('a socket reconnect mid-game (#354)', () => {
         const world = await makeSystem(SYSTEM, gameData, 'worker', { npcs });
         const worker = workerView(room, forwardIdentity);
         world.resources.set(CommunicatorResource, worker);
-        const host = new SimulationBridgeHost(world, gameData, hostOptions);
+        const host = await newHost(world, gameData, hostOptions);
         const serializer = world.resources.get(SerializerResource)!;
         const client = new SimulationBridgeClient(host, serializer);
         expect(await host.joinRoom()).toBeTrue();

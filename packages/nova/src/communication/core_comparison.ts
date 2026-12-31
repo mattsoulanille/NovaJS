@@ -110,7 +110,10 @@ const HOST_SEED = 11;
 
 /** `value` as JSON, whatever order its keys were made in. */
 function canonical(value: unknown): string {
-    return JSON.stringify(value, (_key, inner: unknown) => {
+    return JSON.stringify(value, (key, inner: unknown) => {
+        if (key === 'components' && Array.isArray(inner)) {
+            return byName(inner as [string, ...unknown[]][]);
+        }
         if (typeof inner === 'number') {
             // (JSON has none of these.)
             return Object.is(inner, -0) ? '-0' : Number.isFinite(inner) ? inner : String(inner);
@@ -122,7 +125,8 @@ function canonical(value: unknown): string {
 }
 
 /** Rows by the name they begin with, where their order says nothing: the
- * components of an entity, the changes of a frame. */
+ * components of an entity (each is set by itself, and the digest sorts them),
+ * the changes of a frame. */
 function byName<Row extends readonly [string, ...unknown[]]>(rows: readonly Row[]): Row[] {
     return [...rows].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
 }
@@ -187,7 +191,8 @@ function joinRequestId(message: unknown): string | undefined {
 export class FeedRecorder {
     readonly feed: HostFeed;
 
-    constructor(private readonly communicator: MockCommunicator,
+    constructor(private readonly communicator: Pick<MockCommunicator,
+        'uuid' | 'messages' | 'connected' | 'sendMessage'>,
         direct?: Subject<{ source: string, bytes: Uint8Array }>, zeroTimerMs = 0) {
         this.feed = {
             start: performance.now(), uuid: communicator.uuid,
@@ -260,7 +265,8 @@ export class FeedRecorder {
         return new Proxy(host, {
             get: (target, property) => {
                 const value: unknown = Reflect.get(target, property, target);
-                if (typeof value !== 'function') {
+                // (A spec's spy is set on the host itself, and wants to be found.)
+                if (typeof value !== 'function' || Object.hasOwn(target, property)) {
                     return value;
                 }
                 return (...args: unknown[]): unknown => {
@@ -551,8 +557,8 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
         encodedEntity: (result, [uuid]) => row('encodedEntity', [uuid, result && {
             ...result as EncodedEntity,
             // (An engine may lack those, simulation_core.ts.)
-            components: byName((result as EncodedEntity).components
-                .filter(([name]) => !PEER_LOCAL_COMPONENTS.has(name))),
+            components: [...(result as EncodedEntity).components]
+                .filter(([name]) => !PEER_LOCAL_COMPONENTS.has(name)),
         }]),
         checkpoints: result => {
             if (states) {
@@ -632,8 +638,7 @@ export async function playFeed(feed: HostFeed,
                 row('event', event);
             }
             row('frame', { ...rest, events: rest.events.length,
-                added: rest.added.map(([uuid, entity]) => [uuid,
-                    { ...entity, components: byName(entity.components) }]),
+                removed: [...rest.removed].sort(),
                 changed: byName(rest.changed).map(([uuid, delta]) => [uuid, {
                     ...delta, changed: byName(delta.changed),
                     removed: [...delta.removed].sort() }]),

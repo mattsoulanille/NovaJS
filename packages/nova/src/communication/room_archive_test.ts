@@ -20,6 +20,7 @@ import { unwrapRollbackMessage } from './rollback_protocol.js';
 import { RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
+import { newHost } from './host_for_specs.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { applyInputRecords, InputRecord, loadInputRecordsGameData } from './simulation_input.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
@@ -203,7 +204,7 @@ describe('RoomArchive chunked update', () => {
         const world = await makeSystem(await systemId(), gameData, 'worker',
             { npcs: false });
         world.resources.set(CommunicatorResource, comms.get('a')!);
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const client = new SimulationBridgeClient(host,
             world.resources.get(SerializerResource)!);
         const ids = await gameData.ids;
@@ -508,7 +509,7 @@ describe('RoomArchive quarantine after a partial tick (#396)', () => {
         const world = await makeSystem(await systemId(), gameData, 'worker',
             { npcs: true });
         world.resources.set(CommunicatorResource, comms.get(peerId)!);
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const client = new SimulationBridgeClient(host,
             world.resources.get(SerializerResource)!);
         return { world, host, client };

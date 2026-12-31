@@ -17,6 +17,7 @@ import { RoomArchive } from './room_archive.js';
 import { DesyncDump, InputRecord, unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
 import { MAX_UNCONFIRMED_TICKS, SimulationBridgeHost } from './simulation_bridge_host.js';
+import { newHost } from './host_for_specs.js';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 
@@ -65,7 +66,7 @@ describe('Input-driven rooms', () => {
         systemId ??= [...ids.System].sort()[0]!;
         const world = await makeSystem(systemId, gameData, 'worker', { npcs });
         world.resources.set(CommunicatorResource, comms.get(peerId)!);
-        const host = new HostClass(world, gameData, options);
+        const host = await newHost(world, gameData, options, HostClass);
         const serializer = world.resources.get(
             (await import('nova_ecs/plugins/serializer_plugin')).SerializerResource)!;
         const client = new SimulationBridgeClient(host, serializer);

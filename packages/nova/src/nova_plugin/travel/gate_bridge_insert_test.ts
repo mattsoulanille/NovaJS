@@ -6,7 +6,7 @@ import { SerializerResource } from "nova_ecs/plugins/serializer_plugin";
 import { getSyntheticGameData } from "../../communication/simulation_test_fixture.js";
 import { SYNTHETIC } from "novaparse/synthetic/universe";
 import { SimulationBridgeClient } from "../../communication/simulation_bridge_client.js";
-import { SimulationBridgeHost } from "../../communication/simulation_bridge_host.js";
+import { newHost } from "../../communication/host_for_specs.js";
 import { makeShip } from "../ship/index.js";
 import { makeSystem } from "../make_system.js";
 import { completeEntity } from "../spawn/index.js";
@@ -29,7 +29,7 @@ describe('gate arrival through the bridge insertion path', () => {
             undefined, { npcs: false });
         world.resources.set(CommunicatorResource, new MockCommunicator("server"));
         const serializer = world.resources.get(SerializerResource)!;
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const client = new SimulationBridgeClient(host, serializer);
 
         const shipData = await gameData.data.Ship.get([...ids.Ship].sort()[0]!);

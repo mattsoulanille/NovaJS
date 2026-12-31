@@ -24,7 +24,7 @@ import { parseRoomSeedSetting } from '../nova_plugin/server_plugin.js';
 import { RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
-import { SimulationBridgeHost } from './simulation_bridge_host.js';
+import { newHost } from './host_for_specs.js';
 import { applyInputRecords, InputRecordType } from './simulation_input.js';
 import { isLeft, isRight } from 'fp-ts/lib/Either.js';
 import {
@@ -558,7 +558,7 @@ describe('Room seed (#140: a fresh population per room instance)', () => {
                 .concat(comms.has(id) ? [] : [id]));
             const world = await makeSystem(systemId, gameData, 'worker');
             world.resources.set(CommunicatorResource, comms.get(id)!);
-            const host = new SimulationBridgeHost(world, gameData);
+            const host = await newHost(world, gameData);
             const client = new SimulationBridgeClient(host,
                 world.resources.get(SerializerResource)!);
             const genesisHash = hash(world);
