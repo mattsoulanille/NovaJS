@@ -17,8 +17,8 @@ import { loadWasmEngine } from './wasm_engine.mjs';
 import { draws } from './late_room.mjs';
 import { isOfTs } from './refused_alone.mjs';
 import { overwrite } from './display.mjs';
-import { Decoder } from '../bench/bridge/decode.mjs';
-import { componentNames, copyMessage } from '../bench/bridge/worker_side.mjs';
+import { FrameDecoder } from 'nova/dist/src/rust_engine/frame_decoder.js';
+import { componentNames, copyMessage } from 'nova/dist/src/rust_engine/frame_message.js';
 import { canon, entityText, eventText, sha, shotsText, timeText } from './kept_ref.mjs';
 
 const args = process.argv.slice(2), opt = (n, d) => { const i = args.indexOf(n); return i < 0 ? d : args.splice(i, 2)[1]; }, flag = n => { const i = args.indexOf(n); return i >= 0 && !!args.splice(i, 1); };
@@ -92,7 +92,9 @@ async function states(r, n) {
 }
 
 class Shown {
-    constructor(e) { this.x = e.exports; this.decoder = new Decoder(componentNames(this.x), id => id); this.entities = new Map(); }
+    constructor(e) { this.x = e.exports; this.decoder = new FrameDecoder(componentNames(this.x), id => id); this.entities = new Map(); this.over = false; }
+    /** The engine forgets what it has told: its next message has everything, and replaces what is here. */
+    startOver() { this.x.bridge_reset(); this.over = true; }
     tell(between) {
         const out = this.x.bridge_encode();
         if (out === 0) copyMessage(this.x, out);
@@ -100,7 +102,7 @@ class Shown {
         const f = this.decoder.decode(copyMessage(this.x, out)), idle = [];
         for (const u of f.removed) if (!this.entities.delete(u)) throw new Error(`${u} is taken from the display, which does not have it`);
         for (const [u, { name, components }] of f.added) {
-            if (this.entities.has(u)) throw new Error(`${u} is added, and the display has it`);
+            if (this.entities.has(u) && !this.over) throw new Error(`${u} is added, and the display has it`);
             this.entities.set(u, { name, components: new Map(components) });
         }
         for (const [u, c] of f.changed) {
@@ -110,6 +112,7 @@ class Shown {
             for (const [k, v] of c.changed) { if (e.components.has(k) && canon(e.components.get(k)) === canon(v)) idle.push(`${u} ${k}`); e.components.set(k, v); }
             for (const k of c.removed) if (!e.components.delete(k)) throw new Error(`${k} is taken from ${u}, which has none in the display`);
         }
+        this.over = false;
         return { ...f, idle };
     }
 }
@@ -190,13 +193,13 @@ async function play(r) {
     shown = new Shown(eng);
     const forgets = FULL ? 0.001 : pick([0.12, 0.12, 0.005]);
     const FRAMES = pick([0.9, 0.55, 0.3, 0.1]);
-    let expect = [], on = true, freed = false, lastTold = 0, given = false;
-    x.bridge_events(1);
+    /** What the next message has to tell: [tick, event]. `lastTold`: up to there the display has had them (simulation_bridge_host.ts `eventsForwardedThrough`). */
+    let expect = [], freed = false, lastTold = 0, given = false;
+    const T0 = JSON.parse(r.ref[0].time)[3], listen = () => eng.call('bridge_events_after', T0 + lastTold);
     /** slot -> tick, of the true states. */
     const held = new Map(), aside = new Set();
     let floor = 0, seenAt = -1;
     const save = t => { eng.call('snapshot', t % RING); held.set(t % RING, t); aside.delete(t % RING); ringNow = held.size; };
-    const events = want => { if (want !== on) { x.bridge_events(want ? 1 : 0); on = want; } };
     const look = (t, when) => {
         const got = x.digest() >>> 0;
         must(got === r.ref[t].digest, () => `${when}: digest at tick ${t}: TS ${r.ref[t].digest}, wasm ${got}`);
@@ -227,25 +230,34 @@ async function play(r) {
         must(timeText(f.time) === ref.time, () => `tick ${t}: the time ${timeText(f.time)}, TS ${ref.time}`);
         const place = new Map(want.map(([u], k) => [u, k])), order = f.added.map(([u]) => place.get(u));
         must(order.every((p, k) => !k || order[k - 1] < p), () => `tick ${t}: added in another order than the world's`);
-        must(evs.join('\n') === expect.join('\n'), () => `tick ${t}: events\n${evs.join('\n')}\n  TS:\n${expect.join('\n')}`);
+        must(evs.join('\n') === expect.map(e => e[1]).join('\n'), () => `tick ${t}: events\n${evs.join('\n')}\n  TS:\n${expect.map(e => e[1]).join('\n')}`);
         must(anew || !f.idle.length, () => `tick ${t}: told though unchanged: ${f.idle.slice(0, 5)}`);
         count['events'] = (count['events'] ?? 0) + evs.length; count['entities told'] = (count['entities told'] ?? 0) + want.length; count['shots told'] = (count['shots told'] ?? 0) + ref.nShots;
         expect = [];
     };
-    const step = (t, first) => {
+    const step = t => {
         // Tick t -> t + 1, truly.
-        events(first || (t + 1 > lastTold && odds(0.5)));
+        listen();
+        let had = 0;
         save(t);
         const said = tick(eng, r, t);
         must(said === alone[t + 1].said, () => `tick ${t}: its inputs: ${said}, alone ${alone[t + 1].said}`);
         if (odds(0.02)) { half = true; refusal(r); half = false; }
-        if (odds(0.02)) { shown.tell(); op('told within a tick'); evsWithin(t); }
+        if (odds(0.02)) { had = within(t); op('told within a tick'); }
         eng.step();
         ticks++;
-        if (on) expect.push(...r.ref[t + 1].events);
+        if (t + 1 > lastTold) expect.push(...r.ref[t + 1].events.slice(had).map(e => [t + 1, e]));
     };
-    // (A message within a tick takes the events that waited.)
-    const evsWithin = () => { expect = []; };
+    /** A message between a tick's inputs and its step takes the events that waited, and those of the inputs, which are of no tick yet. How many of these. */
+    const within = t => {
+        const evs = shown.tell().events, early = evs.filter(e => e.tick === undefined).map(eventText), before = evs.filter(e => e.tick !== undefined).map(eventText);
+        const noTick = e => canon(JSON.parse(e).with(1, null));
+        must(before.join('\n') === expect.map(e => e[1]).join('\n'), () => `within tick ${t}: events\n${before.join('\n')}\n  TS:\n${expect.map(e => e[1]).join('\n')}`);
+        must(early.join('\n') === r.ref[t + 1].events.slice(0, early.length).map(noTick).join('\n'), () => `within tick ${t}: events of its inputs\n${early.join('\n')}\n  TS:\n${r.ref[t + 1].events.join('\n')}`);
+        count['events of inputs told before their tick'] = (count['events of inputs told before their tick'] ?? 0) + early.length;
+        expect = [];
+        return early.length;
+    };
     const churn = () => { op('memory written over'); overwrite(x, 1500, m => int(0, m - 1)); };
     look(0, 'at the load');
     if (odds(0.8)) tell(0);
@@ -263,6 +275,7 @@ async function play(r) {
     const back = to => {
         const slot = [...held].find(([, t]) => t === to)[0], wasAside = aside.has(slot);
         eng.call('restore', slot);
+        expect = expect.filter(e => e[0] <= to);
         for (const [s, t] of held) if (s !== slot && (wasAside || t > to)) aside.add(s);
         aside.delete(slot);
     };
@@ -272,7 +285,7 @@ async function play(r) {
     const voids = () => {
         if (!x.void_next || !odds(0.15)) return;
         for (let k = int(1, 3); k; k--) {
-            events(odds(0.7));
+            listen();
             if (odds(0.5)) save(t);
             tick(eng, r, t);
             if (odds(0.2)) { shown.tell(); expect = []; op('told within a tick that is void'); }
@@ -287,7 +300,8 @@ async function play(r) {
     };
     while (t < end) {
         voids();
-        step(t, t + 1 > (r.high ?? 0)); r.high = Math.max(r.high ?? 0, ++t);
+        step(t);
+        t++;
         look(t, 'on');
         if (PLAIN) { tell(t); continue; }
         // What happens before the next frame.
@@ -304,7 +318,9 @@ async function play(r) {
                     back(to);
                     must((x.digest() >>> 0) === r.ref[to].digest, () => `restored to ${to}`);
                     eng.call('snapshot', 511); // (the anchor: it is no part of the ring)
-                    events(false);
+                    // (The display may hear the events of this way: of those ticks it is then told no others.)
+                    const heard = odds(0.5);
+                    if (heard) { count['ways given up whose events are heard'] = (count['ways given up whose events are heard'] ?? 0) + 1; listen(); } else x.bridge_events(0);
                     let log = r.records;
                     if (kind === 'late') log = r.records.filter(q => q.tick < to || odds(0.4));
                     if (kind === 'broken') log = r.records.map(q => q.tick >= to && odds(0.6) ? broken(q) : q);
@@ -317,7 +333,7 @@ async function play(r) {
                         if (r.inputs.ships.length) eng.applyFrame(kind === 'guess' && odds(0.5) ? frames[int(0, frames.length - 1)] : frames[Math.max(0, to - 1)]);
                         if (kind !== 'guess' || odds(0.5)) x.apply_player_records(u);
                         if (x.step()) op('a void tick', eng.why().slice(0, 80));
-                        if (odds(0.2)) { shown.tell(); expect = []; }
+                        if (odds(0.2)) { shown.tell(); expect = []; if (heard) { lastTold = Math.max(lastTold, u + 1); listen(); } }
                         if (odds(0.03)) shownForget();
                     }
                     if (odds(0.3)) { shown.tell(); expect = []; op('told of a way given up'); }
@@ -330,14 +346,14 @@ async function play(r) {
                     op(`back over ${kind}`, `${t} to ${to}`);
                 } else { back(to); op('back', `${t} to ${to}`); }
                 const again = t;
-                for (let u = to; u < again; u++) { step(u, false); look(u + 1, 'again'); if (odds(0.03)) tell(u + 1); }
+                for (let u = to; u < again; u++) { step(u); look(u + 1, 'again'); if (odds(0.03)) tell(u + 1); }
             }
         }
         if (odds(0.02)) refusal(r);
         if (odds(0.02)) { const o = room(pick(names)); eng.loadTables(o.tables); tablesNow = o.tables; op('tables for others'); look(t, 'other tables'); }
         if (odds(0.02)) { let took = true; try { eng.loadInputs(pick(['', '{', '{"ships":[],"frames":[],"records":[{"tick":1}]}', '[]', r.log([...r.records, { tick: 1e9, peerId: 'nobody', seq: 0 }])])); } catch (e) { if (e instanceof WebAssembly.RuntimeError) throw e; took = false; } must(!took, 'a log that was to be refused'); freed = true; op('refused log'); look(t, 'refused log'); }
         if (odds(0.03)) churn();
-        if (odds(0.03)) { x.bridge_reset(); shown = new Shown(eng); expect = []; seenAt = -1; op('bridge_reset'); }
+        if (odds(0.03)) { if (odds(0.5)) { x.bridge_reset(); shown = new Shown(eng); seenAt = -1; op('bridge_reset'); } else { shown.startOver(); op('bridge_reset for the same display'); } }
         // The frame, or none.
         if (odds(FRAMES)) {
             tell(t, odds(FULL ? 0.001 : 0.1) ? () => { forget(t); churn(); } : undefined);
@@ -370,7 +386,6 @@ const order = [];
 for (; rooms < ROOMS && (Date.now() - began) / 1000 < SECONDS; rooms++) {
     // Mostly one more on the same tables, if there is one near.
     const near = [...cache.values()].filter(r => r.tables === tablesNow).map(r => r.name), name = near.length > 1 && odds(0.5) ? pick(near) : pick(names), r = room(name);
-    r.high = 0;
     order.push(name);
     try { await play(r); } catch (e) {
         failed = `room ${rooms} (${name}): ${e.message}${e instanceof Unlike ? '' : `\n${e.stack}`}\n  the last it did: ${did.slice(-25).join('; ')}\n  rooms before: ${order.slice(-6).join(', ')}`;

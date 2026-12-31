@@ -783,13 +783,15 @@ pub fn roll_repair_time(status: &crate::groups::SlotTable<ShipStatus>, c: &Compo
 /// ShipDisableSystem's self-repair (after the exploding and re-armored
 /// checks): `repairAt` due -> armor to `repairedArmor`, Disabled removed.
 /// (ShipRepairedEvent goes to pilots only: none.)
-pub fn self_repair(c: &mut Components, d: Disabled, now: f64, fraction: f64) {
-    let Some(at) = d.repair_at() else { return };
-    if now >= at {
+/// Whether it did.
+pub fn self_repair(c: &mut Components, d: Disabled, now: f64, fraction: f64) -> bool {
+    let due = d.repair_at().is_some_and(|at| now >= at);
+    if due {
         let a = c.armor.as_mut().expect("ShipDisableSystem: Armor");
         a.current = m::js_min(a.max, (fraction + 0.01) * a.max);
         c.disabled = None;
     }
+    due
 }
 
 /// The ship stage's step: the combat2 stage's order

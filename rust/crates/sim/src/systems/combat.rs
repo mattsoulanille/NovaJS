@@ -535,7 +535,7 @@ fn detonate(w: &mut World, data: &Data, shot: &Shot, other: Uuid, end: crate::sy
     crate::systems::weapons::fire_subs(w, data, shot.weapon, shot.uuid, end, None);
     let c = delete_entity(w, data, shot.uuid).expect("detonate: the shot exists");
     debug_assert!(c.movement.is_some());
-    w.events.push(Event::ProjectileExplode { shot_uuid: shot.uuid, shot: c, other });
+    crate::outbox::emit(w, Event::ProjectileExplode { shot_uuid: shot.uuid, shot: c, other });
 }
 
 /// TS `ProjectileCollisionSystem` (CollisionEvent handler; requires
@@ -1232,7 +1232,7 @@ fn damage_system_at(w: &mut World, data: &Data, target: Uuid, i: usize, ev: Dama
         zero = armor.current == 0.0;
     }
     if zero {
-        w.events.push(Event::ZeroArmor { target, time });
+        crate::outbox::emit(w, Event::ZeroArmor { target, time });
     }
 }
 
@@ -1408,8 +1408,6 @@ pub(crate) fn ship_disable_at(w: &mut World, data: &Data, i: usize) {
         let fraction = data.ship_disable_fraction[ship as usize];
         match c.disabled {
             None => {
-                // (ControlledBy, PlayerEscort: only which events tell the
-                // client of it.)
                 if !is_below_disable_threshold(armor, fraction) {
                     return;
                 }
@@ -1422,14 +1420,19 @@ pub(crate) fn ship_disable_at(w: &mut World, data: &Data, i: usize) {
                 ));
                 // Disabling drops the cloak (combat2 stage): the state flips,
                 // `since` is NOT stamped.
-                if let Some(h) = c.status {
-                    if let Some(a) = ship_status.get_mut(h).cloak_active.as_mut() {
-                        if a.active {
-                            a.active = false;
-                        }
-                    }
+                let cloak = c.status.and_then(|h| ship_status.get_mut(h).cloak_active.as_mut()).filter(|a| a.active);
+                let cloaked = cloak.map(|a| a.active = false).is_some();
+                let uuid = entities[i].uuid;
+                if crate::systems::player::is_controlled(w, uuid) {
+                    // A jump that has not left yet collapses (JumpDisableCancelSystem).
+                    let jump = w.group::<crate::groups::TravelState>(&w.entities[i].c).and_then(|t| t.jump);
+                    crate::outbox::tell(w, "ShipDisabledEvent", Some(&[uuid]), |r, _|
+                        if jump.is_some_and(|j| j.stage != crate::systems::travel::JumpStage::Arriving) { r.flag("jumpCollapsed", true) });
                 }
                 crate::systems::player_escorts::pool::escort_disabled(w, data, i); // player-escorts-track hook
+                if cloaked {
+                    crate::outbox::player_sound(w, uuid, crate::systems::cloak::CLOAK_OFF_SOUND);
+                }
             }
             Some(d) => {
                 // `disabled.hulk` (ai2 stage).
@@ -1443,7 +1446,12 @@ pub(crate) fn ship_disable_at(w: &mut World, data: &Data, i: usize) {
                     c.disabled = None;
                     return;
                 }
-                crate::systems::ship::self_repair(c, d, w.time.time, fraction); // ship-track hook
+                if crate::systems::ship::self_repair(c, d, w.time.time, fraction) { // ship-track hook
+                    let uuid = entities[i].uuid;
+                    if crate::systems::player::is_controlled(w, uuid) {
+                        crate::outbox::tell(w, "ShipRepairedEvent", Some(&[uuid]), |_, _| {});
+                    }
+                }
             }
         }
     }
@@ -1495,12 +1503,12 @@ pub(crate) fn disabled_movement_at(c: &mut Components, delta_s: f64) {
 /// time has passed.
 pub fn exploding_finished_system(w: &mut World) {
     let time = w.time.time;
-    for &k in &w.kinds.ships {
-        let k = k as usize;
+    for s in 0..w.kinds.ships.len() {
+        let k = w.kinds.ships[s] as usize;
         if let Some(end) = w.entities[k].c.exploding {
             if end < time {
                 let target = w.entities[k].uuid;
-                w.events.push(Event::Death { target, time });
+                crate::outbox::emit(w, Event::Death { target, time });
             }
         }
     }
@@ -1605,7 +1613,6 @@ pub fn drain_events(w: &mut World, data: &Data) {
             // handled slot is never read again).
             let ev = std::mem::replace(&mut w.events[i], Event::Delete { uuid: Uuid::Genesis(0) });
             i += 1;
-            crate::outbox::tap(w, &ev); // bridge-track hook
             // Events that never inspect `e.c.target` commute with batched
             // `Event::Delete` target clears; flush before any other event.
             match ev {
@@ -1631,7 +1638,7 @@ pub fn drain_events(w: &mut World, data: &Data) {
                 // ProjectileExplodeSystem on a ProjectileExpireEvent (only
                 // detonate-on-expiry shots are queued): emit the explosion.
                 Event::ProjectileExpire { shot_uuid, shot } => {
-                    w.events.push(Event::ProjectileExplodeExpired { shot_uuid, shot });
+                    crate::outbox::emit(w, Event::ProjectileExplodeExpired { shot_uuid, shot });
                 }
                 Event::ProjectileExplodeExpired { shot, .. } => {
                     projectile_blast_system(w, data, &shot, None);

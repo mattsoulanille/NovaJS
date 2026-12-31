@@ -31,6 +31,7 @@ pub mod intake;
 pub mod known;
 pub mod limits;
 pub mod math;
+pub mod lookups;
 pub mod outbox;
 #[doc(hidden)]
 pub mod reused;
@@ -1270,12 +1271,12 @@ pub fn check_system_order(order: &[String]) -> Result<(), String> {
 /// anyway, the one it would roll back to: what it took after the last tick, or
 /// restored.
 pub fn try_step(w: &mut World, data: &Data, before: &snapshot::Snapshot) -> Result<(), String> {
-    let events = w.outbox.out.len();
+    let events = w.outbox.sealed();
     step_raw(w, data);
     match w.fault.take() {
         None => Ok(()),
         Some(what) => {
-            w.outbox.out.truncate(events);
+            w.outbox.void(events);
             w.restore_from(before);
             Err(what)
         }
@@ -1290,7 +1291,9 @@ pub fn try_step(w: &mut World, data: &Data, before: &snapshot::Snapshot) -> Resu
 /// `try_step`, and for benchmarks and tests, which look there themselves.
 pub fn step_raw(w: &mut World, data: &Data) {
     fault::begin();
+    w.outbox.died.clear();
     run_systems(w, data);
+    outbox::seal(w);
     fault::gather(w);
 }
 

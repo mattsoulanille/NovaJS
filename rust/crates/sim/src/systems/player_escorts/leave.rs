@@ -3,11 +3,11 @@
 //! EscortFollowJumpBeginSystem, EscortDepartJumpSystem,
 //! EscortFollowJumpSystem, EscortLandOrderSystem and EscortFollowGateSystem.
 //!
-//! `player::nav` calls them. What the TS sends along (EscortJumpEvent,
-//! EscortLandedEvent, FightersRecalledAtJumpEvent, FightersAbandonedEvent) is
-//! read by the server and the clients only: the entity just goes.
+//! `player::nav` calls them. Who goes along is handed to the player's client
+//! (EscortJumpEvent, EscortLandedEvent): here the entity just goes.
 
 use super::*;
+use crate::outbox;
 use crate::systems::travel::JumpStage;
 
 /// ship/fuel: FUEL_PER_JUMP.
@@ -90,10 +90,38 @@ pub fn sweepable_escorts(w: &mut World, data: &Data, player: Uuid, kind: Transit
     following
 }
 
+/// TS `sweepJumpingEscort`: `escort` goes with `player` to the system `to`.
+pub fn sweep(w: &mut World, data: &Data, escort: Uuid, player: Uuid, to: &str) {
+    if let Some(i) = w.index_of(escort) {
+        outbox::tell(w, "EscortJumpEvent", Some(&[escort]), |r, w| {
+            r.entity(w, data, i, &["Boarded", "EscortLanding", "JumpSequence"]);
+            r.of("uuid", escort);
+            r.text("to", to);
+            r.of("player", player);
+        });
+    }
+    combat::delete_entity(w, data, escort);
+}
+
+/// `escort` of `player` goes down to `planet`, or through that gate: EscortLandedEvent. `less`: what it does not take along.
+pub(super) fn landed(w: &mut World, data: &Data, escort: Uuid, player: Uuid, planet: Uuid, less: &[&str]) {
+    if let Some(i) = w.index_of(escort) {
+        outbox::tell(w, "EscortLandedEvent", Some(&[escort]), |r, w| {
+            r.entity(w, data, i, less);
+            r.of("uuid", escort);
+            r.of("player", player);
+            r.of("planet", planet);
+        });
+    }
+    combat::delete_entity(w, data, escort);
+}
+
 /// TS `FighterJumpRecallSystem` for a `player` with a JumpComponent (not a
 /// vanishing nor a following one). Runs behind EscortIdentity
 /// (`before_formation`).
 pub fn recall_fighters(w: &mut World, data: &Data, player: Uuid) {
+    let mut called = None;
+    let mut count = 0.0;
     for (_, i) in fighters_that_cannot_jump(w, data, player) {
         let s = escort_mut(w, i);
         if s.returning {
@@ -102,6 +130,14 @@ pub fn recall_fighters(w: &mut World, data: &Data, player: Uuid) {
         s.command = Some(EscortCommand::of(Command::ReturnToBay));
         s.formation = None;
         crate::systems::bays::start_return_home(w, i);
+        called = called.or(w.entities[i].c.ship);
+        count += 1.0;
+    }
+    if let Some(ship) = called {
+        outbox::tell(w, "FightersRecalledAtJumpEvent", Some(&[player]), |r, _| {
+            r.text("shipId", &data.ship_ids[ship as usize]);
+            r.number("count", count);
+        });
     }
 }
 
@@ -123,18 +159,25 @@ pub fn follow_jump_begin(w: &mut World, data: &Data, player: Uuid, direction: f6
 
 /// TS `EscortDepartJumpSystem`: the InitiateJumpEvent of a ship whose
 /// JumpComponent follows somebody. It goes with the player.
-pub fn depart_jump(w: &mut World, data: &Data, escort: Uuid) {
-    combat::delete_entity(w, data, escort);
+pub fn depart_jump(w: &mut World, data: &Data, escort: Uuid, player: Uuid, to: &str) {
+    sweep(w, data, escort, player, to);
 }
 
 /// TS `EscortFollowJumpSystem`: the player's own InitiateJumpEvent, before
 /// JumpFromSystem. Fighters without the fuel are lost; the rest goes along.
-pub fn follow_jump(w: &mut World, data: &Data, player: Uuid) {
-    for (uuid, _) in fighters_that_cannot_jump(w, data, player) {
+pub fn follow_jump(w: &mut World, data: &Data, player: Uuid, to: &str) {
+    let abandoned: Vec<Uuid> = fighters_that_cannot_jump(w, data, player).iter().map(|f| f.0).collect();
+    for &uuid in &abandoned {
         combat::delete_entity(w, data, uuid);
     }
+    if !abandoned.is_empty() {
+        outbox::tell(w, "FightersAbandonedEvent", Some(&abandoned), |r, _| {
+            r.of("player", player);
+            r.number("count", abandoned.len() as f64);
+        });
+    }
     for (uuid, _) in sweepable_escorts(w, data, player, Transition::Jump) {
-        combat::delete_entity(w, data, uuid);
+        sweep(w, data, uuid, player, to);
     }
 }
 
@@ -149,14 +192,14 @@ pub fn land_order(w: &mut World, data: &Data, player: Uuid, planet: Uuid) {
             fleet_mut(w, i).landing = Some(planet);
             continue;
         }
-        combat::delete_entity(w, data, uuid);
+        landed(w, data, uuid, player, planet, &["Boarded", "CollectableEscort", "EscortLanding"]);
     }
 }
 
 /// TS `EscortFollowGateSystem`: the LandEvent of `player` on a gate, before
 /// GateDepartureSystem.
-pub fn follow_gate(w: &mut World, data: &Data, player: Uuid) {
+pub fn follow_gate(w: &mut World, data: &Data, player: Uuid, gate: Uuid) {
     for (uuid, _) in sweepable_escorts(w, data, player, Transition::Gate) {
-        combat::delete_entity(w, data, uuid);
+        landed(w, data, uuid, player, gate, &["Boarded", "EscortLanding"]);
     }
 }

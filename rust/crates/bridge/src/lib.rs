@@ -1,8 +1,8 @@
-//! PROTOTYPE (measurement only; nothing in the game uses it): the wasm side
-//! of the simulation -> display bridge. Once per presented frame it writes
+//! The engine's side of the simulation -> display bridge. Once per presented frame it writes
 //! what TS `DeltaFrameEncoder` (nova communication/simulation_frame.ts, with
 //! `packProjectiles`) and the host's event queue produce, as a delta against
-//! what it last sent, into flat buffers that bench/bridge/decode.mjs turns
+//! what it last sent, into flat buffers that
+//! packages/nova/src/rust_engine/frame_decoder.ts turns
 //! back into the same `SimulationFrame` object. rust/bench/README.md
 //! "Bridge" has the survey, the checks and the numbers.
 //!
@@ -25,7 +25,7 @@
 //! `ops` (u32), `nums` (f64), `shots` (f32, the packed lane, stride 8) and the
 //! strings first used in this message (decoder ids count up from 0).
 //! ```text
-//! ops:  [n entity records, n removed, n events, n shots, n missiles, n weapons,
+//! ops:  [n entity records, n removed, n events, n shots, n missiles, n weapons, 1 if this encoder's first,
 //!        weapon string ids.., entity records.., removed slots.., events..]
 //! nums: [time, delta_s, delta_ms, frame, then each value where it is read]
 //! entity record: slot << 2 | NAME | ADDED; changed | removed << 8;
@@ -39,7 +39,7 @@ use sim::components::{Kind, MovementState, ShipParts, Stat, TurnTo};
 use sim::data::Data;
 use sim::digest::{components as dc, mission_name, name_parts, Sink, View};
 use sim::groups::{FleetState, Group, NpcExtra, PlayerState, ShipStatus, TravelState, WorldEntityState};
-use sim::outbox::Out;
+use sim::outbox::{Out, Written, UNSEALED};
 use sim::reused::{MissionText, NameNo, Number};
 use sim::systems::escorts::EscortState;
 use sim::systems::missions::MissionState;
@@ -77,7 +77,7 @@ impl<'d> Room<'d> {
     fn of(data: &'d Data) -> Room<'d> { Room(data, std::marker::PhantomData) }
 }
 
-/// A display holds fewer strings than this: it keeps them all, and an id has 28 bits. And the decoder (bench/bridge/decode.mjs, `KEY_STEP`) keeps the uuids
+/// A display holds fewer strings than this: it keeps them all, and an id has 28 bits. And the decoder (frame_decoder.ts, `KEY_STEP`) keeps the uuids
 /// that the room gives under the number (their string's id + 1) * 2^32 + n, which is exact below 2^53 alone: past that two of them had one key, and one
 /// entity was told as another. In recorded rooms with a few pilots it would take days to get here (a freeing tells the texts in use anew, some hundred).
 const STRINGS: u32 = 1 << 21;
@@ -253,6 +253,10 @@ impl<'d> Sink<'d> for Wire {
         self.ops.push(T_UUID | a << 4);
         self.ops.push(b);
     }
+}
+
+impl<'d> Written<'d> for Wire {
+    fn key_made(&mut self, k: &str) { let i = self.strings.made(k); self.ops.push(T_KEY | i << 4); }
 }
 
 /// simulation_frame.ts `jsonNumEqual`.
@@ -466,6 +470,8 @@ fn follow<G: Group>(v: &View, now: Option<&G>, bit: u16, held: &mut u16, shown: 
 }
 
 pub struct Encoder {
+    /// It has written a message: the display goes on from there.
+    begun: bool,
     pub wire: Wire,
     pub shots: Vec<f32>,
     /// The new strings of this message: (address, length) pairs.
@@ -492,7 +498,7 @@ impl Default for Encoder {
 impl Encoder {
     pub fn new() -> Encoder {
         Encoder {
-            wire: Wire::default(), shots: Vec::new(), fresh: Vec::new(), encoders: dc::encoders::<Wire>(),
+            begun: false, wire: Wire::default(), shots: Vec::new(), fresh: Vec::new(), encoders: dc::encoders::<Wire>(),
             masks: Masks { row: mask(FROM_ROW), weapons: mask(FROM_WEAPONS), outfits: mask(FROM_OUTFITS),
                 npc: mask(FROM_NPC), hold: mask(FROM_HOLD), status: mask(FROM_STATUS), extra: mask(FROM_EXTRA),
                 travel: mask(FROM_TRAVEL), world: mask(FROM_WORLD), npc_extra: mask(FROM_NPC_EXTRA),
@@ -512,7 +518,7 @@ impl Encoder {
     pub fn encode(&mut self, w: &mut World, data: &Data) {
         self.wire.ops.clear();
         self.wire.nums.clear();
-        self.wire.ops.extend_from_slice(&[0; 6]);
+        self.wire.ops.extend_from_slice(&[0; 7]);
         let t = &w.time;
         self.wire.nums.extend_from_slice(&[t.time, t.delta_s, t.delta_ms, t.frame]);
         // A string that is gone may have another in its place, and a number another meaning.
@@ -526,7 +532,8 @@ impl Encoder {
         let (records, removed) = self.entities(w, room, anew);
         let events = self.events(w, room);
         let n_shots = (self.shots.len() / 8) as u32;
-        self.wire.ops[..6].copy_from_slice(&[records, removed, events, n_shots, missiles, self.weapons.len() as u32]);
+        let first = !std::mem::replace(&mut self.begun, true);
+        self.wire.ops[..7].copy_from_slice(&[records, removed, events, n_shots, missiles, self.weapons.len() as u32, first as u32]);
         self.fresh.clear();
         std::mem::swap(&mut self.fresh, &mut self.wire.strings.fresh);
     }
@@ -820,35 +827,47 @@ impl Encoder {
         true
     }
 
-    /// The forwarded events since the last frame (sim::outbox):
-    /// `[kind | has other << 8, tick, uuid | weapon string, other uuid?]`.
+    /// The forwarded events since the last frame (sim::outbox), in the order of their emission:
+    /// `[kind | has other << 8, tick, uuid | weapon string, other uuid?]`, or of any but those four
+    /// `[4 | for somebody << 8, tick, name, (how many, their uuids)?]` and its data as tokens. A tick of `NONE`: emitted since the last one.
     fn events<'d>(&mut self, w: &mut World, room: Room<'d>) -> u32 {
         let wire = &mut self.wire;
         let events = &mut w.outbox.out;
         let n = events.len() as u32;
-        {
-            for (tick, e) in events.iter() {
-                match e {
-                    Out::ZeroArmor { target, time } | Out::Death { target, time } => {
-                        let u = wire.uuid_words(room, *target);
-                        let kind = matches!(e, Out::Death { .. }) as u32;
-                        wire.ops.extend_from_slice(&[kind, *tick as u32, u[0], u[1]]);
-                        wire.nums.extend_from_slice(&[time.time, time.delta_s, time.delta_ms, time.frame]);
-                    }
-                    Out::Explode { position, weapon, .. } | Out::Collision { position, weapon, .. } => {
-                        let (kind, other) = match e {
-                            Out::Collision { other, .. } => (3, Some(*other)),
-                            Out::Explode { other, .. } => (2, *other),
-                            _ => unreachable!(),
-                        };
-                        let s = wire.known(room, &room.0.weapons[*weapon as usize].id);
-                        wire.ops.extend_from_slice(&[kind | (other.is_some() as u32) << 8, *tick as u32, s]);
-                        if let Some(o) = other {
-                            let u = wire.uuid_words(room, o);
+        for (tick, e) in events.iter() {
+            let tick = if *tick == UNSEALED { NONE } else { *tick as u32 };
+            match e {
+                Out::Told(t) => {
+                    let name = wire.strings.id(t.name);
+                    wire.ops.extend_from_slice(&[4 | (t.to.is_some() as u32) << 8, tick, name]);
+                    if let Some(to) = &t.to {
+                        wire.ops.push(to.len() as u32);
+                        for &u in to {
+                            let u = wire.uuid_words(room, u);
                             wire.ops.extend_from_slice(&u);
                         }
-                        wire.nums.extend_from_slice(&[position.x(), position.y()]);
                     }
+                    t.data.replay(room.0, wire);
+                }
+                Out::ZeroArmor { target, time } | Out::Death { target, time } => {
+                    let u = wire.uuid_words(room, *target);
+                    let kind = matches!(e, Out::Death { .. }) as u32;
+                    wire.ops.extend_from_slice(&[kind, tick, u[0], u[1]]);
+                    wire.nums.extend_from_slice(&[time.time, time.delta_s, time.delta_ms, time.frame]);
+                }
+                Out::Explode { position, weapon, .. } | Out::Collision { position, weapon, .. } => {
+                    let (kind, other) = match e {
+                        Out::Collision { other, .. } => (3, Some(*other)),
+                        Out::Explode { other, .. } => (2, *other),
+                        _ => unreachable!(),
+                    };
+                    let s = wire.known(room, &room.0.weapons[*weapon as usize].id);
+                    wire.ops.extend_from_slice(&[kind | (other.is_some() as u32) << 8, tick, s]);
+                    if let Some(o) = other {
+                        let u = wire.uuid_words(room, o);
+                        wire.ops.extend_from_slice(&u);
+                    }
+                    wire.nums.extend_from_slice(&[position.x(), position.y()]);
                 }
             }
         }
@@ -1076,7 +1095,7 @@ mod tests {
             // SAFETY: strings of `data`, which is there.
             known.extend(e.fresh.iter().map(|&(p, l)| String::from_utf8(unsafe { std::slice::from_raw_parts(p, l) }.to_vec()).unwrap()));
             let n = e.wire.ops[0] as usize;
-            (n == 1).then(|| known[e.wire.ops[9] as usize].clone())
+            (n == 1).then(|| known[e.wire.ops[10] as usize].clone())
         };
         let mut last = None;
         // (It matters when a new string lies where one that was sent lay: until that has happened ten times.)
@@ -1195,7 +1214,7 @@ mod tests {
     /// (What `STRINGS` is made for is what the decoder does.)
     #[test]
     fn the_decoder_can_tell_uuids_apart() {
-        let decoder = include_str!("../../../bench/bridge/decode.mjs");
+        let decoder = include_str!("../../../../packages/nova/src/rust_engine/frame_decoder.ts");
         assert!(decoder.contains(&format!("const KEY_STEP = {KEY_STEP:#x};")) && decoder.contains("const key = prefix * KEY_STEP + n;"));
     }
 

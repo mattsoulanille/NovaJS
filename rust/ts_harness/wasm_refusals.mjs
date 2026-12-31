@@ -546,11 +546,13 @@ const calls = {
         assert.equal(x.add_data_file(p, a, q, b), p && q ? 0 : 1);
     },
     state_difference: text('state_difference'),
+    stamps_of: text('stamps_of'),
+    own_fleet: text('own_fleet'),
     input_buffer: () => { const p = x.input_buffer(); if (p) x.apply_input_buffer(); },
     ...Object.fromEntries(['apply_input_buffer', 'step', 'step_raw', 'display_state', 'display_len', 'digest', 'last_str', 'last_len', 'dropped_count', 'dropped',
-        'in_use', 'state_hash', 'state_text', 'state_by_name', 'check_lists', 'list_forms', 'bridge_reset', 'bridge_components', 'bridge_encode'].map(f => [f, () => x[f]()])),
+        'in_use', 'state_hash', 'state_text', 'state_by_name', 'check_lists', 'list_forms', 'bridge_reset', 'bridge_components', 'bridge_encode', 'died', 'entity_count', 'hashes', 'time_now', 'displayed'].map(f => [f, () => x[f]()])),
     ...Object.fromEntries(['apply_recorded', 'apply_player_records', 'check_player_records', 'raw_steps', 'snapshot', 'restore', 'forget_unused', 'trace_line', 'digest_line',
-        'bridge_events'].map(f => [f, () => x[f](number())])),
+        'bridge_events', 'bridge_events_after'].map(f => [f, () => x[f](number())])),
 };
 // (Those a room calls all the time, more often than those that begin it.)
 const often = ['step', 'step', 'snapshot', 'restore', 'apply_recorded', 'apply_recorded', 'apply_player_records', 'apply_input_buffer', 'step_raw'];

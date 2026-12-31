@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A display that is told as many strings as it may be: node ts_harness/display_many_strings.mjs <sim_wasm.wasm (features bridge)> <dir with bundle.json, inputs.json> [--ticks 200] [--strings 2097152]
-// The encoder lets a display hold fewer than 2^21 strings before it must start over (crates/bridge, STRINGS). bench/bridge/decode.mjs keeps the uuids that a room gives under the key
+// The encoder lets a display hold fewer than 2^21 strings before it must start over (crates/bridge, STRINGS). frame_decoder.ts keeps the uuids that a room gives under the key
 // prefix * 2^32 + n, which is no whole number any more once the prefix's string is the 2^21st or a later one: then two uuids share a key, and one is told as the other. (So it was with 2^22: found
 // in the final round, by Opus B, whose script this is.)
 // Each round frees a name that nobody has any more (a log that is refused), which makes the encoder tell all strings anew, as whenever a pilot has gone and

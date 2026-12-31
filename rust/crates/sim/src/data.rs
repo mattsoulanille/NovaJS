@@ -278,6 +278,9 @@ pub struct WeaponInfo {
     /// A BeamWeaponData wëap's beam fields (crate::systems::beams); None
     /// for every other type.
     pub beam: Option<BeamInfo>,
+    /// `sound` and `loopSound`: the display's (crate::outbox).
+    pub sound: Option<String>,
+    pub loop_sound: Option<bool>,
 }
 
 /// novadatainterface weapon_data.ts BeamWeaponData's fields the beams read:

@@ -118,6 +118,9 @@ impl Person {
 /// reads of each gövt and shïp worked out at load.
 #[derive(Debug, Clone)]
 pub struct ReinforcementFleet {
+    /// Its gövt's id and `reinforcementGovtName`.
+    pub govt: String,
+    pub govt_name: String,
     pub fleet: crate::systems::spawn::FleetEntry,
     pub delay_ms: f64,
     pub interval_days: f64,
@@ -426,8 +429,7 @@ fn consider_player_call(w: &mut World, data: &Data, side: Uuid, caller: Uuid) {
     w.group_mut::<PlayerState>(ci).unwrap().reinforcement_day = Some(today); // player-track hook
 }
 
-/// TS `ReinforcementArrivalSystem`. The ReinforcementArrivalEvent is the
-/// display's.
+/// TS `ReinforcementArrivalSystem`.
 pub(crate) fn reinforcement_arrival_system(w: &mut World, data: &Data) {
     let Some(rf) = data.encounters.reinforcements.as_ref() else { return };
     let now = w.time.time;
@@ -463,6 +465,10 @@ pub(crate) fn reinforcement_arrival_system(w: &mut World, data: &Data) {
             npc.aggressor_since = Some(now);
         }
     }
+    crate::outbox::tell(w, "ReinforcementArrivalEvent", None, |r, _| {
+        r.text("govt", &rf.govt);
+        r.text("name", &rf.govt_name);
+    });
 }
 
 // ------------------------------------------------------------ system holds
@@ -522,7 +528,7 @@ fn least_defended(demanders: &[Uuid], assigned: &[Uuid]) -> Uuid {
 /// nobody demands it stands down (`standDown`): its live defenders lose
 /// their `player`, `launched` follows the ships still out, and the record
 /// goes with the last of them. One in mode 'dwell' is home: it lands, and is
-/// gone. (The StellarDominatedEvent is the client's.)
+/// gone.
 pub(crate) fn defense_fleet_system(w: &mut World, data: &Data) {
     if !w.world_entity.slots().iter().any(|g| g.defense_fleet.is_some()) {
         return;
@@ -534,7 +540,7 @@ pub(crate) fn defense_fleet_system(w: &mut World, data: &Data) {
         let Some(fleet) = &g.defense_fleet else { continue };
         let (mut launched, mut next_launch) = (fleet.launched, fleet.next_launch);
         let mut demanders = demanders(w, g).to_vec();
-        let (Some(planet_id), Some(_), Some(ms)) = (g.planet, g.planet_data, w.entities[pi].c.movement.as_ref()) else { continue };
+        let (Some(planet_id), Some(planet_data), Some(ms)) = (g.planet, g.planet_data, w.entities[pi].c.movement.as_ref()) else { continue };
         let at = ms.position;
         let planet = w.entities[pi].uuid;
         // `alive`: (index, its marker), in entity order.
@@ -588,6 +594,10 @@ pub(crate) fn defense_fleet_system(w: &mut World, data: &Data) {
             for &d in &demanders {
                 if let Some(i) = w.index_of(d) {
                     player::hail::dominate(w, data, i, planet_id); // player-track hook
+                    crate::outbox::tell(w, "StellarDominatedEvent", Some(&[d]), |r, _| {
+                        r.text("planet", &data.travel.planets[planet_data as usize].id);
+                        r.flag("station", data.player.stellars[planet_data as usize].is_station);
+                    });
                 }
             }
             set_fleet(w, pi, &[], 0.0, next_launch);
@@ -798,6 +808,8 @@ pub fn load(b: &Value, data: &mut Data) -> Result<(), String> {
             has_debris,
             animation_ref: pair(&r["animationRef"])?,
             debris_ref: if has_debris { pair(&r["debrisRef"])? } else { Default::default() },
+            explosion: r["explosion"].as_str().map(Into::into),
+            particles: [num(&r["particles"]["count"], "röid particles.count")?, num(&r["particles"]["color"], "röid particles.color")?],
         });
     }
     check_breaking(&out.asteroids)?;
@@ -925,7 +937,15 @@ pub fn finish_load(b: &Value, data: &mut Data) -> Result<(), String> {
     // inhibitsReinforcements (player track)
     let inhibited_by = data.outfits.iter().map(|o| data.game_data["Outfit"][&o.id]["reinforcementInhibitorClass"].as_f64()
         .is_some_and(|c| c == -1.0 || fg.classes.contains(&c))).collect();
+    let row = &data.game_data["Govt"][&govt];
+    let named = |k: &str| row[k].as_str().unwrap_or("");
+    let govt_name = match super::contraband::js_trim(named("mediumName")) {
+        "" => crate::outbox::display_name(named("name")),
+        name => name,
+    }.to_string();
     data.encounters.reinforcements = Some(ReinforcementFleet {
+        govt,
+        govt_name,
         fleet,
         // (reinforcementDelayMs, worked out when the engine staged it.)
         delay_ms: num(&r["delayMs"], "reinforcement delay")?,
@@ -1088,7 +1108,7 @@ mod tests {
     fn rock(id: usize, count: f64, into: &[u16], boxes: f64) -> AsteroidInfo {
         AsteroidInfo { id: format!("nova:{id}"), name: 0, debris_name: 0, strength: 1.0, frame_rate: 0.0, mass: 1.0, radius: 1.0,
             fragments: into.to_vec(), fragment_count: count, yield_key: Some(crate::reused::CargoKey(0)), yield_quantity: boxes, has_debris: true,
-            animation_ref: Default::default(), debris_ref: Default::default() }
+            animation_ref: Default::default(), debris_ref: Default::default(), explosion: None, particles: [0.0; 2] }
     }
 
     /// `circles` against its meaning, on small ones; and as deep and wide as a

@@ -490,6 +490,16 @@ pub enum OwnedBy {
     Named(u16),
 }
 
+impl OwnedBy {
+    pub fn name(self, data: &crate::data::Data) -> &str {
+        match self {
+            OwnedBy::Sims => crate::systems::player_escorts::SIMS,
+            OwnedBy::Peer(p) => &data.player.peers[p],
+            OwnedBy::Named(o) => &data.travel.names[o as usize],
+        }
+    }
+}
+
 /// What 'MultiplayerData' of a simulated entity is encoded from (the display bridge follows this alone).
 pub fn owned_by(v: &View) -> Option<OwnedBy> {
     // bay_plugin.ts `fire`: a fighter's owner is its carrier's, or 'sim'
@@ -510,9 +520,7 @@ pub fn owned_by(v: &View) -> Option<OwnedBy> {
 /// 'MultiplayerData' (fixedPrimitives: owner).
 fn multiplayer_data<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
     let owner = match owned_by(v) {
-        Some(OwnedBy::Sims) => crate::systems::player_escorts::SIMS,
-        Some(OwnedBy::Peer(p)) => &v.data.player.peers[p],
-        Some(OwnedBy::Named(o)) => &v.data.travel.names[o as usize],
+        Some(o) => o.name(v.data),
         None => match v.st.and_then(|st| st.multiplayer_owner.as_deref()) { Some(o) => o, None => return false },
     };
     s.obj();

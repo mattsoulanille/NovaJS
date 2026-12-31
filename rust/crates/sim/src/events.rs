@@ -97,7 +97,7 @@ pub enum Event {
     /// TS `MissionSystemMoveRequestEvent` (mission_ship_change.ts), queued by
     /// a mission record. Handler: MissionSystemMove. Ahead of StepEvent, so
     /// handled by `player::step`.
-    SystemMove { target: Uuid },
+    SystemMove { target: Uuid, to: Box<str>, keep_coordinates: bool },
     // ---- player (crate::systems::player::input; append player variants here) --
     /// TS `ShipControlEvent` and `ControlTickEvent`, the pair the first input
     /// that touches a ship's controls in a tick queues, targeted at its uuid

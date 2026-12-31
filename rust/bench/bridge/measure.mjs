@@ -9,8 +9,6 @@
 // frames at unrelated phases that averages out, and `checkUs` proves it (the
 // step + encode loop without inner timers, against the sum of the two).
 import { loadWasmEngine } from '../../ts_harness/wasm_engine.mjs';
-import { Decoder } from './decode.mjs';
-import { componentNames, copyMessage } from './worker_side.mjs';
 
 export const DEFAULTS = { from: 60, to: 540, warmup: 3, passes: 8 };
 const now = () => performance.now();
@@ -117,19 +115,19 @@ export async function measureWasm(ts, { wasm, bundle, frames, world, gameData },
     const x = eng.exports, step = eng.rawStep();
     for (let t = 0; t < p.from; t++) { eng.applyFrame(frames[t]); step(); }
     eng.call('snapshot', 0);
-    const names = componentNames(x);
+    const names = ts.componentNames(x);
     const serializer = world.resources.get(ts.SerializerResource);
     const engine = {
         restore() { eng.call('restore', 0); },
         reset() {
             x.bridge_reset();
             eng.call('bridge_events', 1);
-            this.decoder = new Decoder(names, id => gameData.data.Weapon.getCached(id));
+            this.decoder = new ts.FrameDecoder(names, id => gameData.data.Weapon.getCached(id));
             this.sink = new ts.FrameSink(serializer, gameData);
         },
         step(t) { eng.applyFrame(frames[t]); step(); },
         encode() { return x.bridge_encode(); },
-        pack(out) { const m = copyMessage(x, out); return [m, [m.buffer]]; },
+        pack(out) { const m = ts.copyMessage(x, out); return [m, [m.buffer]]; },
         decode(m) { return this.decoder.decode(m); },
         digest() { return x.digest() >>> 0; },
     };
@@ -158,7 +156,7 @@ export async function measureTs(ts, { frames, world, gameData, applyInputs }, pa
             host.forwarded = -1;
             this.sink = new ts.FrameSink(serializer, gameData);
         },
-        step(t) { host.beforeStep(frame0 + t + 1); applyInputs(world, frames[t]); world.step(); },
+        step(t) { host.beforeStep(frame0 + t + 1); applyInputs(world, frames[t]); world.step(); host.afterStep(); },
         encode(tick) { return host.frame(frame0 + tick); },
         pack(frame) {
             const b = frame.packedProjectiles.data;

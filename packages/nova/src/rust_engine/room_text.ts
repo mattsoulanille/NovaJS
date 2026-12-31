@@ -127,6 +127,7 @@ function asteroidTypes(world: World, gameData: SimulationGameDataInterface) {
             yieldType: data.yieldType, yieldQuantity: data.yieldQuantity,
             animationRef: animationRef(world, data.animation),
             debrisRef: data.debrisAnimation ? animationRef(world, data.debrisAnimation) : null,
+            explosion: data.explosion, particles: data.particles,
         };
         queue.push(...data.fragments);
     }

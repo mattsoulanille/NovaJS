@@ -75,9 +75,8 @@ pub fn board_spent(w: &World, data: &Data, target: usize) -> bool {
     log.live_at(k, e.uuid, &w.mission.spill).is_some_and(|l| log.live.of(&w.mission.spill.live)[l].boarded)
 }
 
-/// `retrieveRescueCargo` (its MissionCargoRetrievedEvent, the mission's
-/// cargo type, is the caller's to show).
-pub fn retrieve_cargo(w: &mut World, data: &Data, target: usize, owner: usize, mission: usize) {
+/// `retrieveRescueCargo`: the mission's cargo type.
+pub fn retrieve_cargo(w: &mut World, data: &Data, target: usize, owner: usize, mission: usize) -> f64 {
     let uuid = w.entities[target].uuid;
     let def = &data.missions.defs[log_mut(w, owner).missions[mission].def];
     if def.cargo_qty > 0.0 {
@@ -95,6 +94,7 @@ pub fn retrieve_cargo(w: &mut World, data: &Data, target: usize, owner: usize, m
             n.mode = Some(NpcMode::Depart);
         }
     }
+    def.cargo_type
 }
 
 /// `spendRescueBoard`.

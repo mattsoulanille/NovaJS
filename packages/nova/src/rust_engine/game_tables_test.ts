@@ -108,7 +108,7 @@ describe("the Rust engine's tables", () => {
         expect(misread(tables.law, {
             systems: systems.map(([id, { govt, links, position }]) => ({ id, govt: govt ?? null, links, position })),
             ranks: (await rows('Rank')).map(([id, { affilGovt, weight, rankFlags }]) => ({ id, affilGovt, weight, rankFlags })),
-            junk: (await rows('Junk')).map(([id, { scanMask, multiplies, decays }]) => ({ id, scanMask, multiplies, decays })),
+            junk: (await rows('Junk')).map(([id, { name, lcName, scanMask, multiplies, decays }]) => ({ id, name, lcName, scanMask, multiplies, decays })),
         })).toBeUndefined();
         expect(misread(tables.junk, Object.fromEntries((await rows('Junk')).map(
             ([id, { multiplies, decays }]) => [id, { multiplies, decays }])))).toBeUndefined();

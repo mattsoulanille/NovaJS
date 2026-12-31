@@ -247,15 +247,15 @@ fn two_rooms_do_not_meet() {
             for r in &mut rooms {
                 r.s.world.snapshot_into(&mut r.before);
             }
+            let events = rooms[0].s.world.outbox.out.len();
             for i in [0, 1] {
                 logs[i].apply(&mut rooms[i].s.world, &rooms[i].s.data, t as usize).unwrap();
             }
             let [a, b] = &mut rooms;
-            let events = a.s.world.outbox.out.len();
             a.s.world.fault = Some("planted".into());
             assert_eq!(sim::try_step(&mut a.s.world, &a.s.data, &a.before), Err("planted".into()));
             assert_eq!(sim::try_step(&mut b.s.world, &b.s.data, &b.before), Ok(()), "{x} and {y}, tick {t}");
-            assert_eq!(a.s.world.outbox.out.len(), events, "{x}, tick {t}: events of a void tick");
+            assert_eq!(a.s.world.outbox.out.len(), events, "{x}, tick {t}: events of a void tick or its inputs");
             a.go(&logs[0], t).unwrap();
             assert_eq!([a.digest(), b.digest()], [want[0][t as usize], want[1][t as usize]], "{x} and {y}, tick {t}");
         }

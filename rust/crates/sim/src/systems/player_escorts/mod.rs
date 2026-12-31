@@ -528,8 +528,7 @@ fn steer_to_stellar(ms: &mut MovementState, target: Position, acceleration: f64,
 }
 
 /// TS `EscortLandingSystem`: an escort that was disabled when its player
-/// landed follows it down once it can. (EscortLandedEvent takes it to the
-/// port's client: outside the simulation.)
+/// landed follows it down once it can.
 pub fn escort_landing_system(w: &mut World, data: &Data) {
     if !any(w) {
         return;
@@ -540,7 +539,7 @@ pub fn escort_landing_system(w: &mut World, data: &Data) {
         let e = &w.entities[i];
         let c = &e.c;
         let Some(f) = fleet_of(w, c) else { continue };
-        let (Some(planet), Some(_), Some(ms)) = (f.landing, f.marker, c.movement) else { continue };
+        let (Some(planet), Some(m), Some(ms)) = (f.landing, f.marker, c.movement) else { continue };
         let Some(physics) = w.parts(c).and_then(|p| p.ship_physics.as_ref()) else { continue };
         let Some(target) = w.get(planet).and_then(|p| p.c.movement).map(|p| p.position) else {
             fleet_mut(w, i).landing = None;
@@ -549,7 +548,7 @@ pub fn escort_landing_system(w: &mut World, data: &Data) {
         let d2 = target.subtract(ms.position.v).v.length_squared();
         if d2 <= LAND_DISTANCE_SQUARED && ms.velocity.length_squared() <= LAND_SPEED_SQUARED {
             let uuid = e.uuid;
-            combat::delete_entity(w, data, uuid);
+            leave::landed(w, data, uuid, m.player, planet, &["Boarded", "EscortLanding"]);
             continue;
         }
         let inertialess = steer::inertialess_physics(c.physics.as_ref(), Some(physics));

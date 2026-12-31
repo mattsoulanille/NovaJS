@@ -16,7 +16,6 @@ import { recordInputs } from './record_inputs.mjs';
 import { encodeMissionInputs, stageInputShips } from './missions_scene.mjs';
 import { applyPlayerRecords, recordsByTick, stageRecords } from './player_scene.mjs';
 import { withoutDropped } from './dropped.mjs';
-import { LEFT_OUT, NOT_TAPPED } from './display.mjs';
 import { DeltaFrameEncoder } from 'nova/dist/src/communication/simulation_frame.js';
 import { getRegisteredSimulationBridgeEvents } from 'nova/dist/src/communication/simulation_bridge_events.js';
 import { applyInputRecords } from 'nova/dist/src/communication/simulation_input.js';
@@ -35,8 +34,10 @@ export function canon(v) {
 }
 export const sha = t => createHash('sha1').update(t).digest('base64').slice(0, 12);
 export const entityText = (name, components) => canon([name ?? null, [...components].map(([k, v]) => [k, v === undefined ? '@undef' : v]).sort((a, b) => (a[0] < b[0] ? -1 : 1))]);
+/** (Of a shot's wëap the bridge tells the id. A whole ship's components come in the engine's order.) */
 export const eventText = ({ name, data, tick, entityUuids }) => canon([name, tick, entityUuids ?? null,
-    data?.projectileData === undefined ? data : { ...data, projectileData: typeof data.projectileData === 'string' ? data.projectileData : data.projectileData.id }]);
+    data?.projectileData !== undefined ? { ...data, projectileData: typeof data.projectileData === 'string' ? data.projectileData : data.projectileData.id }
+        : data?.entity?.components ? { ...data, entity: { ...data.entity, components: [...data.entity.components].sort((a, b) => (a[0] < b[0] ? -1 : 1)) } } : data]);
 export const shotsText = p => canon([p.count, p.missileCount, p.weaponIds, [...p.data]]);
 const timeText = t => canon([t.time, t.delta_s, t.delta_ms, t.frame]);
 export { timeText };
@@ -77,16 +78,16 @@ async function main() {
     }
     const serializer = world.resources.get(SerializerResource), known = new Map(), ticks = [];
     let events = [];
-    for (const r of getRegisteredSimulationBridgeEvents()) if (!NOT_TAPPED.has(r.name)) world.events.get(r.event).subscribe(({ data, entities }) => {
+    for (const r of getRegisteredSimulationBridgeEvents()) world.events.get(r.event).subscribe(({ data, entities }) => {
         const entityUuids = r.includeEntityUuids ? entities?.map(e => typeof e === 'string' ? e : e.uuid) : undefined;
-        // (The two that carry the Time resource itself say the time as it is after the step, and so does the stamp: check.mjs.)
-        const d = serializer.encodeEvent(r.event, data), time = world.resources.get(TimeResource);
-        events.push(() => eventText({ name: r.name, data: d === time ? { ...d } : d, tick: time.frame, entityUuids }));
+        // (The two that carry the Time resource itself say the time as it is after the step, and so does the tick; all else is as it is now.)
+        const d = serializer.encodeEvent(r.event, data), time = world.resources.get(TimeResource), now = d === time ? undefined : JSON.parse(eventText({ name: r.name, data: d, entityUuids }));
+        events.push(() => (now ? canon(now.with(1, time.frame)) : eventText({ name: r.name, data: { ...time }, tick: time.frame, entityUuids })));
     });
     const hash = text => { let h = known.get(text); if (!h) { if (known.size > 5e4) known.clear(); known.set(text, h = sha(text)); } return h; };
     const look = () => {
         const f = new DeltaFrameEncoder({ packProjectiles: true }).encode(world, serializer);
-        const all = f.added.map(([u, e]) => [u, entityText(e.name, e.components.filter(([c]) => !LEFT_OUT.has(c)))]);
+        const all = f.added.map(([u, e]) => [u, entityText(e.name, e.components)]);
         const row = { digest: parseInt(hashSimulationState(world).hash, 16), entities: all.map(([u, t]) => [u, hash(t)]), shots: sha(shotsText(f.packedProjectiles)),
             nShots: f.packedProjectiles.count, time: timeText(world.resources.get(TimeResource)), events: events.map(e => e()), total: world.entities.size };
         if (show && +show[0] === ticks.length) { for (const [u, t] of all) if (!show[1] || u === show[1]) say(u, t); say(shotsText(f.packedProjectiles)); say(row.events.join('\n')); process.exit(0); }

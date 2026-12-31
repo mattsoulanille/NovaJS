@@ -29,7 +29,7 @@ pub fn apply_held_control_events(w: &mut World, uuid: Uuid, held: &HeldKeys) {
 
 /// TS `ControlPlayerWeapons` (ShipControlEvent handler; args
 /// ShipControlState, WeaponsState, WeaponsComponent, ActiveSecondaryWeapon).
-pub fn control_player_weapons(w: &mut World, _data: &Data, uuid: Uuid) {
+pub fn control_player_weapons(w: &mut World, data: &Data, uuid: Uuid) {
     let Some(i) = w.index_of(uuid) else { return };
     let (Some(ph), Some(h)) = (w.entities[i].c.player, w.entities[i].c.parts) else { return };
     let World { player, ship_parts, .. } = w;
@@ -51,14 +51,16 @@ pub fn control_player_weapons(w: &mut World, _data: &Data, uuid: Uuid) {
             n += 1;
         }
     }
+    let mut changed = true;
     if keys.started(key::RESET_SECONDARY) {
         index = 0;
     } else if keys.started(key::PREVIOUS_SECONDARY) {
         index -= 1;
     } else if keys.started(key::NEXT_SECONDARY) {
         index += 1;
+    } else {
+        changed = false;
     }
-    // (ChangeSecondaryEvent: the client's.)
     let index = index.rem_euclid(n);
     active.0 = None;
     if index > 0 {
@@ -68,9 +70,14 @@ pub fn control_player_weapons(w: &mut World, _data: &Data, uuid: Uuid) {
         active.0 = Some(s.weapon);
         s.firing = keys.down(key::FIRE_SECONDARY);
     }
+    let secondary = active.0;
     let firing = keys.down(key::FIRE_PRIMARY);
     for s in slots.iter_mut().filter(|s| s.fire_group == FireGroup::Primary) {
         s.firing = firing;
+    }
+    if changed {
+        crate::outbox::tell(w, "ChangeSecondaryEvent", Some(&[uuid]), |r, _|
+            r.text_or_null("secondary", secondary.map(|s| data.weapons[s as usize].id.as_str())));
     }
 }
 

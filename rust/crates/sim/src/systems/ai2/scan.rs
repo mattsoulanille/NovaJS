@@ -95,15 +95,14 @@ fn needs_scan(w: &World, u: Uuid, c: &Components, findings: &contraband::Finding
 }
 
 /// The scan of the pilot's ship at `t` by a ship of `govt`, near enough.
-/// (Its ContrabandScanEvent is the display's.)
-fn scan_pilot(w: &mut World, data: &Data, t: usize, govt: u16) {
+fn scan_pilot(w: &mut World, data: &Data, t: usize, scanner: Uuid, govt: u16) {
     let e = &w.entities[t];
     if !reputation::has_records(w, e.uuid, &e.c) || !scannable(w, &e.c) {
         return;
     }
     let findings = contraband::aboard(w, data, &e.c, data.govts[govt as usize].scan_mask);
     if needs_scan(w, e.uuid, &e.c, &findings) {
-        contraband::found(w, data, t, govt, findings);
+        contraband::found(w, data, t, scanner, govt, findings);
     }
 }
 
@@ -124,7 +123,7 @@ pub(super) fn npcs_in_mode(w: &World, data: &Data, mode: NpcMode) -> Vec<(Uuid, 
 /// TS `ContrabandScanSystem`.
 pub fn contraband_scan_system(w: &mut World, data: &Data) {
     let now = w.time.time;
-    for (_, i) in npcs_in_mode(w, data, NpcMode::Scan) {
+    for (scanner, i) in npcs_in_mode(w, data, NpcMode::Scan) {
         let c = &w.entities[i].c;
         let mut n = w.parts(c).unwrap().npc.unwrap();
         let mut x: NpcExtra = super::extra_copy(w, c);
@@ -145,7 +144,7 @@ pub fn contraband_scan_system(w: &mut World, data: &Data) {
         }
         if !w.pilots.is_empty() { // missions-track hook
             let (t, govt) = (w.index_of(target.uuid).unwrap(), c.govt.unwrap());
-            scan_pilot(w, data, t, govt);
+            scan_pilot(w, data, t, scanner, govt);
         }
         if x.scan_target == x.scan_last {
             x.scan_sat_on = x.scan_target;

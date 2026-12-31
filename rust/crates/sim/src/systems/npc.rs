@@ -1078,8 +1078,7 @@ pub fn npc_aggression_at(w: &mut World, data: &Data, target: Uuid, ti: usize, ev
     }
 }
 
-/// npc/distress.ts: an attacked trader's call. The DistressCallEvent has no
-/// handler in the simulation, but its roll is a draw.
+/// npc/distress.ts: an attacked trader's call.
 fn distress_call(w: &mut World, data: &Data, ti: usize, now: f64) {
     const DISTRESS_CALL_INTERVAL_MS: f64 = 8_000.0;
     let c = &w.entities[ti].c;
@@ -1094,7 +1093,12 @@ fn distress_call(w: &mut World, data: &Data, ti: usize, now: f64) {
     }
     x.distress_at = Some(now);
     crate::systems::ai2::save_extra(w, ti, &x);
-    w.rng.next();
+    let roll = w.rng.next();
+    let uuid = w.entities[ti].uuid;
+    crate::outbox::tell(w, "DistressCallEvent", None, |r, _| {
+        r.of("ship", uuid);
+        r.number("roll", roll);
+    });
 }
 
 /// Coalesces a sequence of uniform `provoke(npc, source, now)` writes onto

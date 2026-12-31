@@ -64,24 +64,29 @@ pub(super) fn leaves_when_letting_go(w: &World, i: usize, x: &NpcExtra) -> bool 
 /// run ended), which the caller writes back.
 pub fn rob(w: &mut World, data: &Data, boarder: usize, prize: usize, n: &mut Npc, x: &mut NpcExtra) {
     let cargo_roll = w.rng.next();
-    take_cargo(w, data, boarder, prize, cargo_roll);
+    let tons = take_cargo(w, data, boarder, prize, cargo_roll);
     let roll = w.rng.next();
     let credits = crate::systems::missions::credits_mut(w, prize).expect("Credits");
-    *credits -= plunder_credits(*credits, roll);
+    let taken = plunder_credits(*credits, roll);
+    *credits -= taken;
     let uuid = w.entities[prize].uuid;
+    crate::outbox::tell(w, "PlayerPlunderedEvent", Some(&[uuid]), |r, _| {
+        r.number("credits", taken);
+        r.number("tons", tons);
+    });
     if crate::systems::missions::any(w) { w.events.push(crate::events::Event::PlayerPlundered { target: uuid }); } // missions-track hook
     super::aggression::let_go(w, boarder, n, x, uuid);
 }
 
-/// npc_plunder_board.ts `takeCargo`: from the prize's whole fleet.
-fn take_cargo(w: &mut World, data: &Data, boarder: usize, prize: usize, roll: f64) {
-    let Some(bh) = w.entities[boarder].c.parts else { return };
+/// npc_plunder_board.ts `takeCargo`: from the prize's whole fleet. How many tons.
+fn take_cargo(w: &mut World, data: &Data, boarder: usize, prize: usize, roll: f64) -> f64 {
+    let Some(bh) = w.entities[boarder].c.parts else { return 0.0 };
     let b = w.ship_parts.get(bh);
     let (Some(mut hold), Some(free_cargo)) = (b.cargo_in(w.spill()).map(|c| c.to_vec()), b.ship_physics.as_ref().map(|p| p.num[phys::FREE_CARGO])) else {
-        return;
+        return 0.0;
     };
     let uuid = w.entities[prize].uuid;
-    let Some(mut fleet) = pool::flight_fleet(w, data, uuid, None) else { return }; // player-escorts-track hook
+    let Some(mut fleet) = pool::flight_fleet(w, data, uuid, None) else { return 0.0 }; // player-escorts-track hook
     // npcPlunderCargoPlan of the manifest: the commodities from one drawn,
     // then the jünk by key.
     let start = m::js_min(COMMODITIES as f64 - 1.0, m::js_max(0.0, (roll * COMMODITIES as f64).floor())) as usize;
@@ -104,12 +109,15 @@ fn take_cargo(w: &mut World, data: &Data, boarder: usize, prize: usize, roll: f6
             remaining -= take;
         }
     }
+    let mut tons = 0.0;
     for (key, take) in plan {
         let taken = pool::remove(data, &mut fleet.holds, key, take);
+        tons += taken;
         pool::add_tons(&mut hold, key, taken);
     }
     fleet.write_back(w);
     w.set_cargo(bh, &hold);
+    tons
 }
 
 #[cfg(test)]

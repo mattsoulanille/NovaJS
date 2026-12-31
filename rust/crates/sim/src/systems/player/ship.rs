@@ -63,6 +63,7 @@ pub fn cloak_control_system(w: &mut World, uuid: Uuid) {
     let next = !was.is_some_and(|a| a.active);
     w.group_mut::<ShipStatus>(i).unwrap().cloak_active =
         Some(CloakActive { active: next, held: was.and_then(|a| a.held), since: Some(now) });
+    crate::outbox::player_sound(w, uuid, if next { cloak::CLOAK_ON_SOUND } else { cloak::CLOAK_OFF_SOUND });
     if next && cap.drops_shields_on_activate {
         if let Some(s) = w.entities[i].c.shield.as_mut() {
             s.current = s.min;
@@ -146,7 +147,7 @@ pub fn self_destruct_system(w: &mut World, uuid: Uuid) {
     if let Some(s) = c.shield.as_mut() {
         s.current = s.min;
     }
-    w.events.push(Event::ZeroArmor { target: uuid, time });
+    crate::outbox::emit(w, Event::ZeroArmor { target: uuid, time });
 }
 
 // ------------------------------------------------------------ bombs
@@ -251,6 +252,7 @@ pub fn bomb_system(w: &mut World, data: &Data) {
             let armor = c.armor.as_mut().unwrap();
             if bomb == Bomb::Nonlethal {
                 armor.current = m::js_min(armor.current, armor.max * NONLETHAL_BOMB_ARMOR_FRACTION);
+                exploded(w, data, i, id, count, false);
                 continue;
             }
             armor.current = 0.0;
@@ -258,9 +260,20 @@ pub fn bomb_system(w: &mut World, data: &Data) {
                 s.current = s.min;
             }
             let (target, time) = (w.entities[i].uuid, w.time.time);
-            w.events.push(Event::ZeroArmor { target, time });
+            crate::outbox::emit(w, Event::ZeroArmor { target, time });
+            exploded(w, data, i, id, count, true);
             break;
         }
         w.group_mut::<PlayerState>(i).unwrap().fuses = (fuses.n > 0).then_some(fuses);
     }
+}
+
+/// The BombExplodedEvent of `count` bombs aboard the ship at `i`.
+fn exploded(w: &mut World, data: &Data, i: usize, outfit: u16, count: f64, lethal: bool) {
+    let ship = w.entities[i].uuid;
+    crate::outbox::tell(w, "BombExplodedEvent", Some(&[ship]), |r, _| {
+        r.text("outfit", &data.outfits[outfit as usize].id);
+        r.number("count", count);
+        r.flag("lethal", lethal);
+    });
 }

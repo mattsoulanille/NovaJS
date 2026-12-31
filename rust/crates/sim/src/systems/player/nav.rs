@@ -13,6 +13,7 @@ use super::{key, Analog};
 use crate::components::*;
 use crate::data::Data;
 use crate::events::Event;
+use crate::outbox;
 use crate::reused::SpobNo;
 use crate::groups::{PlayerState, ShipStatus, TravelState, WorldEntityState};
 use crate::spill::{inline, List};
@@ -135,6 +136,8 @@ pub struct SystemInfo {
 /// parallel to `Data::travel.planets`).
 #[derive(Debug, Clone, Default)]
 pub struct StellarInfo {
+    /// `displayName` of its name: what the display is told of it.
+    pub name: String,
     pub is_station: bool,
     pub uninhabited: bool,
     pub min_status: f64,
@@ -265,6 +268,7 @@ pub(crate) fn load(b: &Value, data: &mut Data) -> Result<(), String> {
         }
         let require = pd["govt"].as_str().map_or(Ok(Mask::default()), |g| mask(&data.game_data["Govt"][g]["require"]))?;
         data.player.stellars[k] = StellarInfo {
+            name: outbox::display_name(pd["name"].as_str().unwrap_or("")).into(),
             is_station: pd["flags"]["isStation"].as_bool() == Some(true),
             uninhabited,
             min_status: pd["minStatus"].as_f64().ok_or("PlanetData.minStatus")?,
@@ -477,9 +481,62 @@ fn set_stellar_target(w: &mut World, i: usize, t: StellarTarget) {
     w.group_mut::<PlayerState>(i).expect("a player").stellar = Some(t);
 }
 
+/// What a press of the landing key comes to.
+#[derive(Clone, Copy)]
+enum Answer {
+    /// LandingBlockedEvent: why, and whether the line names the stellar.
+    Blocked(&'static str, bool),
+    Cleared { automatic: bool },
+    Requested,
+    Lands,
+}
+
+/// Tells the pilot of `ship` the `answer` of `planet` (LandingBlockedEvent, LandingClearedEvent, LandingRequestEvent).
+fn tell_answer(w: &mut World, data: &Data, ship: Uuid, planet: u16, answer: Answer) {
+    let (s, info) = (&data.player.stellars[planet as usize], &data.travel.planets[planet as usize]);
+    let kind = if info.gate { "hypergate" } else if s.is_station { "station" } else { "planet" };
+    let now = w.time.time;
+    // A salted hash: every peer and every replay draws the same.
+    let draw = |salt: &str| ai2::plunder::avalanche(ai2::plunder::hash_string(
+        &format!("{salt}:{}:{}:{now}", info.id, data.format_uuid(ship))));
+    match answer {
+        Answer::Blocked(reason, named) => outbox::tell(w, "LandingBlockedEvent", Some(&[ship]), |r, _| {
+            r.text("reason", reason);
+            r.flag("isStation", s.is_station);
+            if named {
+                r.text("stellarName", &s.name);
+            }
+            if info.gate {
+                r.text("gateKind", if info.wormhole { "wormhole" } else { "hypergate" });
+            }
+        }),
+        Answer::Cleared { automatic } => outbox::tell(w, "LandingClearedEvent", Some(&[ship]), |r, _| {
+            r.text("kind", kind);
+            if !info.gate {
+                r.text("stellarName", &s.name);
+                // stellarClearedForm
+                let form = match draw("stellarCleared") % 16 { 0..8 => 0.0, 8..13 => 1.0, _ => 2.0 };
+                r.number("form", form);
+                r.flag("welcome", draw("stellarWelcome") % 16 < 7);
+            }
+            if automatic {
+                r.flag("automatic", true);
+            }
+        }),
+        Answer::Requested => outbox::tell(w, "LandingRequestEvent", Some(&[ship]), |r, _| {
+            r.text("kind", kind);
+            r.text("stellarName", &s.name);
+            r.number("form", (draw("landingRequest") % 4) as f64);
+            if info.gate && draw("hypergateOnline") % 17 < 5 {
+                r.flag("online", true);
+            }
+        }),
+        Answer::Lands => {}
+    }
+}
+
 /// TS `AttemptLandingSystem` (ShipControlEvent, and AutopilotLandPressEvent:
-/// `autopilot`). What it tells the pilot (LandingBlocked, LandingCleared,
-/// LandingRequest events) is the client's alone.
+/// `autopilot`).
 pub fn attempt_landing_system(w: &mut World, data: &Data, uuid: Uuid, autopilot: bool) {
     let Some(i) = w.index_of(uuid) else { return };
     let c = &w.entities[i].c;
@@ -497,42 +554,53 @@ pub fn attempt_landing_system(w: &mut World, data: &Data, uuid: Uuid, autopilot:
     // The selected stellar's answer to a request to land.
     let answer_selection = |w: &World, t: &mut StellarTarget, uuid: Uuid, at: Position, planet: u16| {
         if !cleared_to_land(w, data, i, planet) {
-            return;
+            return Answer::Blocked("denied", true);
         }
         let offset = at.subtract(position.v);
         if landing_distance(offset.x(), offset.y()) <= STELLAR_CLEARANCE_RANGE {
             grant_clearance(t, uuid, now);
-            return;
+            return Answer::Cleared { automatic: false };
         }
         t.cleared = None;
         t.cleared_until = None;
         t.requested = Some(uuid);
+        Answer::Requested
     };
-    // Some(planet): it lands.
-    let attempt = |w: &World, t: &mut StellarTarget, uuid: Uuid, at: Position, planet: u16| -> bool {
+    let attempt = |w: &World, t: &mut StellarTarget, uuid: Uuid, at: Position, planet: u16| {
         let s = &data.player.stellars[planet as usize];
         if s.uses_clearance && t.clearance_lapsed(now) {
-            answer_selection(w, t, uuid, at, planet);
-            return false;
+            return answer_selection(w, t, uuid, at, planet);
         }
         let offset = at.subtract(position.v);
         let distance = landing_distance(offset.x(), offset.y());
         let awaiting = s.uses_clearance && !t.holds_clearance(now);
         let in_zone = if awaiting { distance <= STELLAR_CLEARANCE_RANGE } else { distance < s.landing_range };
-        if !in_zone || (!awaiting && velocity.length_squared() >= LAND_SPEED_SQUARED)
-            || !data.travel.planets[planet as usize].landable || !cleared_to_land(w, data, i, planet) {
-            return false;
+        if !in_zone {
+            return Answer::Blocked("tooFar", false);
+        }
+        if !awaiting && velocity.length_squared() >= LAND_SPEED_SQUARED {
+            return Answer::Blocked("tooFast", false);
+        }
+        if !data.travel.planets[planet as usize].landable {
+            return Answer::Blocked("unlandable", true);
+        }
+        if !cleared_to_land(w, data, i, planet) {
+            return Answer::Blocked("denied", true);
         }
         if awaiting {
             grant_clearance(t, uuid, now);
-            return false;
+            return Answer::Cleared { automatic: false };
         }
-        true
+        Answer::Lands
     };
 
     let selected = t.target.and_then(|u| ai2::planets(w).find(|p| p.0 == u));
-    let landed = if let Some((stellar, at, planet)) = selected {
-        (!cloaked && !disabled && attempt(w, &mut t, stellar, at, planet)).then_some((stellar, planet))
+    let answer = if let Some((stellar, at, planet)) = selected {
+        if cloaked {
+            Some((stellar, planet, Answer::Blocked("cloaked", false)))
+        } else {
+            (!disabled).then(|| (stellar, planet, attempt(w, &mut t, stellar, at, planet)))
+        }
     } else {
         let mut closest: Option<(Uuid, Position, u16)> = None;
         let mut min = f64::INFINITY;
@@ -552,20 +620,27 @@ pub fn attempt_landing_system(w: &mut World, data: &Data, uuid: Uuid, autopilot:
         }
         t.select(closest.map(|c| c.0));
         match closest {
-            Some((stellar, at, planet)) if !cloaked && !disabled => {
-                if !data.player.stellars[planet as usize].uses_clearance {
-                    attempt(w, &mut t, stellar, at, planet).then_some((stellar, planet))
-                } else {
-                    answer_selection(w, &mut t, stellar, at, planet);
-                    None
-                }
-            }
+            Some((stellar, at, planet)) if !disabled => Some((stellar, planet, if cloaked {
+                Answer::Blocked("cloaked", false)
+            } else if !data.player.stellars[planet as usize].uses_clearance {
+                attempt(w, &mut t, stellar, at, planet)
+            } else {
+                answer_selection(w, &mut t, stellar, at, planet)
+            })),
             _ => None,
         }
     };
     set_stellar_target(w, i, t);
-    if let Some((stellar, planet)) = landed {
-        w.events.push(Event::Land { target: uuid, stellar, planet });
+    match answer {
+        Some((stellar, planet, Answer::Lands)) => {
+            w.events.push(Event::Land { target: uuid, stellar, planet });
+            outbox::tell(w, "LandEvent", Some(&[uuid]), |r, _| {
+                r.text("id", &data.travel.planets[planet as usize].id);
+                r.of("uuid", stellar);
+            });
+        }
+        Some((_, planet, answer)) => tell_answer(w, data, uuid, planet, answer),
+        None => {}
     }
 }
 
@@ -613,6 +688,8 @@ pub fn stellar_auto_clearance_system(w: &mut World, data: &Data) {
             && cleared_to_land(w, data, i, planet) {
             grant_clearance(&mut t, uuid, w.time.time);
             set_stellar_target(w, i, t);
+            let ship = w.entities[i].uuid;
+            tell_answer(w, data, ship, planet, Answer::Cleared { automatic: true });
         }
     }
 }
@@ -798,7 +875,7 @@ pub fn land(w: &mut World, data: &Data, uuid: Uuid, stellar: Uuid, planet: u16) 
     if data.stage.has_player_escorts() { // player-escorts track
         // EscortLandOrderSystem, EscortFollowGateSystem
         if data.travel.planets[planet as usize].gate {
-            leave::follow_gate(w, data, uuid);
+            leave::follow_gate(w, data, uuid, stellar);
         } else {
             leave::land_order(w, data, uuid, stellar);
         }
@@ -818,7 +895,7 @@ const WORMHOLE_WINDOW_MS: f64 = 7000.0;
 const GATE_EMERGENCE_SPEED_FRACTION: f64 = 0.5;
 
 /// TS `GateDepartureSystem`: through a wormhole. The ship is gone from the
-/// world; the GateTransitEvent with it (`GateArrival` and all) is the host's.
+/// world; the host has it from the GateTransitEvent, `GateArrival` and all.
 fn gate_departure_system(w: &mut World, data: &Data, uuid: Uuid, stellar: Uuid, planet: u16) {
     // (`planets.find(planet.id === landed.id)`: the first with that id.)
     let landed = &data.travel.planets[planet as usize];
@@ -839,7 +916,32 @@ fn gate_departure_system(w: &mut World, data: &Data, uuid: Uuid, stellar: Uuid, 
         w.group_or_insert::<WorldEntityState>(i).wormhole_window =
             Some(WormholeWindow { destination, draw, until: now + WORMHOLE_WINDOW_MS });
     }
+    if let Some(i) = w.index_of(uuid) {
+        w.group_or_insert::<TravelState>(i).gate_arrival =
+            Some(GateArrival { destination: Some(destination), emergence_angle: landed.emergence_angle, draw });
+        leave_combat(w, i);
+        outbox::tell(w, "GateTransitEvent", Some(&[uuid]), |r, w| {
+            r.entity(w, data, i, &[]);
+            r.of("uuid", uuid);
+            r.text("fromSpob", &landed.id);
+            r.text_or_null("destinationSpob", destination.map(|d| data.player.spobs[d].as_str()));
+        });
+    }
     combat::delete_entity(w, data, uuid);
+}
+
+/// weapons_state.ts `leaveCombat`: no trigger is held any more, and nobody aimed at.
+fn leave_combat(w: &mut World, i: usize) {
+    let c = &mut w.entities[i].c;
+    if matches!(c.target, Some(Some(_))) {
+        c.target = Some(None);
+    }
+    let Some(h) = c.parts else { return };
+    let (p, spill) = w.ship_parts.split(h);
+    for s in p.state_mut(spill).into_iter().flatten() {
+        s.firing = false;
+        s.target = None;
+    }
 }
 
 /// `roomRulesOf(entities).wormholes === 'original'`.
@@ -903,6 +1005,8 @@ fn gate_arrival_at(w: &mut World, data: &Data, i: usize) {
         ms.set_target_speed(Some(speed));
     }
     w.group_mut::<TravelState>(i).unwrap().gate_arrival = None;
+    let uuid = w.entities[i].uuid;
+    outbox::player_sound(w, uuid, "nova:130");
 }
 
 /// movement_plugin.ts `teleport`.
@@ -977,6 +1081,8 @@ fn player_jump_control_at(w: &mut World, data: &Data, i: usize) {
     if let Some(a) = w.group_mut::<ShipStatus>(i).and_then(|s| s.cloak_active.as_mut()).filter(|a| a.active) {
         a.active = false;
         a.since = Some(now);
+        let uuid = w.entities[i].uuid;
+        outbox::player_sound(w, uuid, crate::systems::cloak::CLOAK_OFF_SOUND);
     }
     // resolveJumpHops
     let mut from = data.player.here;
@@ -1073,18 +1179,27 @@ pub fn return_to_route(w: &mut World, i: usize, to: u16) {
 }
 
 /// TS `JumpFromSystem` (InitiateJumpEvent handler): the ship leaves the
-/// world, and the FinishJumpEvent with it is the host's.
+/// world, and the host has it from the FinishJumpEvent.
 pub fn jump_from_system(w: &mut World, data: &Data, uuid: Uuid) {
-    let follower = w.get(uuid).and_then(|e| w.group::<TravelState>(&e.c)?.jump).is_some_and(|j| j.follows.is_some());
+    let jump = w.get(uuid).and_then(|e| w.group::<TravelState>(&e.c)?.jump);
+    let follower = jump.is_some_and(|j| j.follows.is_some());
     if data.stage.has_player_escorts() { // player-escorts track
         // EscortDepartJumpSystem, EscortFollowJumpSystem
+        let to = jump.and_then(|j| j.to).map_or("", |to| &data.systems[to as usize].id);
         if follower {
-            leave::depart_jump(w, data, uuid);
+            leave::depart_jump(w, data, uuid, jump.unwrap().follows.unwrap(), to);
         } else if super::is_controlled(w, uuid) {
-            leave::follow_jump(w, data, uuid);
+            leave::follow_jump(w, data, uuid, to);
         }
     }
     if !follower {
+        if let Some((i, to)) = w.index_of(uuid).zip(jump.and_then(|j| j.to)) {
+            outbox::tell(w, "FinishJumpEvent", Some(&[uuid]), |r, w| {
+                r.entity(w, data, i, &["Boarded"]);
+                r.of("uuid", uuid);
+                r.text("to", &data.systems[to as usize].id);
+            });
+        }
         combat::delete_entity(w, data, uuid);
     }
 }

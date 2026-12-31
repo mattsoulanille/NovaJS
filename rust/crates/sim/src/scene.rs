@@ -730,6 +730,8 @@ fn parse_weapon(id: &str, w: &Value, hulls: &crate::collision::HullData) -> Resu
         anim_frames,
         submunitions: Vec::new(),
         beam: crate::systems::beams::parse_beam(w)?,
+        sound: w["sound"].as_str().filter(|s| !s.is_empty()).map(Into::into),
+        loop_sound: w["loopSound"].as_bool(),
     })
 }
 

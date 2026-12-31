@@ -96,7 +96,7 @@
 //!
 //! No other export returns an address; events, names, booty and uuids go as ids of such strings, snapshots and restores by slot. What a caller passes in is read within
 //! the call: nothing keeps it. **ANY call may grow the memory, and then every view of `memory.buffer` that was made before is void**, though
-//! the addresses are not: make the view after the last call before the read. (ts_harness/wasm_engine.mjs and bench/bridge/worker_side.mjs do so for each read. And 0 is no
+//! the addresses are not: make the view after the last call before the read. (ts_harness/wasm_engine.mjs and frame_message.ts do so for each read. And 0 is no
 //! address: they ask.)
 //!
 //! **Inside, one thing remembers addresses from call to call:** the encoder's `Interner` (crates/bridge) knows a string by where it lies, and reads the new ones when all is
@@ -521,6 +521,7 @@ pub extern "C" fn restore(slot: u32) -> u32 {
             return Err(OTHER_LOG.into());
         }
         e.scene.world.restore_from(snap);
+        e.scene.world.outbox.back_to(e.scene.world.time.frame as u64);
         // (What comes next is about as long as this one, not as the last of the way that was left.)
         e.size = snap.len();
         (e.before, e.applied, e.stale, e.stale_inputs) = (Before::Slot(slot), false, false, false);
