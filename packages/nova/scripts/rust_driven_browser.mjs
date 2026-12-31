@@ -329,7 +329,7 @@ async function play(name, port) {
     const { engine, refuse, mark, faulty } = planned(name);
     const server = await drivenServer(work, port, scenario.seed, { data: process.env.DATA, speedGrid: scenario.speedGrid });
     const s = await drivenSession(browser, server, { engine, query: scenario.query,
-        answers: faulty ? engineAnswers(process.env.FAULTY) : {}, worker: await drivenWorker({ refuse, ...(scenario.first ? { first: scenario.first } : {}), ...(scenario.grid === 0 ? { grid: 0 } : {}) }) });
+        answers: faulty ? engineAnswers(process.env.FAULTY) : {}, worker: await drivenWorker({ refuse, parts: !!process.env.PARTS, ...(scenario.first ? { first: scenario.first } : {}), ...(scenario.grid === 0 ? { grid: 0 } : {}) }) });
     // (A slot of its own: it takes long.)
     const shot = async at => {
         if (OUT) { await s.page.screenshot({ path: path.join(OUT, `${NAME}_${name.replace('/', '-')}_${at}.png`) }); }
@@ -371,7 +371,7 @@ for (const r of results) {
     const gated = r.told.reduce((sum, m) => sum + (m.gated ?? 0), 0);
     check(!r.told.some(m => m.retimed), `${r.name}: the server moved no input to a later tick (else this computer was too busy)`);
     if (gated > 0) { console.log(`${r.name}: waited ${gated} ms for the script`); }
-    const plays = { ts: undefined, rust: 'Rust engine', both: 'Rust engine, compared with the standard one' }[r.name];
+    const plays = { ts: undefined, rust: 'Rust engine', both: 'Rust engine, compared with the standard one' }[r.name.replace(/\d$/, '')];
     if (r.refuse) {
         const cost = hitch(r);
         check(cost?.again !== undefined && /^Standard engine/.test(r.said.label), `${r.name}: gave up, and the standard engine plays`);

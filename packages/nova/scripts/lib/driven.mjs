@@ -8,7 +8,7 @@
  *  - The page's and the server's uuids and the page's Math.random come from
  *    counters.
  *  - The room's seed is the server's setting (NOVA_ROOM_SEED), and it changes
- *    its speed on a multiple of SPEED_GRID. It takes records later than it does.
+ *    its speed on a multiple of SPEED_GRID, and not for a docked ship. It takes records later than it does.
  *  - What this player does reaches the simulation on GRID ticks only: the
  *    simulation worker holds each input until the next one. So a script that
  *    does the same things in the same second does them on the same ticks,
@@ -147,6 +147,12 @@ const HOST = real => `
                     self.driven.gatedAt ??= Date.now();
                     return;
                 }
+                if (self.drivenPlan.parts && tick % grid === grid - 1 && this.toldParts !== tick) {
+                    this.toldParts = tick;
+                    const { entities, resources } = this.core.hashes();
+                    this.tell({ parts: tick, hashes: [...entities, ...resources], ...(this.docked ? {
+                        encoded: [...entities].map(([uuid]) => [uuid, this.core.encodedEntity(uuid)]) } : {}) });
+                }
                 const chunk = Math.min(left, gate - tick, this.landed !== undefined && !comes ? this.landed - 1 - tick : Infinity, Math.max(1, next - 1 - tick), steered ? HELM - tick % HELM : Infinity);
                 if (steered && tick % HELM === 0) { this.steer(); }
                 if (tick + 1 === next && this.waiting.length > 0 && !this.resyncing && !this.joinInFlight && !(next < this.landed)) {
@@ -203,14 +209,15 @@ const CORES = real => `
     const { refuse } = self.drivenPlan;
     export async function engineCore(...args) {
         const engine = await make(...args);
-        if (!engine.makeCore || !refuse) { return engine; }
+        if (!engine.makeCore) { return engine; }
         return { makeCore: options => {
             const core = engine.makeCore(options);
             const rust = core.rust ?? core;
             const { calls } = rust, { exports } = calls;
+            self.driven.memory = exports.memory;
             let fired = false;
             calls.exports = Object.create(exports, { step: { value: () => {
-                if (!fired && self.driven.refuseAt !== undefined && rust.tick + 1 >= self.driven.refuseAt) {
+                if (refuse && !fired && self.driven.refuseAt !== undefined && rust.tick + 1 >= self.driven.refuseAt) {
                     fired = true;
                     self.driven.tell({ refused: rust.tick, how: refuse.how, at: Date.now() });
                     if (refuse.how === 'trap') { throw new WebAssembly.RuntimeError('unreachable (made up)'); }
@@ -251,6 +258,8 @@ export async function drivenWorker(plan) {
                 tell: message => channel.postMessage(message),
                 // What its steps took, without a grid.
                 cost: { ticks: 0, ms: 0, most: 0 },
+                // The engine's own, where it is Rust.
+                memory: undefined,
                 // The last tick of the slot that the page is in.
                 gate: Infinity,
                 awaits: { what: 'addEntity', ticks: ${2 * GRID} },
@@ -282,6 +291,11 @@ export async function drivenWorker(plan) {
                     channel.postMessage({ cost: self.driven.cost });
                     self.driven.cost = { ticks: 0, ms: 0, most: 0 };
                 }
+                if (data.where) {
+                    const { host } = self.driven;
+                    channel.postMessage({ where: new Map(host.core.encodedEntity(host.own)?.components).get('MovementState')?.position ?? null });
+                }
+                if (data.memory) { channel.postMessage({ memory: self.driven.memory?.buffer.byteLength ?? 0, system: self.driven.host.core.systemId }); }
                 if (data.spawn) { void self.driven.host.spawnNpcsAcrossSystem(data.spawn); }
                 if (data.helm) {
                     const { grid, first } = self.drivenPlan, { tick } = self.driven.host.rollback;
@@ -330,16 +344,21 @@ function prepare(player) {
     };
     window.refuseNow = () => channel.postMessage({ refuseNow: true });
     window.spawn = ships => channel.postMessage({ spawn: ships });
-    // The worker's `cost` since it was asked last.
-    window.cost = () => new Promise(resolve => {
+    const ask = what => new Promise(resolve => {
         channel.addEventListener('message', function answer({ data }) {
-            if (data.cost) {
+            if (data[what] !== undefined) {
                 channel.removeEventListener('message', answer);
-                resolve(data.cost);
+                resolve(data[what]);
             }
         });
-        channel.postMessage({ cost: true });
+        channel.postMessage({ [what]: true });
     });
+    // The worker's `cost` since it was asked last.
+    window.cost = () => ask('cost');
+    /** Bytes of the engine's memory (0 for the standard one). */
+    window.engineMemory = () => ask('memory');
+    /** Where the player's ship is. (The display has it a little further on.) */
+    window.where = () => ask('where');
     window.board = (ship, to) => channel.postMessage({ helm: { ship, to } });
     window.simTick = () => {
         for (const [resource, value] of window.displayWorld?.resources ?? []) {
@@ -403,6 +422,9 @@ export async function drivenServer(work, port, seed, { data, speedGrid = SPEED_G
                 for (const [from, to] of [
                     ['const atTick = this.tick + 1;',
                         'const atTick = (Math.floor(this.tick / ${speedGrid}) + 1) * ${speedGrid};'],
+                    // (Or a docked ship slows the room at a tick of the moment.)
+                    ['totalVoters > 0 && fastVotes === totalVoters ? 2 : 1',
+                        '(totalVoters > 0 ? fastVotes === totalVoters : (this.pendingSpeed?.speed ?? this.activeSpeed) === 2) ? 2 : 1'],
                     ['SETTLE_WINDOW_MS = 1000;', 'SETTLE_WINDOW_MS = ${SETTLE_MS};'],
                 ]) {
                     if (!source.includes(from)) { throw new Error('the relay is without "' + from + '" now'); }

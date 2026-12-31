@@ -11,7 +11,8 @@
 const ANSWERS = ['Accept', 'Yes', 'Okay', 'OK', 'Close Channel', 'Done', 'No', 'Cancel'];
 const VENUES = /^(MissionBoard-.*|Outfitter|Shipyard|TradeCenter)$/;
 
-export async function wander(s, shot, { systems = 4, fight = 6, note = () => { } } = {}) {
+/** What a pilot does, one thing at a time. */
+export function explorer(s, note = () => { }) {
     const { page } = s;
     const names = async pattern => (await s.stage(pattern)).map(node => node.name);
     /** Of the player's ship, or undefined while there is none. */
@@ -62,10 +63,10 @@ export async function wander(s, shot, { systems = 4, fight = 6, note = () => { }
 
     /** Whether it got down. */
     async function land() {
-        const at = await me();
+        const at = await page.evaluate(() => window.where());
         const stellars = await s.stellars();
-        const [to] = stellars.filter(p => p.lands).sort((a, b) =>
-            Math.hypot(a.x - at?.x, a.y - at?.y) - Math.hypot(b.x - at?.x, b.y - at?.y) || (a.uuid < b.uuid ? -1 : 1));
+        const [to] = !at ? [] : stellars.filter(p => p.lands).sort((a, b) =>
+            Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y) || (a.uuid < b.uuid ? -1 : 1));
         if (!at || !to) {
             note(at ? 'nowhere to land' : 'no ship to land');
             return false;
@@ -126,12 +127,13 @@ export async function wander(s, shot, { systems = 4, fight = 6, note = () => { }
         await answer();
     }
 
-    const been = new Set();
+    /** The systems, the one that it was in last at the end. */
+    const been = [];
     async function jump() {
         // (Out of the middle of the system, where no ship can jump.)
         await page.keyboard.down('ArrowUp');
         for (let i = 0; i < 40; i++) {
-            const at = await me();
+            const at = await page.evaluate(() => window.where());
             if (at && Math.hypot(at.x, at.y) > 1300) { break; }
             await next();
             await answer();
@@ -144,8 +146,9 @@ export async function wander(s, shot, { systems = 4, fight = 6, note = () => { }
             const graph = window.novaStarmap.systemGraph;
             return { here: graph.currentSystemId, there: [...graph.adjacency.get(graph.currentSystemId) ?? []].map(String) };
         });
-        been.add(here);
-        const to = there.sort().find(id => !been.has(id)) ?? there[0];
+        if (!been.includes(here)) { been.push(here); }
+        // (To a new one, or to where it was longest ago.)
+        const to = there.sort((a, b) => been.indexOf(a) - been.indexOf(b) || (a < b ? -1 : 1))[0];
         await page.evaluate(id => window.novaStarmap.systemGraph.onClickSystem(id, false), to);
         await next();
         await s.press('Escape');
@@ -154,18 +157,27 @@ export async function wander(s, shot, { systems = 4, fight = 6, note = () => { }
         await s.after('addEntity', 2, to, 90000);
         await page.keyboard.up('KeyJ');
         await s.settle();
-        been.add(to);
+        if (been.includes(to)) { been.splice(been.indexOf(to), 1); }
+        been.push(to);
+    }
+    /** (A new ship comes a while after the last one.) */
+    async function alive() {
+        for (let i = 0; i < 20 && !await me(); i++) { await next(); }
+        await s.settle();
     }
 
+    return { answer, shoot, land, ashore, jump, alive, next };
+}
+
+export async function wander(s, shot, { systems = 4, fight = 6, note = () => { } } = {}) {
+    const { answer, shoot, land, ashore, jump, alive } = explorer(s, note);
     for (let i = 0; i < systems; i++) {
         if (i > 0) { await jump(); }
         note(`system ${i + 1}`);
         await answer();
         await shoot(fight);
         await shot(`system${i + 1}`);
-        // (A new ship comes a while after the last one.)
-        for (let j = 0; j < 20 && !await me(); j++) { await next(); }
-        await s.settle();
+        await alive();
         if (await land()) {
             note('landed');
             await shot(`landed${i + 1}`);
