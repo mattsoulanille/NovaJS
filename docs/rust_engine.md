@@ -1,8 +1,63 @@
 # The Rust engine in the game
 
 `rust/` holds a second engine for the simulation, compiled to wasm
-(rust/README.md). This is what the game itself has for it so far; nothing
-starts it yet, and nobody who plays without it loads or waits for any of this.
+(rust/README.md). This is what the game itself has for it. It plays only on a
+page whose address asks for it; nobody else loads or waits for any of this.
+
+## Playing on it
+
+```sh
+npm run build && (cd packages/nova && npm run build:rust)
+cd packages/nova
+PORT=8470 NOVA_DATA_PATH=<a folder with "Nova Files" and "Plug-ins"> node dist/server.js
+```
+
+The server says in its log whether it has the engine ("Rust engine: ..." or "No Rust
+engine: ..." with the reason). Then
+
+| Address | Plays on |
+|---|---|
+| `http://localhost:8470/` | the standard engine (TypeScript), as ever |
+| `...?engine=rust` | the Rust engine |
+| `...?engine=both` | both, compared: the player sees Rust's |
+
+A small label at the top says which engine plays, on such a page only.
+
+**The standard engine takes over whenever Rust can't play**, and the page says why
+in one sentence: in the game's message line, and in a notice that stays until it is
+closed. A click on the label brings it back. If it happens at the start (no
+engine in the build, no tables, the player's own files, a pilot that can't be copied, no
+room to join) the session begins on the standard engine. If it happens in the
+middle of a flight the game goes back into its room, which takes a moment. From
+then on the page stays on the standard engine until it is loaded again. Only a
+pilot that could not be copied is tried again at its next session.
+
+**Nothing of the pilot can be lost.** Before Rust plays a pilot, the pilot is
+copied: its save, its history and what it has discovered. There are two copies at most:
+
+- the first, from before it was ever on Rust. It is never overwritten;
+- the latest, made anew at the start of a session on Rust if the standard engine (or
+  an import, a restored copy, another build) has saved the pilot since.
+
+To get one back: title screen, Open Pilot, select the pilot, and "Bring back
+the first" or "the latest" with its date. It is added as a pilot of its own, named
+"<name> (before Rust, <date>)"; the played one and the copy stay. This works without
+`?engine=` too. Deleting a pilot deletes its copies with it (the dialog says so);
+one that was brought back is another pilot and stays.
+
+**What to send when something goes wrong:**
+
+- the sentence of the notice, and the address of the page;
+- on `?engine=both`: the file of the notice's "Save the report..." (both engines'
+  hashes and all inputs since the room or the last baseline: rust/ts_harness
+  replays it). The page has it only until it is closed or loaded again;
+- the pilot as a file: Open Pilot, Export;
+- the browser console's text, and the server's line about the engine.
+
+How it is built: `client/engine_switch.ts` (the page's side),
+`communication/engine_cores.ts` (the worker's), `client/rust_copies.ts` and
+`client/rust_mark.ts` (the copies, and how it is told that a new one is due),
+`SimulationBridgeHost.leaveCore` (the way back).
 
 ## What it is loaded with
 
@@ -110,10 +165,17 @@ it. Make a new one.
 
 ## Testing
 
-* Specs: `rust_engine/*_test.ts`, `server/engine_routes_test.ts`,
+* Specs: `client/engine_switch_test.ts`, `client/rust_copies_test.ts`,
+  `communication/core_comparison_test.ts`, `rust_engine/*_test.ts`, `server/engine_routes_test.ts`,
   `server/breathe_test.ts`, `common/kept_promise_test.ts`,
   `client/byo/data_worker_answer_test.ts`, `scripts/engine_sources_test.ts`.
   Those that load the engine need `build:rust`.
+* Headless: `scripts/rust_switch_browser.mjs` (made-up data and pilots): the page
+  without the switch, each way to the standard engine with its sentence, the way
+  back at a tick of a seed (a core of TypeScript's that refuses in Rust's place),
+  the report, a pilot's copy made and brought back.
+* Headless: `scripts/rust_copies_other_build_browser.mjs`: a store with copies
+  in it, opened, played and pruned by another build (main's) on the same origin.
 * Headless: `scripts/rust_tables_browser.mjs` (made-up data, three servers of its
   own): the client's modules in a worker load the wasm and the tables; tables
   made in the browser are byte for byte the server's from the same files; a

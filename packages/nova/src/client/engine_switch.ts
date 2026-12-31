@@ -141,9 +141,7 @@ export class EngineSwitch {
     }
 
     private async load(): Promise<void> {
-        const unfit = this.deps.unfit();
-        if (unfit !== undefined) {
-            this.stayOnStandard(unfit);
+        if (this.isUnfit()) {
             return;
         }
         this.deps.view.label(`${LABELS[this.kind]} (loading)`);
@@ -172,7 +170,7 @@ export class EngineSwitch {
     async beginSession(saveKey: string, pilot?: PilotRecord): Promise<void> {
         this.leaveSession();
         await this.loading;
-        if (this.standard) {
+        if (this.standard || this.isUnfit()) {
             return;
         }
         try {
@@ -205,12 +203,17 @@ export class EngineSwitch {
     /** For the worker of the system that is entered; undefined: the standard
      * engine plays it. */
     forEntry(): EngineRequest | undefined {
-        const unfit = this.playing && !this.standard ? this.deps.unfit() : undefined;
+        return this.playing && !this.standard && !this.isUnfit() && this.loaded
+            ? { kind: this.kind, ...this.loaded } : undefined;
+    }
+
+    /** (A debug setting can change at any time.) */
+    private isUnfit(): boolean {
+        const unfit = this.deps.unfit();
         if (unfit !== undefined) {
             this.stayOnStandard(unfit);
         }
-        return this.playing && !this.standard && this.loaded
-            ? { kind: this.kind, ...this.loaded } : undefined;
+        return unfit !== undefined;
     }
 
     /** That worker is in its room: on Rust, or not, and why. */

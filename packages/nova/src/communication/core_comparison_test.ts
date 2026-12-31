@@ -697,6 +697,9 @@ describe('Two simulation cores under one bridge host', () => {
             const told = back.frames.flatMap(({ engineLeft }) => engineLeft ?? []);
             expect(new Set(told.map(({ reason }) => reason))).toEqual(new Set([REASON]));
             expect(told.map(({ back }) => back).indexOf(true)).toBe(told.length - 1);
+            if (call === 'step') {
+                expect(told.length).toBeGreaterThan(1);
+            }
             expect([...shown].filter(uuid => !back.entities.includes(uuid)))
                 .toEqual([]);
         }, 60_000);
