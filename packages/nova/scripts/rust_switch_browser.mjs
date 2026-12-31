@@ -23,7 +23,10 @@
  *  6. FOUR COPIES of a pilot in the dialog: whole, and nothing moves.
  *     AS A FILE. A copy that this build cannot bring back is saved as a file
  *     and says so; the file of one that it can is imported.
- *  7. AS BUILT. The build's own worker, whatever its engine does.
+ *  7. AS BUILT. The build's own worker and engine play, alone and compared.
+ *     (How they play: rust_driven_browser.mjs.)
+ *  8. FAULTY, with FAULTY=<file> (rust_faulty_engine.mjs): compared, an engine
+ *     that plays wrong is found out and told of, and the game goes on.
  *
  * Exits 0 when every check passed.
  */
@@ -32,8 +35,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { readEngine } from '../dist/src/server/engine_routes.js';
 import {
-    checks, enterShip, inSpace, launch, leaveToTitle, newPilot, NOVA, openPage, openTitle, pilots, records,
-    serve, testWorker, wait, WORKER, words, workFolder,
+    checks, engineAnswers, enterShip, hasSaid, inSpace, launch, leaveToTitle, newPilot, noteWords, NOVA, openPage, openTitle, pilots,
+    playsOn, records, refuseSoon, serve, testWorker, wait, WORKER, words, workFolder,
 } from './lib/rust_switch.mjs';
 
 const PORT = Number(process.env.PORT ?? 8480);
@@ -43,12 +46,24 @@ const work = workFolder('nova-rust-switch-');
 const { check, failures } = checks();
 const js = body => ({ status: 200, contentType: 'text/javascript', body });
 const json = value => ({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
-// (Within the first eight seconds of a flight.)
+// (Within eight seconds of when the page has seen that it flies.)
 const at = 30 + Math.imul(SEED, 2654435761) % 400;
 const TICKS = at < 30 ? at + 400 : at;
 const REFUSED = `The Rust engine can't play this: a ship here carries "Made-up Gun", `
     + 'which the Rust engine does not know. ';
 const BACK = `${REFUSED}You are now on the standard engine. Nothing was lost.`;
+
+const FAULT = 'The Rust engine can\'t play this: the Rust engine did not play this as the standard engine does. '
+    + 'You are now on the standard engine. Nothing was lost.';
+/** The file that ends in `end` in a folder of downloads, once it is there whole. */
+async function downloaded(dir, end) {
+    for (let i = 0; i < 100; i++) {
+        const name = fs.existsSync(dir) && fs.readdirSync(dir).find(name => name.endsWith(end));
+        if (name) { return path.join(dir, name); }
+        await wait(100);
+    }
+    return undefined;
+}
 
 const picture = (page, name) => OUT && page.screenshot({ path: path.join(OUT, `switch_${name}.png`) });
 const copiesOf = values => Object.keys(values).filter(key => key.includes(':before-rust')).sort();
@@ -60,8 +75,10 @@ try {
     if (OUT) { fs.mkdirSync(OUT, { recursive: true }); }
     const [server, own, refusing, atStart, soon] = await Promise.all([
         serve(work, PORT), serve(work, PORT + 1, { env: { NOVA_BYO_ONLY: '1' } }),
-        testWorker(TICKS), testWorker(0), testWorker(200),
+        testWorker(TICKS, { told: true }), testWorker(0), testWorker(200, { told: true }),
     ]);
+    // (It listens before it has looked.)
+    for (let i = 0; i < 200 && !/Rust engine: /.test(server.log()); i++) { await wait(100); }
     check(/Rust engine: \S+\.wasm/.test(server.log()), 'the server says at its start that it has the Rust engine');
     browser = await launch(work);
     const fresh = () => browser.createBrowserContext();
@@ -95,6 +112,7 @@ try {
         await first.close();
 
         const page = await openPage(context, { [WORKER]: js(refusing) });
+        await noteWords(page);
         const downloads = path.join(work.dir, `downloads-${kind}`);
         await (await page.createCDPSession()).send('Browser.setDownloadBehavior',
             { behavior: 'allow', downloadPath: downloads, browserContextId: context.id });
@@ -111,21 +129,19 @@ try {
             `${kind}: flying, the label says "${flying.label}"`);
         await picture(page, `${kind}_flying`);
         // The way back: first that it is under way, if it is seen at all.
+        await refuseSoon(page);
         await page.waitForSelector('#nova-engine-notice', { timeout: 60000 });
         await picture(page, `${kind}_leaving`);
-        await page.waitForFunction(text => document.querySelector('#nova-engine-notice > div')?.textContent === text,
-            { timeout: 30000, polling: 30 }, BACK).catch(() => { });
+        await hasSaid(page, 'notice', BACK);
         const told = await words(page);
         check(told.notice === BACK, `${kind}: the notice after ${TICKS} ticks: ${told.notice}`);
-        check(told.line === BACK, `${kind}: the same in the game's message line`);
+        // (The next message may have taken its place there by now.)
+        check(await hasSaid(page, 'line', BACK), `${kind}: the same in the game's message line`);
         check(told.label === 'Standard engine (why?)', `${kind}: and the label: ${told.label}`);
         await wait(300);
         await picture(page, `${kind}_back`);
-        const tick = () => page.evaluate(() => window.displayWorld.resources && [...window.displayWorld.resources]
-            .find(([r]) => r.name === 'SimulationTime' || r.name === 'SimulationTimeResource')?.[1]?.frame);
-        const from = await tick();
-        await wait(700);
-        check(await tick() > from, `${kind}: the game goes on (tick ${from} to ${await tick()})`);
+        const played = await playsOn(page);
+        check(played, `${kind}: the game goes on (tick ${played?.join(' to ')})`);
         const values = await records(page);
         const copies = copiesOf(values);
         const copy = JSON.parse(values[copies[0]] ?? '{}');
@@ -135,14 +151,9 @@ try {
         `${kind}: one copy, letter for letter what the pilot was before`);
         if (kind === 'both') {
             await page.click('#nova-engine-report');
-            let files = [];
-            for (let i = 0; i < 50 && !files.some(name => name.endsWith('.json')); i++) {
-                await wait(100);
-                files = fs.existsSync(downloads) ? fs.readdirSync(downloads) : [];
-            }
-            const text = files.length ? fs.readFileSync(path.join(downloads, files[0]), 'utf8') : '';
-            check(/^engines-\d+\.json$/.test(files[0] ?? '') && JSON.parse(text).madeUp,
-                `both: the report is saved as a file (${files[0]})`);
+            const file = await downloaded(downloads, '.json'), name = path.basename(file ?? '');
+            check(/^engines-\d+\.json$/.test(name) && JSON.parse(fs.readFileSync(file, 'utf8')).madeUp,
+                `both: the report is saved as a file (${name})`);
             errorsOf(page, kind);
             return;
         }
@@ -255,6 +266,7 @@ try {
 
     async function cut() {
         const page = await openPage(await fresh(), { [WORKER]: js(soon) });
+        await noteWords(page);
         await page.evaluateOnNewDocument(() => {
             const Real = WebSocket, open = new Set();
             let down = false;
@@ -268,37 +280,27 @@ try {
                 down = !up;
                 if (down) { open.forEach(socket => socket.close()); }
             };
-            // Every notice there is, in its order.
-            window.notices = [];
-            const look = () => {
-                const text = document.querySelector('#nova-engine-notice > div')?.textContent;
-                if (text !== undefined && text !== window.notices.at(-1)) { window.notices.push(text); }
-                requestAnimationFrame(look);
-            };
-            look();
         });
         await page.goto(`${server.url}/?mute=1&nointro&enter&engine=rust`, { waitUntil: 'domcontentloaded' });
         await inSpace(page);
         await page.evaluate(() => window.connection(false));
+        await refuseSoon(page);
         const going = `${REFUSED}Going back to the standard engine... `;
         const waits = `${going}The connection to the server is down: the game waits for it, and goes on when it is back.`;
-        await page.waitForSelector('#nova-engine-notice', { timeout: 40000 });
-        await wait(4000);
+        await hasSaid(page, 'notice', waits);
+        // (And it stays: longer than it takes to come back into the room.)
+        await wait(3000);
         check((await words(page)).notice === waits, `cut: ${(await words(page)).notice}`);
         await picture(page, 'cut');
         await page.evaluate(() => window.connection(true));
-        await page.waitForFunction(text => window.notices.at(-1) === text, { timeout: 40000, polling: 50 }, BACK)
-            .catch(() => { });
-        const told = await page.evaluate(() => window.notices);
+        await hasSaid(page, 'notice', BACK, 40000);
+        const told = await page.evaluate(() => window.seenWords.notice);
         check(told.at(-1) === BACK, `cut: with the connection back: ${told.at(-1)}`);
         check(told.slice(0, -1).every(text => text === waits
             || text === `${going}The game waits for the server's state of this system.`),
         `cut: in between, ${told.length - 2} more: ${told.slice(1, -1).map(text => text.slice(going.length)).join(' | ')}`);
-        const tick = () => page.evaluate(() => [...window.displayWorld.resources]
-            .find(([r]) => r.name === 'SimulationTime' || r.name === 'SimulationTimeResource')?.[1]?.frame);
-        const from = await tick();
-        await wait(700);
-        check(await tick() > from, `cut: and the game goes on (tick ${from} to ${await tick()})`);
+        const played = await playsOn(page);
+        check(played, `cut: and the game goes on (tick ${played?.join(' to ')})`);
         errorsOf(page, 'cut');
     }
 
@@ -355,14 +357,18 @@ try {
         // Where the dialog's Open is, in every frame that it is there.
         const openDialog = () => page.evaluate(() => {
             window.openAt = new Set();
+            window.looked = 0;
             const look = () => {
                 const open = document.querySelector('[data-testid=open-pilot-open]');
-                if (open) { window.openAt.add(Math.round(open.getBoundingClientRect().y)); }
+                if (open) {
+                    window.looked += document.querySelector('[data-testid=open-pilot-bring-back]') ? 1 : 0;
+                    window.openAt.add(Math.round(open.getBoundingClientRect().y)); }
                 requestAnimationFrame(look);
             };
             look();
             window.novaTitle.action.next('openPilot');
-        }).then(() => page.waitForSelector(button, { visible: true, timeout: 10000 }));
+        }).then(() => page.waitForSelector(button, { visible: true, timeout: 10000 }))
+            .then(() => page.waitForFunction(() => window.looked >= 5, { timeout: 20000, polling: 50 }));
         // All there can be: the first and three, each with a label of one line that is whole.
         const row = (seq, data) => ({ key: seq === 1 ? first : `${first}:${seq}`, seq, enc: 'plain', data });
         await put([row(1, later), ...[1000, 2000, 3000].map((seq, i) => row(seq, JSON.stringify(
@@ -398,17 +404,13 @@ try {
             document.querySelector(id).getBoundingClientRect().toJSON()), button, '[data-testid=open-pilot-copy-file]');
         check(beside.y === bring.y && beside.x >= bring.right, 'as a file: the button for it stands beside the copy\'s');
         await page.click('[data-testid=open-pilot-copy-file]');
-        let files = [];
-        for (let i = 0; i < 50 && !files.some(name => name.endsWith('.plt')); i++) {
-            await wait(100);
-            files = fs.existsSync(downloads) ? fs.readdirSync(downloads) : [];
-        }
-        check(files.length === 1 && fs.readFileSync(path.join(downloads, files[0]), 'utf8') === later,
+        const saved = await downloaded(downloads, '.plt');
+        check(saved && fs.readFileSync(saved, 'utf8') === later,
             `as a file: the copy letter for letter; it says: ${await status()}`);
         // Taken in again: refused in words by this build; a whole one is a new pilot.
         const file = path.join(work.dir, 'whole.plt');
         fs.writeFileSync(file, JSON.stringify(whole));
-        for (const [name, expected] of [[path.join(downloads, files[0]), /could not be read by this build/],
+        for (const [name, expected] of [[saved, /could not be read by this build/],
             [file, /^Imported ".* \(copy of \d/]]) {
             await (await page.$('[data-testid=open-pilot-file]')).uploadFile(name);
             await page.waitForFunction(source => new RegExp(source).test(
@@ -423,20 +425,55 @@ try {
         errorsOf(page, 'as a file');
     }
 
-    async function asBuilt() {
+    async function asBuilt(kind, label) {
         const page = await openPage(await fresh());
-        await page.goto(`${server.url}/?mute=1&nointro&enter&engine=rust`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`${server.url}/?mute=1&nointro&enter&engine=${kind}`, { waitUntil: 'domcontentloaded' });
         await inSpace(page);
-        await wait(2000);
-        const { notice, label } = await words(page);
-        check(label === 'Rust engine' ? notice === undefined : /^You are on the standard engine: .+\.$/.test(notice),
-            `as built: "${label}"${notice ? `: ${notice}` : ''}`);
-        errorsOf(page, 'as built');
+        const played = await playsOn(page, 300);
+        const said = await words(page);
+        check(played && said.label === label && said.notice === undefined,
+            `as built: "${said.label}" from tick ${played?.join(' to ')}${said.notice ? `: ${said.notice}` : ''}`);
+        errorsOf(page, `as built, ${kind}`);
+    }
+
+    /** Both, with a Rust engine that turns a ship a little too far from tick 1200 on. */
+    async function faulty() {
+        if (!process.env.FAULTY) {
+            console.log('SKIPPED faulty: no FAULTY=<file> (scripts/rust_faulty_engine.mjs makes one)');
+            return;
+        }
+        const context = await fresh();
+        const page = await openPage(context, engineAnswers(process.env.FAULTY));
+        await noteWords(page);
+        const downloads = path.join(work.dir, 'downloads-faulty');
+        await (await page.createCDPSession()).send('Browser.setDownloadBehavior',
+            { behavior: 'allow', downloadPath: downloads, browserContextId: context.id });
+        await page.goto(`${server.url}/?mute=1&nointro&enter&engine=both`, { waitUntil: 'domcontentloaded' });
+        await inSpace(page);
+        const { label } = await words(page);
+        await page.keyboard.down('ArrowLeft');
+        await page.waitForSelector('#nova-engine-notice', { timeout: 60000 });
+        await page.waitForFunction(() => /Nothing was lost/.test(window.seenWords.notice.at(-1)), { timeout: 30000, polling: 50 });
+        await page.keyboard.up('ArrowLeft');
+        const { notice, label: after } = await words(page);
+        check(/^Rust engine, compared/.test(label) && after === 'Standard engine (why?)', `faulty: the label: "${label}", then "${after}"`);
+        check(notice === FAULT, `faulty: the difference is found, and told: ${notice}`);
+        await picture(page, 'faulty');
+        await page.click('#nova-engine-report');
+        const file = await downloaded(downloads, '.json');
+        const report = file && JSON.parse(fs.readFileSync(file, 'utf8'));
+        check(report, `faulty: the report is saved as a file (${path.basename(file ?? '')}: ${Object.keys(report ?? {})})`);
+        if (OUT && file) { fs.copyFileSync(file, path.join(OUT, 'faulty_report.json')); }
+        const played = await playsOn(page, 120);
+        check(played, `faulty: the game goes on (tick ${played?.join(' to ')})`);
+        check(!/desync/i.test(server.log()), 'faulty: the server noticed nothing');
+        errorsOf(page, 'faulty');
     }
 
     const none = await readEngine(work.dir, {});
     const scenarios = [
-        off, () => back('rust'), () => back('both'), ownFiles, wiped, asFile, cut, asBuilt,
+        off, () => back('rust'), () => back('both'), ownFiles, wiped, asFile, cut,
+        () => asBuilt('rust', 'Rust engine'), () => asBuilt('both', 'Rust engine, compared with the standard one'), faulty,
         () => without('no Rust in the build', none.reason, { answers: { '/rust/engine.json': json(none) } }),
         () => without('no tables', 'the server did not give the game\'s data for the Rust engine',
             { answers: { '/gameData/engineTables.json': { status: 404, body: '' } } }),

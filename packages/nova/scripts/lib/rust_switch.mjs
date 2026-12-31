@@ -6,6 +6,7 @@
  * as many ticks as it is told.
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -51,24 +52,23 @@ const SYNTHETIC = path.join(NOVA, 'test_fixtures/synthetic/Nova Files/Synthetic 
 
 /** The made-up data, with what the title screen cannot be without: its
  * background, for which one of that data's own pictures does. */
-async function dataFolder(work) {
-    const dir = path.join(work.dir, 'data');
-    if (!fs.existsSync(dir)) {
-        const { data } = (await readResourceFork(SYNTHETIC, false)).PICT[700];
-        fs.mkdirSync(path.join(dir, 'Nova Files'), { recursive: true });
-        fs.mkdirSync(path.join(dir, 'Plug-ins'));
-        fs.copyFileSync(SYNTHETIC, path.join(dir, 'Nova Files/Synthetic Data.ndat'));
-        fs.writeFileSync(path.join(dir, 'Nova Files/Title.ndat'), new Uint8Array(buildResourceFork([{
-            type: 'PICT', id: 8000, name: 'Title',
-            data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice(),
-        }])));
-    }
+async function makeDataFolder(dir) {
+    const { data } = (await readResourceFork(SYNTHETIC, false)).PICT[700];
+    fs.mkdirSync(path.join(dir, 'Nova Files'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'Plug-ins'));
+    fs.copyFileSync(SYNTHETIC, path.join(dir, 'Nova Files/Synthetic Data.ndat'));
+    fs.writeFileSync(path.join(dir, 'Nova Files/Title.ndat'), new Uint8Array(buildResourceFork([{
+        type: 'PICT', id: 8000, name: 'Title',
+        data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice(),
+    }])));
     return dir;
 }
+/** (One for all the servers of a check.) */
+const dataFolder = work => work.data ??= makeDataFolder(path.join(work.dir, 'data'));
 
 /** The server of the build in `nova`, on the made-up data. */
-export async function serve(work, port, { nova = NOVA, env } = {}) {
-    env ??= { NOVA_DATA_PATH: await dataFolder(work) };
+export async function serve(work, port, { nova = NOVA, env, data = env === undefined } = {}) {
+    env = { ...env, ...(data ? { NOVA_DATA_PATH: await dataFolder(work) } : {}) };
     const cwd = fs.mkdtempSync(path.join(work.dir, 'cwd'));
     const { NOVA_BYO_ONLY, NOVA_DATA_PATH, NODE_ENV, ...rest } = process.env;
     const server = spawn(process.execPath, [path.join(nova, 'dist/server.js')],
@@ -85,7 +85,7 @@ export async function serve(work, port, { nova = NOVA, env } = {}) {
         await wait(100);
     }
     return {
-        url: `http://127.0.0.1:${port}`, log: () => log,
+        url: `http://127.0.0.1:${port}`, log: () => log, cwd,
         stop: () => new Promise(resolve => { server.on('exit', resolve); server.kill(); }),
     };
 }
@@ -112,13 +112,16 @@ export const launch = work => puppeteer.launch({
 export const REASON = 'A ship here carries "Made-up Gun", which the Rust engine does not know';
 
 /** The simulation worker with a test core that refuses once it has played
- * `ticks` (0: before the room; Infinity: never). */
-export async function testWorker(ticks) {
+ * `ticks` (0: before the room; Infinity: never). `told`: counted from when the
+ * page says so (`refuseSoon`), however long it was in getting there. */
+export async function testWorker(ticks, { told = false } = {}) {
     const cores = `
         import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
         import { SimulationGameDataResource } from '../nova_plugin/core/index.js';
         import { TypeScriptCore } from './typescript_core.js';
         const TICKS = ${ticks}, REASON = ${JSON.stringify(REASON)};
+        let counts = ${!told};
+        new BroadcastChannel('test core').onmessage = () => { counts = true; };
         export async function engineCore(request, world, makeWorld, onDifference) {
             if (!(request.module instanceof WebAssembly.Module) || !(request.tables.byteLength > 1000)) {
                 throw new Error('no engine was handed over');
@@ -135,7 +138,7 @@ export async function testWorker(ticks) {
                     if (typeof member !== 'function') { return member; }
                     if (name === 'step') {
                         return (...args) => {
-                            if (!refused && ++played > TICKS) {
+                            if (counts && !refused && ++played > TICKS) {
                                 refused = true;
                                 if (request.kind === 'both') {
                                     onDifference({ tick: core.tick, fileName: 'engines-' + core.tick + '.json',
@@ -164,6 +167,12 @@ export async function testWorker(ticks) {
     return built.outputFiles[0].text;
 }
 
+export const refuseSoon = page => page.evaluate(() => {
+    const channel = new BroadcastChannel('test core');
+    channel.postMessage('now');
+    channel.close();
+});
+
 /**
  * A page that notes what it asks for. `answers`: path -> what it gets in the
  * place of the server's answer. Without the service worker, whose answers are
@@ -191,6 +200,18 @@ export async function openPage(context, answers = {}, { serviceWorker = false } 
     return Object.assign(page, { asked, errors, said });
 }
 
+/** What a page gets for the build's engine to have that of `file` instead
+ * (scripts/rust_faulty_engine.mjs). */
+export function engineAnswers(file) {
+    const wasm = fs.readFileSync(file);
+    const manifest = JSON.parse(fs.readFileSync(path.join(NOVA, 'dist/rust/engine.json'), 'utf8'));
+    return {
+        '/rust/engine.json': { status: 200, contentType: 'application/json', body: JSON.stringify({ engine: {
+            ...manifest, bytes: wasm.length, sha256: createHash('sha256').update(wasm).digest('hex') } }) },
+        [`/rust/${manifest.file}`]: { status: 200, contentType: 'application/wasm', body: wasm },
+    };
+}
+
 export const WORKER = '/simulation_bridge_browser_worker_bundle.js';
 export const inSpace = page => page.waitForFunction(() => window.novaClientState?.().kind === 'inSpace',
     { timeout: 60000, polling: 50 });
@@ -203,7 +224,7 @@ export async function openTitle(page, url) {
 /** A new pilot, by the title's own dialog, and into its ship. */
 export async function newPilot(page) {
     await page.keyboard.press('n');
-    await wait(800);
+    await page.waitForSelector('[data-testid=new-pilot-name]', { visible: true, timeout: 20000 });
     await page.keyboard.press('Enter');
     await inSpace(page);
 }
@@ -227,6 +248,42 @@ export const words = page => page.evaluate(() => {
     return { label: text('nova-engine-label'),
         notice: document.querySelector('#nova-engine-notice > div')?.textContent, line };
 });
+
+/** Notes every label, notice and message line from here on, as they are drawn
+ * (`window.seenWords`), so that a page that was busy for a second misses none. */
+export const noteWords = page => page.evaluateOnNewDocument(() => {
+    window.seenWords = { label: [], notice: [], line: [] };
+    const note = (what, text) => {
+        if (text !== undefined && text !== null && window.seenWords[what].at(-1) !== text) { window.seenWords[what].push(text); }
+    };
+    const find = node => {
+        if (node?.name === 'StatusLine') { note('line', node.children[0]?.text); }
+        node?.children?.forEach(find);
+    };
+    (function look() {
+        note('label', document.getElementById('nova-engine-label')?.textContent);
+        note('notice', document.querySelector('#nova-engine-notice > div')?.textContent);
+        find(window.app?.stage);
+        requestAnimationFrame(look);
+    })();
+});
+/** Until the page has shown `text` as its `what`; whether it did. */
+export const hasSaid = (page, what, text, timeout = 30000) => page.waitForFunction(
+    (what, text) => window.seenWords[what].includes(text), { timeout, polling: 50 }, what, text)
+    .then(() => true, () => false);
+
+/** Until the game has played on by `ticks`: from which tick to which. */
+export async function playsOn(page, ticks = 20) {
+    const tick = () => page.evaluate(() => [...window.displayWorld?.resources ?? []]
+        .find(([r]) => /^SimulationTime/.test(r.name))?.[1]?.frame ?? 0);
+    const from = await tick();
+    for (let i = 0; i < 300; i++) {
+        const to = await tick();
+        if (to >= from + ticks) { return [from, to]; }
+        await wait(100);
+    }
+    return undefined;
+}
 
 /** Every live record of the pilot store, decoded, with its number. */
 export const records = page => page.evaluate(async () => {

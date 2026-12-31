@@ -2,15 +2,19 @@
 // The line is cut while the page loads things, at times: such a load fails, and is
 // told of as CUT, not as an error. Only one that was under way at a cut, and failed
 // at once; a longer RTT (in ms, default 80) makes them many.
-//   CHROME_PATH=... [RTT=800] [ENGINE=rust|both] [OUT=<dir for screenshots>] node scripts/dock_reconnect_browser.mjs   (from packages/nova, built)
+//   CHROME_PATH=... [RTT=800] [OUT=<dir for screenshots>] [ENGINE=rust|both] [SYSTEM= PLANET=] node scripts/dock_reconnect_browser.mjs   (from packages/nova, built)
+//   With the made-up data: NOVA_ROOM_SEED=59011 (no raiders on the way) NOVA_DATA_PATH=test_fixtures/synthetic SYSTEM=nova:128 PLANET=nova:128
+// ENGINE: both players' (docs/rust_engine.md), and they have to be on it still at the end.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { delayProxy } from './lib/delay_proxy.mjs';
 import { editPilotSave } from './lib/pilot_save.mjs';
-const OUT = process.env.OUT ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dock-reconnect-')), SYSTEM = 'nova:185', PLANET = 'nova:139';
-// The engine of both players, which must be on it to the end.
-const ENGINE = process.env.ENGINE || undefined, QUERY = ENGINE ? `&engine=${ENGINE}` : '';
+const OUT = process.env.OUT ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dock-reconnect-')), { ENGINE, SYSTEM = 'nova:185', PLANET = 'nova:139' } = process.env;
+fs.mkdirSync(OUT, { recursive: true });
+const LACKS = /synthetic/.test(process.env.NOVA_DATA_PATH ?? ''); // (The made-up data has not every picture and sound.)
+const QUERY = `/?reset=1&mute=1&system=${SYSTEM}&enter=1${ENGINE ? `&engine=${ENGINE}` : ''}`;
+// Both players must be on it at every step, to the end.
 const LABELS = { rust: 'Rust engine', both: 'Rust engine, compared with the standard one' };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const PORT = await new Promise(r => { const p = net.createServer().listen(0, () => { const { port } = p.address(); p.close(() => r(port)); }); });
@@ -34,7 +38,7 @@ const open = async name => {
         cuts.push(`${name}: ${new URL(r.url()).pathname} was being loaded when the line was cut (${why}, ${Math.round(now - cutAt)} ms after it)`); });
     // Judged at the end: a console line may come before the news of the load that it is about.
     page.on('pageerror', e => errors.push({ text: `${name}: ${String(e).slice(0, 300)}`, cut: () => String(e) === 'Event: Event' && pictures-- > 0 })); // (a picture that did not load)
-    page.on('console', m => { const url = m.location().url; if (m.type() === 'error') errors.push({ text: `${name}: ${m.text().slice(0, 300)} ${url ?? ''}`,
+    page.on('console', m => { const url = m.location().url; if (m.type() === 'error' && !(LACKS && / 404 /.test(m.text()))) errors.push({ text: `${name}: ${m.text().slice(0, 300)} ${url ?? ''}`,
         cut: () => { const n = m.text().startsWith('Failed to load resource: net::') ? taken.get(url) ?? 0 : 0; taken.set(url, n - 1); return n > 0; } }); });
     return { name, proxy, browser, page, origin: `http://localhost:${proxy.port}` };
 };
@@ -55,7 +59,7 @@ const leave = async p => { await wait(600); await clearOffers(p); for (let i = 0
 let a, b;
 try {
     a = await open('a'); b = await open('b');
-    await Promise.all([boot(a, `/?reset=1&mute=1&system=${SYSTEM}&enter=1${QUERY}`), boot(b, `/?reset=1&mute=1&system=${SYSTEM}&enter=1${QUERY}`)]);
+    await Promise.all([boot(a, QUERY), boot(b, QUERY)]);
     const check = async (what, want) => { await wait(3000); const id = await uuidOf(a);
         const mine = await fleet(a, id), other = await fleet(b, id); const st = await a.page.evaluate(() => window.novaSim.status());
         const ok = mine.length === want && other.length === want && !st.resyncFailed && !st.desyncCount;
@@ -77,6 +81,8 @@ try {
     // 5: lands over a flapping line
     id = await uuidOf(a); const landing = land(a); for (let i = 0; i < 4; i++) { await wait(400); a.proxy.drop(); await back(a, id); id = await uuidOf(a); } await landing; await land(a); await docked(a); await check('landed after a flapping line', 0);
     await leave(a); await check('lifted off at last', 1);
+    for (const p of [a, b]) { const label = await p.page.evaluate(() => document.getElementById('nova-engine-label')?.textContent), ok = label?.startsWith('Rust engine') === !!ENGINE || (!label && !ENGINE);
+        console.log(`${ok ? 'PASS' : 'FAIL'} ${p.name} plays on: ${label ?? 'the standard engine'}`); if (!ok) bad.push('engine'); }
 } catch (e) { errors.push({ text: `run: ${e?.stack ?? e}`, cut: () => false }); if (a) await a.page.screenshot({ path: path.join(OUT, 'dock_failure.png') }).catch(() => { }); }
 finally { for (const p of [a, b]) { await p?.browser.close().catch(() => { }); p?.proxy.close(); } server.kill(); }
 console.log('desync lines', log.join('').split('\n').filter(l => /desync/i.test(l)).length);

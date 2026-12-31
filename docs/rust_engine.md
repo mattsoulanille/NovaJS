@@ -6,11 +6,78 @@ page whose address asks for it; nobody else loads or waits for any of this.
 
 ## Playing on it
 
+### How to start it on this computer
+
+Needs node 22 with npm, and Rust: `rustup` from <https://rustup.rs>, then once
+`rustup target add wasm32-unknown-unknown`. In the folder of the checkout:
+
 ```sh
-npm run build && (cd packages/nova && npm run build:rust)
+npm ci
+npm run build
+(cd packages/nova && npm run build:rust)
 cd packages/nova
-PORT=8470 NOVA_DATA_PATH=<a folder with "Nova Files" and "Plug-ins"> node dist/server.js
+PORT=8470 NOVA_DATA_PATH="<the folder with your Nova Files and Plug-ins>" node dist/server.js
 ```
+
+(In a git worktree, `scripts/setup_worktree.sh` does the first two and links the game's
+files. Leave `NOVA_DATA_PATH=...` out then.) When it says
+`listening at port 8470`, open
+
+**<http://localhost:8470/?engine=rust>**
+
+and play as ever. A small label at the top says "Rust engine". Another address or port has
+other pilots, since the browser keeps them by the address: to play one of yours, use Export
+in Open Pilot there and Import here. After any change to the checkout, build both again.
+
+### What works
+
+Played in a browser on the Rust engine, input for input the same as on the standard one,
+with the same pilot at the end: flying, shooting, hails, landing and lift-off, buying
+outfits, trading, taking missions at a mission computer and from a ship in flight,
+finishing one and being paid, trading the ship for another, launching fighters, boarding
+and capturing a ship, hiring one, orders to escorts, jumps with a fleet, a hypergate and
+a wormhole, being disabled and destroyed and the new ship after it, twice the speed, a
+page in the background.
+
+Also played: a second player on a bad connection (both had the same system all along),
+and connections that break off, also while docking and lifting off (no ship was lost).
+
+That was with the made-up data of the tests. On the real game's data, stock and with
+plug-ins, a script has played for some minutes from one system to the next: fights,
+landings, missions taken, outfits, trade, jumps.
+
+**Not covered yet:** on the real game's data, all that is not named there; plundering;
+bay fighters that come back and refill; cloaks; mining; more than two players; sessions
+of more than an hour; a graphics card, a phone, Firefox and Safari. Your own game files
+(instead of the server's) are never played on Rust.
+
+### What sends you back to the standard engine
+
+Something that the Rust engine does not know, a fault in it, or a page that cannot have
+it at all. **The game goes on by itself, with the same ship, cargo, credits, missions
+and escorts.** The picture stands still for a moment (0.1 to 0.7 seconds here, on a busy computer),
+the label changes to "Standard engine (why?)", and a box says the reason:
+
+> The Rust engine can't play this: ... You are now on the standard engine. Nothing was lost.
+
+The page then stays on the standard engine until it is loaded again. To go back
+yourself, open the address without `?engine=rust`: same pilots, standard engine.
+
+### Where your pilot's copies are
+
+You can save and play on: the browser copies a pilot before Rust plays it. The first copy,
+from before its first session on Rust, always stays. Up to three later ones are kept beside
+it, each from when a session on Rust began.
+
+To take one back: title screen, **Open Pilot**, click the pilot, and under it "Bring back
+the first, <date>: from before its first Rust session" or "Bring back <date>: from when a
+Rust session began". It comes as a pilot of its own, "<name> (copy of <date>)"; yours stays
+as it is.
+
+A pilot's first session on Rust begins only once that is written to the disk. If it can't
+be, you stay on the standard engine, and the page says so.
+
+## More about it
 
 The server says in its log whether it has the engine ("Rust engine: ..." or "No Rust
 engine: ..." with the reason). Then
@@ -43,22 +110,24 @@ copied: its save, its history and what it has discovered. There are four copies 
   saves. If the mark does not fit, the standard engine (or an import, a restored copy,
   another build) has saved the pilot since, or Rust has and its mark was lost: that
   can't be told apart. So the new copy is kept beside the older ones, and Open Pilot
-  says of it that it "may already be from the Rust engine". If there are more than
+  says only that it is "from when a Rust session began". If there are more than
   three the oldest goes, but never the newest one that is surely from before Rust
-  (there was no mark at all). What the standard engine saved last is lost only if save
-  and mark come apart three times in a row, with nobody else's save in between.
+  (there was no mark at all). What the standard engine saved last is lost only if three
+  later copies in a row are made without one of its own among them (two, if an older one
+  is surely from before Rust). A lost mark is not the only cause of such a copy.
   Later copies are numbered above every one in the database, also after the clock has
   gone back, so that the newest is always known; the date that Open Pilot shows is
   the clock's when it was made.
 
-A session on Rust begins only when its mark is on disk.
+A pilot's first session on Rust begins only when its mark is on disk; else the page stays
+on the standard engine and says so.
 
 A copy that this build can't read is never removed, and hides no older one that it
 can.
 
-To get one back: title screen, Open Pilot, select the pilot, and "Bring back"
-with its date. It is added as a pilot of its own, named
-"<name> (before Rust, <date>)"; the played one and the copy stay. This works without
+To get one back: title screen, Open Pilot, select the pilot, and "Bring back the
+first" or "Bring back <date>". It is added as a pilot of its own, named
+"<name> (copy of <date>)", its file "<name>_copy_<date>.plt"; the played one and the copy stay. This works without
 `?engine=` too. Deleting a pilot deletes its copies with it (the dialog says so);
 one that was brought back is another pilot and stays. If another tab was copying
 the pilot at that moment, its copy is cleared at the next start on Rust.
@@ -254,6 +323,22 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * One engine kept through many systems: `node scripts/kept_engine_check.mjs`.
 * Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
   into the wrapper, one at a time.
+* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|company`: one
+  session of the real client, played again on each engine with the player's inputs on the
+  same ticks: every checkpoint, every record and the save at the end are compared. An engine
+  can be made to refuse or to break down on the way (`rust!no@captureShip`), after which
+  everything has to be as if TypeScript had played all along. `company` is a second player
+  with late inputs. How it is made repeatable: `scripts/lib/driven.mjs`. `wander` finds
+  its own way, so it plays any game (`DATA=<folder>`), for some minutes; its output then
+  belongs outside the repository.
+* `scripts/rust_visits_browser.mjs`: many systems of any game, each in another ship, with all
+  weapons firing, and the refusals counted by reason. `scripts/rust_long_browser.mjs`: one
+  long session, and once a minute what the engine, the worker and the page hold in memory.
+* `scripts/rust_faulty_engine.mjs` makes an engine with a fault that only a comparison
+  finds; `FAULTY=<file>` gives it to the two scripts before and after this line.
+* `scripts/rust_costs_browser.mjs`: load time, frames and the worker's time on each engine,
+  also on a slowed page. `scripts/dock_reconnect_browser.mjs` and
+  `scripts/entry_control_lag.mjs` take `ENGINE=rust|both`.
 * Headless: `scripts/rust_switch_browser.mjs` (made-up data and pilots): the page
   without the switch, each way to the standard engine with its sentence, the way
   back at a tick of a seed (a core of TypeScript's that refuses in Rust's place),
