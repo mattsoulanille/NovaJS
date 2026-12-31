@@ -41,6 +41,7 @@ export const REVALIDATE_CACHE_CONTROL = 'no-cache';
 const COMPRESSIBLE_EXACT = new Set([
     'application/json',
     'application/javascript',
+    'application/wasm',
     'text/javascript',
     'audio/wav',
     'audio/x-wav',
@@ -178,11 +179,15 @@ export class CompressedPayload {
     private br?: Buffer | null;
     private gzip?: Buffer | null;
 
-    constructor(raw: Buffer, contentType: string, compressible?: boolean) {
+    /**
+     * `hash`: one of `raw` that the caller has already, for the ETag.
+     * Hashing some megabytes here holds the event loop for as many ms.
+     */
+    constructor(raw: Buffer, contentType: string, compressible?: boolean, hash?: string) {
         this.raw = raw;
         this.contentType = contentType;
         this.compressible = compressible ?? isCompressibleContentType(contentType);
-        this.hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
+        this.hash = (hash ?? crypto.createHash('sha256').update(raw).digest('hex')).slice(0, 16);
     }
 
     static fromJson(value: unknown): CompressedPayload {

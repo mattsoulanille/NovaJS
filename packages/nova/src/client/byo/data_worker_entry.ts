@@ -19,6 +19,7 @@ import { SystemResourceCache } from '../../server/system_resources.js';
 import {
     DataFingerprintJson, GameDataRouteResponse, handleGameDataRequest,
 } from '../../common/game_data_routes.js';
+import { GameTablesCache } from '../../rust_engine/game_tables.js';
 import { EmbeddedObjectsData } from './embedded_objects_data.js';
 import {
     makeSheetPool, serveSheetJobs, SHEET_WORKER_QUERY, sheetWorkerCount,
@@ -40,6 +41,7 @@ let context: {
     gameData: GameDataAggregator,
     systemResources: SystemResourceCache,
     dataFingerprint?: Promise<DataFingerprintJson>,
+    engineTables: GameTablesCache,
 } | undefined;
 let loaded: Promise<DataWorkerLoadResult> | undefined;
 
@@ -71,6 +73,9 @@ const api = {
                 // No dataFingerprint: the page's data host answers that
                 // route itself (local_data_host.ts).
                 systemResources: new SystemResourceCache(gameData),
+                // Made when somebody asks: only a page that plays on the
+                // Rust engine does.
+                engineTables: new GameTablesCache(gameData),
             };
             const ids = await gameData.ids;
             const parsed = performance.now();
@@ -100,7 +105,7 @@ const api = {
         if (typeof response.body === 'string') {
             return response;
         }
-        // A binary answer (an image, a sound) is the parser's CACHED
+        // A binary answer (an image, a sound, the engine's tables) is a CACHED
         // buffer: transfer a copy, never it. Transferring it detached the
         // cache's copy, so any second answer of the same image from here
         // would have been empty or failed to clone.

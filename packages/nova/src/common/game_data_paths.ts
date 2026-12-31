@@ -12,6 +12,9 @@ export const settingsPrefix = "/settings/";
 // data, docs/byo_data.md; common/game_data_routes.ts DataFingerprintJson),
 // as `<dataFingerprintPath>.json`.
 export const dataFingerprintPath = prefix + "dataFingerprint";
+// The game's tables as the Rust engine loads them (rust_engine/game_tables.ts),
+// as `<engineTablesPath>.json`.
+export const engineTablesPath = prefix + "engineTables";
 // The game data a multiplayer room is pinned to, as
 // `<roomDataPath><encoded room name>.json` (404: not pinned yet).
 export const roomDataPath = "/roomData/";
