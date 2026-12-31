@@ -25,7 +25,7 @@
 #               and two late joiners of each room, at ticks that its seed draws (scene_baselines.mjs, the normal build)
 #     always    the seeds of ALWAYS below, each of which found something once, with the options it was found
 #               with, in this build and in the normal one, whatever --seed and --no-soaks say
-#     harness   whether every script that plays TS makes sure first that it is this checkout's (own_checkout.mjs), whether each plant still has its place in the sources (plants.mjs --check), whether hold_of_all and hold_full do with a hold what they are for (hold_coverage.mjs), the names of TypeScript's components against the engine's (refusal_names.mjs), what of a
+#     harness   whether every script that plays TS makes sure first that it is this checkout's (own_checkout.mjs), whether a room that is played on other data than it was made on fails (wrong_data.mjs), whether each plant still has its place in the sources (plants.mjs --check), whether hold_of_all and hold_full do with a hold what they are for (hold_coverage.mjs), the names of TypeScript's components against the engine's (refusal_names.mjs), what of a
 #               bundle passes unread, in TS (unread.mjs), what TS's decoder takes of a ship that a record sends, against the
 #               engine's (wire_shapes.mjs), each component
 #               on every kind of ship (component_sweep.mjs), and every call of the wasm module
@@ -287,6 +287,7 @@ export JOBS SEED
     echo 'harness plain_state node ts_harness/plain_state.mjs --check'
     echo 'harness refused_data node ts_harness/refused_data.mjs --check'
     echo 'harness refusal_names node ts_harness/refusal_names.mjs'
+    echo 'harness wrong_data node ts_harness/wrong_data.mjs "$NORMAL/release/nova_sim" "$OUT/wrong_data"'
     echo 'harness own_checkout node ts_harness/own_checkout.mjs --check'
     echo 'harness plants node ts_harness/plants.mjs --check --out "$OUT/plants"'
     echo 'harness hold_coverage node ts_harness/hold_coverage.mjs scenes/hold_of_all.json --check'

@@ -327,7 +327,7 @@ async function replay(file, start, name) {
     const room = readRoom(file), T0 = start?.tick ?? 0, END = room.endTick;
     gameData = await useData(room.patches, room.set);
     byHand.clear();
-    const out = { room: path.basename(file), label: room.label, system: room.room, from: start ? `baseline ${T0}` : 'genesis', ticks: END - T0, reasons: [], first: undefined };
+    const out = { room: path.basename(file), label: room.label, system: room.room, set: room.set ?? 'synthetic', from: start ? `baseline ${T0}` : 'genesis', ticks: END - T0, reasons: [], first: undefined };
     const all = room.records.map((r, i) => ({ ...r, inputs: [...r.inputs], ...(room.arrived?.[i] != null ? { arrived: room.arrived[i] } : {}) })), scratch = path.join(DIR, name);
     const played = all.filter(r => r.tick > (start?.tick ?? 0));
     let records = structuredClone(played.map(({ arrived, ...r }) => r));

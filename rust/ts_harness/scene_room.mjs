@@ -31,6 +31,7 @@ const { stellarTakesDemands } = await import('nova/dist/src/nova_plugin/travel/i
 const { buildSceneWorld, copyOf, makeBundle, planetsOf, SLICES, unstepped, writeBundle } = await import('./scene_world.mjs');
 const { crossed } = await import('./wire_baseline.mjs');
 const { withoutDropped } = await import('./dropped.mjs');
+const { dataMark } = await import('./room_world.mjs');
 const { readScene } = await import('./visitors.mjs');
 const { recordInputs } = await import('./record_inputs.mjs');
 const { encodeMissionInputs, stageInputShips } = await import('./missions_scene.mjs');
@@ -165,7 +166,7 @@ if (PARTS) {
     fs.writeFileSync(PARTS, JSON.stringify({ ticks: news, known: [...new Set([...codecs.flatMap(k => [k.name, ...knownTo(k.name, k.codec)]),
         ...Object.entries(shapes).flatMap(([name, v]) => [name, ...fields(v).map(f => `.${name}.${f}`)])])].sort() }));
 }
-else fs.writeFileSync(OUT, v8.serialize({ label: 'scene', scene: name, ...(process.env.NOVA_LOCAL_DATA ? { set: process.env.NOVA_LOCAL_DATA } : {}), tables: shipsOf(scene.spawner), room: scene.system, endTick: end, records, hashes, baselines, moments, refusals: [], patches: scene.patches,
+else fs.writeFileSync(OUT, v8.serialize({ label: 'scene', scene: name, ...(process.env.NOVA_LOCAL_DATA ? { set: process.env.NOVA_LOCAL_DATA } : {}), data: await dataMark(gameData, scene.system), tables: shipsOf(scene.spawner), room: scene.system, endTick: end, records, hashes, baselines, moments, refusals: [], patches: scene.patches,
     // (What TS leaves out as well, and does not always say: dropped.mjs.)
     // (`input` counts those before it that are taken out of the record.)
     left_out: (inputs.dropped ?? []).filter(d => d.ts).map(d => ({ ...d, tick: d.tick + B + 1,

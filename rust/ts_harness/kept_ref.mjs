@@ -51,7 +51,7 @@ async function main() {
         const [base, dir] = args;
         out = dir;
         const room = readRoom(recording), start = v8.deserialize(fs.readFileSync(`${base}.start`)) ?? undefined, gameData = await useData(room.patches, room.set);
-        const records = room.records.filter(r => r.tick > (start?.tick ?? 0)), by = byTick(records), T0 = start?.tick ?? 1;
+        const records = room.records.filter(r => r.tick > (start?.tick ?? 0)), by = byTick(records), T0 = start?.tick ?? 0;
         world = await worldAt(room, start, records, gameData);
         const apply = t => { const now = by.get(t); if (now) applyInputRecords(world, structuredClone(now)); };
         const frame = () => world.resources.get(TimeResource).frame;

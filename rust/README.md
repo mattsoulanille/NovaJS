@@ -78,6 +78,7 @@ rust/
   ts_harness/two_states.mjs   the states of two starts of one room at one tick, by names, for diff
   ts_harness/load_time_ts.mjs the same of TS's own joiner; it also makes a start in the middle of a scene
   ts_harness/session_rooms.mjs every system as a session begins it: a world that nobody has stepped, and on its first tick every kind of input (synthetic; `--set installed`: local data)
+  ts_harness/wrong_data.mjs   a room that is played on other data than it was made on fails, whatever it says of itself
   ts_harness/real_joiners.mjs late joiners of real systems, drawn by a seed (local data; local_data.mjs reads them)
   ts_harness/refusals_alike.mjs  two builds say the same of thousands of broken baselines, word for word
   ts_harness/own_checkout.mjs the TS played against is this checkout's, or nothing starts; --check: every script asks it first

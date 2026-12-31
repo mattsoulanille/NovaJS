@@ -48,16 +48,18 @@ await pool(JOBS, SCENES.map(scene => ({ go: async () => {
     const here = text.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
     rows.push(...here);
     if (code !== 0 || !here.length) problems.push(`the replay of ${name} broke off (${code}): ${text.slice(-300)}`);
+    // (Which data it was played on, by the replay's own word.)
+    for (const r of here) if (!r.failed && r.set !== (process.env.NOVA_LOCAL_DATA ?? 'synthetic')) problems.push(`WRONG DATA: ${name} was played on ${r.set}`);
     const { moments = {} } = AT === 'flying' ? v8.deserialize(fs.readFileSync(room)) : {};
     for (const r of here) if (r.first === 'matched') for (const what of moments[tickOf(r)] ?? []) met.set(what, (met.get(what) ?? new Set()).add(name));
     // (One after the other: the scenes are what goes side by side.)
-    for (const r of here.filter(r => r.base && !LOAD_ONLY)) for (const c of checksOf(r, NATIVE, WASM, { problems, late: SEED, share: LATE })) await c.go();
+    for (const r of here.filter(r => r.base && !LOAD_ONLY)) for (const c of checksOf(r, NATIVE, WASM, { problems, late: SEED, share: LATE, ...(r.from === 'genesis' && r.whole && !NO_DISPLAY ? { display: room } : {}) })) await c.go();
     // (All of them on one set of tables.)
     const all = here.filter(r => r.base).flatMap(r => ['bundle', 'inputs'].map(x => `${r.base}.${x}.json`));
     if (all.length && !LOAD_ONLY) {
         const { code, text } = await run('node', [tool('apart.mjs'), NATIVE, WASM, ...all]).done;
         if (code !== 0) problems.push(`the joiners of ${name} on one set of tables: ${text.trim().slice(-600)}`);
-        // (Nobody was sent the room that begins by its log: there is no baseline to hold the display against.)
+        // (Nobody was sent the room that begins by its log: there is no baseline to hold the display against. Its frames are compared above, bench/bridge/check.mjs.)
         const sent = here.filter(r => r.base && r.from !== 'genesis').map(r => `${r.base}.bundle.json`);
         joiners += sent.length;
         const told = NO_DISPLAY || !sent.length ? undefined : await run('node', [tool('display_texts.mjs'), '--any', WASM, ...sent]).done;
@@ -120,5 +122,5 @@ else if (!LOAD_ONLY) {
     if (followed !== toFollow) problems.push(`a display that followed was compared at ${followed} of ${toFollow} later baselines`);
     if (shown !== joiners || joiners && !texts) problems.push(`what the display is told was checked of ${shown} of ${joiners} joiners, ${texts} texts`);
 }
-console.log(problems.length ? `\n## Not passed (seed ${SEED})\n\n${problems.map(p => `- ${p}`).join('\n')}` : `\nPassed: ${rows.length} baselines of ${SCENES.length} scenes, seed ${SEED}.`);
+console.log(problems.length ? `\n## Not passed (seed ${SEED})\n\n${problems.map(p => `- ${p}`).join('\n')}` : `\nPassed: ${rows.length} baselines of ${SCENES.length} scenes, seed ${SEED}${process.env.NOVA_LOCAL_DATA ? `, ${rows.filter(r => r.set === process.env.NOVA_LOCAL_DATA).length} of them played on '${process.env.NOVA_LOCAL_DATA}'` : ''}.`);
 process.exit(problems.length ? 1 : 0);
