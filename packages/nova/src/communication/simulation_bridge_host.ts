@@ -215,7 +215,7 @@ const CHECKPOINT_SNAPSHOT_RETENTION = 32;
  * socket_channel_server.ts) for a connection that died half-open. 90 s
  * covers that with margin; past it the entity is given up, loudly.
  */
-const REINSERTION_HOLD_TICKS = 90 * 60;
+const REINSERTION_HOLD_MS = 90_000;
 /** Staging attempts for one re-insertion batch before it is given up. */
 const REINSERTION_MAX_ATTEMPTS = 5;
 /**
@@ -254,7 +254,6 @@ interface CapturedEntity {
 }
 /** A captured entity waiting to be put back (scheduleReinsertions). */
 interface Reinsertion extends CapturedEntity {
-    heldSince?: number;
     attempts: number;
 }
 /** What goes in together: each under `uuid`, captured under `captured`;
@@ -664,6 +663,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     /** Keeps joinRequests apart while a connection comes and goes. */
     private readonly joinPace = new JoinRequestPace();
     private reinsertionInFlight = false;
+    /** How long this re-entry has waited for the room to let go of the old
+     * connection's ships, as of `tick`: in the room's ticks at the speed they
+     * ran at, so that neither 2x nor a page that stood still for a while (and
+     * has yet to hear what the room did meanwhile) cuts it short. */
+    private oldConnectionHeld = { ms: 0, tick: -Infinity };
     /** The identity changed while a resync was running: run another once
      * it ends, so the rejoin happens under the new id. */
     private resyncAgain = false;
@@ -2567,6 +2571,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return !queued;
         });
         this.queuedReinsertions.clear();
+        // (The connection just lost has as long to go as any.)
+        this.oldConnectionHeld = { ms: 0, tick: -Infinity };
         for (const [uuid, entry] of fleet) {
             // Only what is stamped with a STALE own id: whatever already
             // carries the current one is the room's business, and its log
@@ -2767,6 +2773,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         const batch: ReinsertionBatch = [];
+        const waitedMs = this.waitedForOldConnection();
         let oldShipThere = false;
         for (const [uuid, pending] of [...this.reinsertions]) {
             const existing = this.world.entities.get(uuid);
@@ -2794,9 +2801,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     continue;
                 }
                 if (stamps.some(id => this.isStaleOwnId(id, current))) {
-                    pending.heldSince ??= this.rollback.tick;
-                    if (this.rollback.tick - pending.heldSince
-                        > REINSERTION_HOLD_TICKS) {
+                    if (waitedMs > REINSERTION_HOLD_MS) {
                         console.error(`Giving up re-inserting ${uuid}: the `
                             + 'room still holds it under this peer\'s old '
                             + 'identity');
@@ -2840,6 +2845,18 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         void this.reinsertBatch(batch).finally(() => {
             this.reinsertionInFlight = false;
         });
+    }
+
+    /** Counts the ticks since it last did into `oldConnectionHeld`. */
+    private waitedForOldConnection(): number {
+        const { tick } = this.rollback;
+        const held = this.oldConnectionHeld;
+        // (A rebuild may have put the clock back.)
+        const ticks = Number.isFinite(held.tick)
+            ? Math.max(0, tick - held.tick) : 0;
+        held.ms += ticks * SIMULATION_STEP_MS / this.roomClock.speedAt(tick);
+        held.tick = tick;
+        return held.ms;
     }
 
     /**

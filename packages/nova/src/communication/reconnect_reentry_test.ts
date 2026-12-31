@@ -2611,6 +2611,57 @@ describe('a socket reconnect mid-game (#354)', () => {
             expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
         }, SPEC_MS);
 
+        /** The connection goes half-open and a is back on a new one, without
+         * the token that would retire it. Returns its close. */
+        const backBeside = async (a: Peer) => {
+            const close = halfOpen(a);
+            a.communicator['reconnectToken'] = undefined;
+            const { before } = await reconnect(a);
+            const held = () => relay['roomPeers']().has(before);
+            expect(held()).withContext('half open').toBeTrue();
+            return async () => {
+                close();
+                await until(() => !held(), 'gone');
+            };
+        };
+
+        it('waits as long for the old connection to go when the room is at 2x',
+            async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                a.host.setSpeedVote(true, true);
+                await step(60);
+                const close = await backBeside(a);
+                await step(60);
+                expect(a.host['roomClock'].speedAt(a.host.status().tick)).toBe(2);
+                // Over the 60 s that the server may take to notice.
+                for (let i = 0; i < 74; i++) {
+                    a.host.step(100);
+                    relay.advanceTicks(100);
+                    await archive.update();
+                    await sleep(2);
+                }
+                expect(a.host.status().tick).toBeGreaterThan(7200);
+                expect([...a.host['reinsertions'].keys()].sort()).toEqual(['escort a', 'ship a']);
+                await close();
+                await settle();
+                expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
+            }, SPEC_MS);
+
+        it('gives the old connection up after 90 s', async () => {
+            const a = await makePeer('a', 100);
+            await step(60);
+            await backBeside(a);
+            await step(30);
+            const error = spyOn(console, 'error');
+            a.host['oldConnectionHeld'].ms = 89_000;
+            await step(30);
+            expect(a.host['reinsertions'].size).toBe(1);
+            await step(40);
+            expect(a.host['reinsertions'].size).toBe(0);
+            expect(error.calls.allArgs().flat().join()).toContain('Giving up re-inserting ship a');
+        }, SPEC_MS);
+
         it('keeps the fleet when its re-insertion is not applied yet', async () => {
             const a = await makePeer('a', 100, { hostOptions: lead });
             await addEscort(a, 'escort a', 150);
