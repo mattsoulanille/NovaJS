@@ -172,7 +172,9 @@ pub fn parse_genesis(comps: &Value, name: &str, c: &mut Components, parts: &mut 
     data: &mut Data) -> Result<(), String> {
     if let Some(g) = comps.get("GovtComponent") {
         let id = g["id"].as_str().ok_or("GovtComponent.id")?;
-        let gi = govt_index(data, id).ok_or_else(|| format!("{}: unknown gövt {}", name, id))?;
+        // (An escort's may be out of a save: a sentence for the player first, as for its oütfs.)
+        let whose = if comps.get("PlayerEscort").is_some() { "An escort" } else { "A ship" };
+        let gi = govt_index(data, id).ok_or_else(|| format!("{whose} belongs to a government that isn't in this game's data ({name}: unknown gövt {id})"))?;
         c.govt = Some(gi);
     }
     if let Some(t) = comps.get("MovementState").and_then(|m| m["turnTo"].as_str()) {

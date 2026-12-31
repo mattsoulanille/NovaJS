@@ -16,8 +16,8 @@ pub struct FieldWriter<'a> {
 
 impl<'a> FieldWriter<'a> {
     pub fn num(&mut self, name: &str, v: f64) {
-        self.sep();
-        let _ = write!(self.out, "\"{}\":\"{:016x}\"", name, v.to_bits());
+        self.key(name);
+        let _ = write!(self.out, "\"{:016x}\"", v.to_bits());
     }
     pub fn opt_num(&mut self, name: &str, v: Option<f64>) {
         match v {
@@ -26,12 +26,12 @@ impl<'a> FieldWriter<'a> {
         }
     }
     pub fn boolean(&mut self, name: &str, v: bool) {
-        self.sep();
-        let _ = write!(self.out, "\"{}\":{}", name, v);
+        self.key(name);
+        let _ = write!(self.out, "{}", v);
     }
     pub fn string(&mut self, name: &str, v: &str) {
-        self.sep();
-        let _ = write!(self.out, "\"{}\":{}", name, json_str(v));
+        self.key(name);
+        self.out.push_str(&json_str(v));
     }
     pub fn opt_string(&mut self, name: &str, v: Option<&str>) {
         match v {
@@ -46,14 +46,20 @@ impl<'a> FieldWriter<'a> {
         }
     }
     pub fn null(&mut self, name: &str) {
-        self.sep();
-        let _ = write!(self.out, "\"{}\":null", name);
+        self.key(name);
+        self.out.push_str("null");
     }
-    fn sep(&mut self) {
+    /// (An id out of a save, which may be any text, is in the names of some.)
+    fn key(&mut self, name: &str) {
         if !self.first {
             self.out.push(',');
         }
         self.first = false;
+        if name.bytes().all(|b| b >= b' ' && b != b'"' && b != b'\\') {
+            let _ = write!(self.out, "\"{}\":", name);
+        } else {
+            let _ = write!(self.out, "{}:", json_str(name));
+        }
     }
 }
 

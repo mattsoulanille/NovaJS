@@ -172,7 +172,7 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
     data.begin_log();
     for (list, by, comps) in [("added", By::AddEntity, "derived"), ("missionShips", By::Mission, "components")] {
         for v in ts[list].as_array().into_iter().flatten() {
-            arrival(&mut r, data, v, by, comps, Odd { rounds: ts["oddRounds"] == true, counts: ts["oddCounts"] == true })?;
+            arrival(&mut r, data, v, by, comps, Odd { rounds: ts["oddRounds"] == true, counts: ts["oddCounts"] == true, listed: ts["oddCounts"].as_array().is_some_and(|l| l.contains(&v["uuid"])) })?;
         }
     }
     let of = |v: &Value| v.as_object().map_or(0, |o| o.len()) + v.as_array().map_or(0, |a| a.len());
@@ -229,6 +229,8 @@ struct Odd {
     rounds: bool,
     /// How many of each wëap (many_pilots.mjs --values), or what its wëaps are in another game (missing_ids.mjs).
     counts: bool,
+    /// The same, said of this one ship: then it must be so.
+    listed: bool,
 }
 
 fn hull<'a>(data: &'a Data, c: &Components) -> &'a str {
@@ -273,9 +275,13 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         };
         // (A launcher that is its own round leaves its wëap when it is gone: what a record sends of such a ship is as it was.)
         let own_round = |s: &WeaponSlot| data.weapon_mounts[s.weapon as usize].supply.iter().any(|&o| data.outfit_mounts[o as usize].weapons.iter().any(|m| m.0 == s.weapon));
-        if !(sent("WeaponsStateComponent") && (odd.counts || p.state_in(w.spill()).into_iter().flatten().any(own_round))) {
-            same!("WeaponsStateComponent", Some(d.weapons_state.iter().map(slot).collect::<Vec<_>>()),
-                p.state_in(w.spill()).map(|s| s.iter().map(slot).collect::<Vec<_>>()));
+        let (given, has) = (Some(d.weapons_state.iter().map(slot).collect::<Vec<_>>()), p.state_in(w.spill()).map(|s| s.iter().map(slot).collect::<Vec<_>>()));
+        if sent("WeaponsStateComponent") && odd.listed {
+            if given == has {
+                differs("oddCounts", &"it has what its oütfs give", &"that it has not");
+            }
+        } else if !(sent("WeaponsStateComponent") && (odd.counts || p.state_in(w.spill()).into_iter().flatten().any(own_round))) {
+            same!("WeaponsStateComponent", given, has);
         }
         let s = status(&w);
         same!("RepairComponent", Some(d.caps.repair), s.repair);

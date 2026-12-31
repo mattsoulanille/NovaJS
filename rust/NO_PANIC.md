@@ -143,12 +143,12 @@ into every field of a save that can have one, opens it by the client's own code 
 | ships of a mission whose düde is gone | sends none; the mission goes on | played as in TS |
 | junk, missions and their cargo, cröns, dominated stellars, calls for help, stored ships, notices, strings owed | sends them | played as in TS |
 | legal records, ränks | sends them | kept, and nothing asks for them |
-| an escort's rounds (`ammoStock`), its upgrade; a fighter's bay and its oütf | sends them | kept; the bay takes no fighter back |
+| an escort's rounds (`ammoStock`), its upgrade; a fighter's bay and its oütf | sends them | kept, as in TS. A fighter docks in such a bay, and a lost one is refunded (`refundFighter`), where an oütf that the data have is still its round (scene `missing_docks`) |
 | a wëap in an escort's WeaponsState | sends it | never fires; whoever has one is never "out of rounds" |
-| a wëap that is there, but was another then, or of a client that did not write its `reach` yet | sends it | reaches as far as the save says, as in TS. (That counts once the escort fights by itself, its pilot gone: scene `missing_fight`) |
-| **an escort's oütf** | sends it | **refused**: TS flies the escort without a shield, and it never moves. That is filed as a bug of the game and not copied |
-| an escort's gövt | sends it, but no save has one: a hired ship is made without, a captured one loses its own | **refused** |
-| the selected secondary | is not in a save | **refused** in a ship that is made up |
+| a wëap that is there, but was another then, or of a client that did not write its `reach` yet | sends it | reaches as far as the save says, as in TS, and has the rounds and the `fireGroup` that the save says, or none. (The reach counts once the escort fights by itself, its pilot gone: scenes `missing_fight`, `missing_fights`) |
+| **an escort's oütf** | sends it | **refused**, with a sentence for the player first and the ids behind it in brackets: TS flies the escort without a shield, and it never moves. That is filed as a bug of the game and not copied |
+| an escort's gövt | sends it, but no save has one: a hired ship is made without, a captured one loses its own | **refused**, in the same form |
+| the selected secondary | is not in a save | each such wëap is told by its own id, as in TS, though none fires (scene `missing_secondaries`) |
 
 A save of an older client brings no other kind of id: its migrations (`save_migrations.ts`) only fill in what is not there, and turn the old records per gövt into those per system.
 An id that nobody names any more is freed (`Data::lacking`).

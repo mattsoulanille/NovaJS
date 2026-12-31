@@ -354,8 +354,10 @@ pub enum FireGroup {
     Primary,
     Secondary,
     PointDefense,
-    /// No `fireGroup` key: an armed stellar's mount (ai2 stage).
+    /// No `fireGroup` key: an armed stellar's mount (ai2 stage), or an escort's out of an old save. Neither trigger is its.
     Absent,
+    /// Another text (`WeaponStateStatic::fire_group`), which is as good as none.
+    Other,
 }
 
 /// One TS `WeaponState` (nova ship/weapons_state.ts), the synced per-weapon

@@ -36,7 +36,7 @@ use serde_json::Value;
 /// TS `BayFighter` ('BayFighterComponent').
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BayFighter {
-    /// `bayWeaponId`: index into `Data::weapons`. (One that the data lack takes no fighter back.)
+    /// `bayWeaponId`: index into `Data::weapons`. (Or one that the data lack.)
     pub bay: Id,
     /// `ammoOutfit`: index into `Data::outfits`.
     pub ammo_outfit: Option<Id>,
@@ -444,14 +444,6 @@ pub fn return_vulnerability(w: &mut World) {
 
 // ------------------------------------------------------------ docking
 
-/// Whether the slot `s` is of the wëap `bay`.
-fn is_bay(data: &Data, s: &WeaponSlot, bay: Id) -> bool {
-    match bay {
-        Id::Here(b) => s.weapon == b,
-        Id::Gone(_) => data.is_missing(s.weapon) && data.weapon_id(s) == data.id_text(bay, |_| unreachable!()),
-    }
-}
-
 /// bay_plugin.ts `refundFighterToBay`: the fighter's round goes back into
 /// the carrier at `ci`. False when there is no room or no bay for it.
 pub(crate) fn refund_fighter_to_bay(w: &mut World, data: &Data, ci: usize, bf: &BayFighter) -> bool {
@@ -461,12 +453,12 @@ pub(crate) fn refund_fighter_to_bay(w: &mut World, data: &Data, ci: usize, bf: &
         Some((b, _)) => data.weapon_mounts[b].max_ammo,
         None => 0.0, // (No end of room, if an oütf is still for it.)
     };
-    let bay_id = data.id_text(bf.bay, |k| &data.weapons[k].id);
+    let bay_id = data.weapon_text(bf.bay);
     let hull = w.entities[ci].c.ship;
     let Some(h) = w.entities[ci].c.parts else { return false };
     let (p, spill) = w.ship_parts.split(h);
     let bays = p.state_in(spill)
-        .and_then(|ws| ws.iter().find(|s| is_bay(data, s, bf.bay))).map_or(0.0, |s| s.count);
+        .and_then(|ws| ws.iter().find(|s| data.slot_id(s) == bf.bay)).map_or(0.0, |s| s.count);
     let Some(list) = p.outfits.as_mut() else { return false };
     let outfits = list.of(&spill.counts);
     let supplies = |id: u16| data.outfits[id as usize].ammo_for.as_deref() == Some(bay_id);
@@ -514,7 +506,7 @@ pub(crate) fn dock_fighter(w: &mut World, data: &Data, i: usize, home: Uuid) {
             let now = w.time.time;
             let (p, spill) = w.ship_parts.split(w.entities[ci].c.parts.expect("carrier parts"));
             if let (Some(ws), Some(wl)) = (p.weapons_state.as_ref(), p.weapons_local.as_mut()) {
-                if let Some(k) = ws.of(&spill.weapons).iter().position(|s| is_bay(data, s, bf.bay)) {
+                if let Some(k) = ws.of(&spill.weapons).iter().position(|s| data.slot_id(s) == bf.bay) {
                     wl.entry(k, ws.len(), &mut spill.locals).last_fired = now;
                 }
             }

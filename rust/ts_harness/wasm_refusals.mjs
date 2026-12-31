@@ -315,7 +315,7 @@ function badBaselines(fresh) {
         'baseline: the last ship, a key held by nobody': [bad(b => { last(b).push(['ShipControlState', [], 'wire']); }), /more 89 has ShipControlState/],
         'baseline: the last ship, exploding since a word': [bad(b => { last(b).push(['ShipExplodingComponent', 'now', 'wire']); }), /more 89 has ShipExplodingComponent/],
         'baseline: the last ship, a hitter of any kind': [bad(b => { last(b).push(['CollisionHitter', { hitTypes: ['normal'] }, 'wire']); }), /more 89.*CollisionHitter/],
-        'baseline: the last ship, a clock for no wëap': [bad(b => { of(last(b), 'WeaponsComponent')[1].push(['nova:999', { lastFired: 0, burstCount: 0, reloadingBurst: false, wasFiring: false, exitIndex: 0, lastShot: null }]); }), /more 89.*nova:999/],
+        'baseline: the last ship, a clock for no wëap': [bad(b => { of(last(b), 'WeaponsComponent')[1].push(['nova:999', { lastFired: 0, burstCount: 0, reloadingBurst: false, wasFiring: true, exitIndex: 0, lastShot: null }]); }), /more 89.*nova:999/],
         'baseline: the last ship, a number too big': [bad(b => { of(last(b), 'Shield')[1].current = 1e300; }), /more 89: .*Shield.current/],
         "baseline: a stellar with another's picture": [bad(b => { of(b.entities.find(e => has(e, 'Planet', 'AnimationComponent')).components, 'AnimationComponent')[1] = { owner: 'ship', id: 'nova:128' }; }), /picture/],
         'baseline: much at once': [bad(b => { b.tick++; b.resources[2] = 'x'; b.entities.unshift({ uuid: 'zz', name: 'zz', components: [['Dance', 1, 'wire']] }); last(b).push(['Waltz', 1, 'wire']); }), /its clock says.*\n.*count of ids.*\nzz has Dance.*\nmore 89 has Waltz/],

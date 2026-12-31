@@ -48,7 +48,7 @@ impl Row for Vec<(String, f64)> {
     fn gone() -> Self { vec![(GONE.into(), f64::NAN)] }
 }
 impl Row for crate::digest::WeaponStateStatic {
-    fn gone() -> Self { Self { missing: Some(GONE.into()), ..Default::default() } }
+    fn gone() -> Self { Self { ammo_outfits: Some(vec![GONE.into()]), ..Default::default() } }
 }
 impl Row for crate::systems::missions::state::MissionDef {
     fn gone() -> Self { Self { accepted_at: GONE.into(), ..Default::default() } }

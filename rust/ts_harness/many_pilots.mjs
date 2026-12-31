@@ -108,7 +108,7 @@ if (LOOPS) {
 }
 // What saves of another game bring (missing_ids.mjs): on some of the pilots and escorts.
 const r5 = draws(seed * 40503 + 11), odds5 = p => r5() < p, GONE = ['gone:128', 'gone:129', 'gone:130'], gone = () => GONE[Math.floor(r5() * 3)], strange = f => odds5(0.12) ? gone() : f();
-let armedElsewhere = false;
+const armedElsewhere = [];
 if (odds5(0.6)) {
     for (const p of players) {
         if (odds5(0.4)) p.pilot.SystemLegalRecords.splice(Math.floor(r5() * 3), 0, [gone(), Math.floor(r5() * 60) - 30]);
@@ -120,10 +120,10 @@ if (odds5(0.6)) {
         if (odds5(0.3)) mark.deal = { kind: 'upgrade', toShip: gone() };
         if (odds5(0.3)) mark.ammoStock = [['nova:130', 4], [gone(), 3]].slice(Math.floor(r5() * 2));
         const slot = (reach, more) => ({ count: 1 + Math.floor(r5() * 3), firing: false, fireGroup: odds5(0.7) ? 'primary' : 'secondary', reach, ...(odds5(0.3) ? { turreted: true } : {}), ...(odds5(0.2) ? { suicideReach: 60 } : {}), ...(odds5(0.2) ? { subReach: reach + 100 } : {}), ...more });
-        if (odds5(0.4)) armedElsewhere = !!(x.components.WeaponsStateComponent = [[gone(), slot(150 + Math.floor(r5() * 500), odds5(0.2) ? { ammoOutfits: ['gone:128', 'nova:130'] } : {})], ...(odds5(0.7) ? [['nova:128', slot(100 + Math.floor(r5() * 400))]] : [])].sort(() => r5() - 0.5));
+        if (odds5(0.4)) { armedElsewhere.push(x.uuid); x.components.WeaponsStateComponent = [[gone(), slot(150 + Math.floor(r5() * 500), odds5(0.2) ? { ammoOutfits: ['gone:128', 'nova:130'] } : {})], ...(odds5(0.7) ? [['nova:128', slot(100 + Math.floor(r5() * 400))]] : [])].sort(() => r5() - 0.5); }
     }
 }
-const scene = { ...(armedElsewhere ? { oddCounts: true } : {}), name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && !['--loops', '--session'].includes(a)) } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
+const scene = { ...(armedElsewhere.length ? { oddCounts: armedElsewhere } : {}), name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && !['--loops', '--session'].includes(a)) } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
 
 /** tick -> the records that bring everybody, of a room that begins empty. */
 const COMING = new Map();

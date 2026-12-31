@@ -879,10 +879,18 @@ impl Data {
     }
     /// The wëap of a slot of a ship's WeaponsState, which may be one that the data lack.
     pub fn weapon_id(&self, s: &crate::components::WeaponSlot) -> &str {
-        match &self.weapon_state_statics[s.statics].missing {
-            Some(id) => id,
-            None => &self.weapons[s.weapon as usize].id,
+        self.weapon_text(self.slot_id(s))
+    }
+    /// The same as what it is told by: all those that the data lack are of one row of `weapons`.
+    #[inline(always)]
+    pub(crate) fn slot_id(&self, s: &crate::components::WeaponSlot) -> Id {
+        match self.is_missing(s.weapon) {
+            true => Id::Gone(self.weapon_state_statics[s.statics].missing.expect("its id")),
+            false => Id::Here(s.weapon),
         }
+    }
+    pub(crate) fn weapon_text(&self, id: Id) -> &str {
+        self.id_text(id, |k| &self.weapons[k].id)
     }
 
     /// What there is now: `forget_after` takes back what comes later. (Since `begin_log`.)

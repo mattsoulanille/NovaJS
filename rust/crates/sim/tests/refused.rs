@@ -110,8 +110,9 @@ fn what_the_data_lack() {
         assert_eq!(why(name, v.clone()), "", "{name}: {v}");
     }
     let outfit = why("OutfitsStateComponent", json!([["gone:1", {"count": 1}]]));
-    assert!(outfit.contains("gone:1") && outfit.contains("the escort carries an outfit that isn't in this game's data"), "{outfit}");
-    assert!(why("GovtComponent", json!({"id": "gone:1"})).contains("gövt gone:1"));
+    assert!(outfit.contains("gone:1") && outfit.starts_with("An escort carries an outfit that isn't in this game's data ("), "{outfit}");
+    let govt = why("GovtComponent", json!({"id": "gone:1"}));
+    assert!(govt.contains("gövt gone:1") && govt.starts_with("An escort belongs to a government that isn't in this game's data ("), "{govt}");
 }
 
 /// In TS the clocks of a ship's wëaps lie in the order they were first asked for, which need not be its WeaponsState's: each is its wëap's by name.

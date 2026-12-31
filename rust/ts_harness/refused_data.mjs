@@ -4,7 +4,7 @@ const LIST = [
     // (A room of the game is loaded with the last stage, `missions`, which has all of this; so there none of these passes. Nor does the last stage's own "unsupported in the missions stage".)
     ['the scene is of an earlier stage, which has not what the changed data ask for', ({ slice }) => slice !== 'missions', /unsupported in the (?!missions )\w+ stage: |^unsupported: world entity .* has component \w+, which none of the room's own things is loaded with$/],
     // (novaparse gives a whole id or null, and a mask as a number: no data file brings these.)
-    ['a gövt whose name is empty', ({ empty }) => empty, /^(.*: |a spawn of )?unknown gövt $/],
+    ['a gövt whose name is empty', ({ empty }) => empty, /^(.*: |a spawn of )?unknown gövt $|: unknown gövt \)$/],
     ['a mask that is an empty text', ({ empty }) => empty, /^(.*: )?a mask ""$/],
 ];
 

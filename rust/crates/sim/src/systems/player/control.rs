@@ -45,7 +45,7 @@ pub fn control_player_weapons(w: &mut World, data: &Data, uuid: Uuid) {
     for s in slots.iter_mut() {
         s.firing = false;
         if s.fire_group == FireGroup::Secondary {
-            if Some(s.weapon) == active.0 {
+            if active.0 == Some(data.slot_id(s)) {
                 index = n;
             }
             n += 1;
@@ -67,7 +67,7 @@ pub fn control_player_weapons(w: &mut World, data: &Data, uuid: Uuid) {
         // The weapon selected now; with none selected nothing secondary fires.
         let s = slots.iter_mut().filter(|s| s.fire_group == FireGroup::Secondary)
             .nth(index as usize - 1).expect("counted");
-        active.0 = Some(s.weapon);
+        active.0 = Some(data.slot_id(s));
         s.firing = keys.down(key::FIRE_SECONDARY);
     }
     let secondary = active.0;
@@ -77,7 +77,7 @@ pub fn control_player_weapons(w: &mut World, data: &Data, uuid: Uuid) {
     }
     if changed {
         crate::outbox::tell(w, "ChangeSecondaryEvent", Some(&[uuid]), |r, _|
-            r.text_or_null("secondary", secondary.map(|s| data.weapons[s as usize].id.as_str())));
+            r.text_or_null("secondary", secondary.map(|s| data.weapon_text(s))));
     }
 }
 

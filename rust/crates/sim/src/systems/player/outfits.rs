@@ -165,6 +165,7 @@ pub(crate) fn load(b: &Value, data: &mut GameTables) -> Result<(), String> {
             ammo_outfits: None,
             ammo: None,
             missing: None,
+            fire_group: None,
         };
         let fire_group = match wd["fireGroup"].as_str() {
             Some("primary") => FireGroup::Primary,

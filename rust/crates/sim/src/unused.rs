@@ -131,6 +131,9 @@ fn keep(data: &mut Data, mut m: Marks) -> bool {
     for d in m.of::<DefNo>() {
         m.add(&data.missions.defs[d]);
     }
+    for s in m.of::<StaticNo>() {
+        m.add(&data.weapon_state_statics[s]);
+    }
     for p in m.of::<PeerNo>() {
         m.add(&data.escorts.peer_kinds.get(p.at()));
     }
@@ -153,6 +156,9 @@ pub fn left_over(data: &Data, log: &InputLog, room: &World) -> Vec<String> {
     }
     for p in m.of::<PeerNo>() {
         m.add(&data.escorts.peer_kinds.get(p.at()));
+    }
+    for s in m.of::<StaticNo>() {
+        m.add(&data.weapon_state_statics[s]);
     }
     let mut left = Vec::new();
     macro_rules! rows {

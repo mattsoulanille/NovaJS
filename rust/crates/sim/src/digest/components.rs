@@ -901,7 +901,8 @@ fn weapons_state<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
             FireGroup::Primary => s.str("primary"),
             FireGroup::Secondary => s.str("secondary"),
             FireGroup::PointDefense => s.str("pointDefense"),
-            FireGroup::Absent => {} // an armed stellar's (ai2 stage)
+            FireGroup::Absent => {}
+            FireGroup::Other => s.str(st.fire_group.as_deref().unwrap_or_default()),
         }
         s.key("firing");
         s.boolean(slot.firing);
@@ -1523,7 +1524,7 @@ fn active_secondary<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
     s.obj();
     s.key("secondary");
     match a.0 {
-        Some(w) => s.str(&v.data.weapons[w as usize].id),
+        Some(w) => s.str(v.data.weapon_text(w)),
         None => s.null(),
     }
     s.end();

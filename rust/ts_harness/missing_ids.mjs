@@ -215,8 +215,17 @@ const { failed } = await insertPlayerAndFleet({ bridge, playerUuid: 'ann', playe
 heldBack.push(...failed.map(f => `kept on the client's roster: ${f.uuid}`));
 const tap = (tick, action) => [{ tick, inputs: [{ kind: 'control', events: [{ action, state: 'start' }] }] }, { tick: tick + 5, inputs: [{ kind: 'control', events: [{ action, state: false }] }] }];
 const all = [{ tick: 3, inputs: records }, { tick: 6, inputs: [{ kind: 'setTarget', target: 'foe' }] }, ...tap(8, 'attack'), ...tap(14, 'nextSecondary'), ...tap(20, 'firePrimary'), ...tap(30, 'fireSecondary'), ...tap(60, 'accelerate')];
-// (What a ship of a save has for its wëaps is of the game that it was armed in: nothing that the data give.)
-scene.oddCounts = true;
+// (What a ship of a save has for its wëaps is of the game that it was armed in. Which of them the data would arm otherwise:)
+const arms = l => JSON.stringify(l.map(([id, { firing, target, lastFired, ...s }]) => [id, Object.entries(s).sort(([a], [b]) => a < b ? -1 : 1)]));
+scene.oddCounts = [];
+for (const { uuid, entity } of records) {
+    const has = (e, name) => e.components.find(([n]) => n === name)?.[1], of = name => has(entity, name), sent = of('WeaponsStateComponent');
+    if (!sent) continue;
+    const here = await buildNpc(world, gameData, { uuid: `${uuid} here`, ...at, shipId: of('Ship').id, aiType: 0, govt: null, outfits: (of('OutfitsStateComponent') ?? []).map(([id, { count }]) => [id, count]) });
+    deriveEntityComponents(world, here);
+    const theirs = JSON.parse(JSON.stringify(has(serializer.encode(here), 'WeaponsStateComponent') ?? []));
+    if (arms(theirs) !== arms(JSON.parse(JSON.stringify(sent)))) scene.oddCounts.push(uuid);
+}
 scene.records = all.sort((a, b) => a.tick - b.tick).map((r, seq) => ({ tick: r.tick, peerId: PEER, seq, inputs: r.inputs }));
 scene.made_of = { case: CASE, sent: records.length, held_back: heldBack, gone_sent: [...new Set(JSON.stringify(records).match(/[a-z:]*gone:\d+/g) ?? [])], warned: warned.filter(w => /gone/.test(w)).slice(0, 8) };
 fs.writeFileSync(OUT, plainText(scene));

@@ -1499,7 +1499,7 @@ mod tests {
             *w.group_or_insert::<PlayerState>(i1) = PlayerState { peer: Some(PeerNo(1)),
                 controls: Some(Controls { down: 5, start: 1 << 90 }),
                 analog: Some(Analog { heading: Some(-0.0), throttle: None }),
-                active_secondary: Some(ActiveSecondary(Some(4))), turret_aim: Some(false), strict: Some(true),
+                active_secondary: Some(ActiveSecondary(Some(crate::reused::Id::Here(4)))), turret_aim: Some(false), strict: Some(true),
                 no_respawn: None, credits: Some(12.5), aggression: Some(true), reinforcement_day: Some(0.0),
                 stellar: Some(nav::StellarTarget { target: Some(Uuid::Genesis(0)), cleared: None,
                     cleared_until: Some(-0.0), requested: Some(Uuid::Genesis(1)) }),

@@ -984,14 +984,15 @@ pub(crate) fn parse_combat_components(comps: &Value, name: &str, c: &mut Compone
     if let Some(v) = comps.get("TargetComponent") {
         c.target = Some(genesis_uuid(data, &v["target"], "TargetComponent.target")?);
     }
-    parse_weapons(comps, name, data, parts, false)?;
+    parse_weapons(comps, name, data, parts)?;
     if let Some(v) = comps.get("OutfitsStateComponent") {
         let entries = pairs(v, "OutfitsStateComponent")?;
         let mut o = Vec::with_capacity(entries.len());
         for e in entries {
             let id = e[0].as_str().ok_or("OutfitsState key")?;
-            // (Out of a save that was made with a plug-in that is not here any more.)
-            let why = |why| if comps.get("PlayerEscort").is_some() { format!("{why}: the escort carries an outfit that isn't in this game's data") } else { why };
+            // (Out of a save that was made with a plug-in that is not here any more. The player may see it, so the sentence comes first.)
+            let whose = if comps.get("PlayerEscort").is_some() { "An escort" } else { "A ship" };
+            let why = |why: String| format!("{whose} carries an outfit that isn't in this game's data ({})", why.trim_start_matches("unsupported: "));
             if let Some(k) = data.named_outfit(name, id).map_err(why)? {
                 o.push((k, num(&e[1]["count"], "outfit count")?));
             }
@@ -1048,8 +1049,7 @@ pub(crate) fn intern_exit_points(v: &Value, all: &mut Vec<ExitPoints>) -> Result
 
 /// The WeaponsState / WeaponsComponent of a genesis ship, or of an armed
 /// stellar (ai2 stage: crate::systems::ai2::stellar::load_weapon).
-pub(crate) fn parse_weapons(comps: &Value, name: &str, data: &mut Data, parts: &mut ShipParts,
-    stellar: bool) -> Result<(), String> {
+pub(crate) fn parse_weapons(comps: &Value, name: &str, data: &mut Data, parts: &mut ShipParts) -> Result<(), String> {
     if let Some(v) = comps.get("WeaponsStateComponent") {
         let entries = pairs(v, "WeaponsStateComponent")?;
         let mut ws = Vec::with_capacity(entries.len());
@@ -1073,12 +1073,13 @@ pub(crate) fn parse_weapons(comps: &Value, name: &str, data: &mut Data, parts: &
                     Some("primary") => FireGroup::Primary,
                     Some("secondary") => FireGroup::Secondary,
                     Some("pointDefense") => FireGroup::PointDefense,
-                    // A stellar's (makePlanet: {count, firing}; ai2 stage).
-                    None if stellar => FireGroup::Absent,
-                    other => return Err(format!("bad fireGroup {:?}", other)),
+                    // (A stellar has none, makePlanet: {count, firing}; nor may an old save.)
+                    None if s["fireGroup"].is_null() => FireGroup::Absent,
+                    None => return Err(format!("{}: fireGroup {}", name, s["fireGroup"])),
+                    Some(_) => FireGroup::Other,
                 },
                 last_fired: s["lastFired"].as_f64(),
-                statics: crate::digest::intern_weapon_state_static(s, known.is_none().then_some(id), data)?,
+                statics: crate::digest::intern_weapon_state_static(s, known.is_none().then(|| data.lacking.number(id.to_string())), data)?,
                 target,
             });
         }
@@ -1096,8 +1097,9 @@ pub(crate) fn parse_weapons(comps: &Value, name: &str, data: &mut Data, parts: &
         // The slot alignment WeaponsLocal relies on (see its doc). In TS the entries lie as they were first asked for, which nothing goes by.
         let ids: Vec<&str> = ws.iter().map(|s| data.weapon_id(s)).collect();
         // A fighter that docks after its bay is gone (bay_plugin.ts `dockFighter`) leaves a clock for it. No wëap reads that one, and a
-        // bay that is mounted again starts a new one, as all clocks do; so it is not kept, here and in `bays::dock_fighter`.
-        let left = |e: &Value| e[0].as_str().and_then(|id| data.weapon_index(id)).is_some_and(|w| data.weapons[w as usize].kind == WeaponType::Bay)
+        // bay that is mounted again starts a new one, as all clocks do; so it is not kept, here and in `bays::dock_fighter`. (Of a wëap that
+        // the data lack nothing says that it was a bay; but none of them ever fires, so nothing else gives one a clock.)
+        let left = |e: &Value| e[0].as_str().is_some_and(|id| data.weapon_index(id).is_none_or(|w| data.weapons[w as usize].kind == WeaponType::Bay))
             && e[1]["lastFired"].is_number() && e[1]["lastShot"].is_null() && e[1]["burstCount"].as_f64() == Some(0.0) && e[1]["exitIndex"].as_f64() == Some(0.0)
             && e[1]["reloadingBurst"] == false && e[1]["wasFiring"] == false;
         let (entries, others): (Vec<&Value>, Vec<&Value>) = entries.iter().partition(|e| e[0].as_str().is_some_and(|id| ids.contains(&id)));

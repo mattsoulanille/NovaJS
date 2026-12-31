@@ -407,7 +407,9 @@ pub struct WeaponStateStatic {
     /// The same, those that the data have, by number (`npc::has_rounds`).
     pub ammo: Option<Vec<u16>>,
     /// Of a wëap that the data lack (`GameTables::missing_weapon`): which.
-    pub missing: Option<String>,
+    pub missing: Option<crate::reused::GoneNo>,
+    /// A `fireGroup` that is none of the three (`FireGroup::Other`): TS takes any text.
+    pub fire_group: Option<String>,
 }
 
 /// What an encoder reads: a simulated entity (`c`, its groups) or a
@@ -943,7 +945,7 @@ const STATIC_UNHASHED: &[&str] = &["SingletonComponent"];
 
 /// Parses the static fields of a genesis WeaponState (see
 /// `WeaponStateStatic`) and interns them in `data.weapon_state_statics`.
-pub fn intern_weapon_state_static(s: &Value, missing: Option<&str>, data: &mut Data) -> Result<crate::reused::StaticNo, String> {
+pub fn intern_weapon_state_static(s: &Value, missing: Option<crate::reused::GoneNo>, data: &mut Data) -> Result<crate::reused::StaticNo, String> {
     const KNOWN: &[&str] = &["count", "firing", "fireGroup", "lastFired", "target", "reach",
         "subReach", "suicideReach", "turreted", "ammoOutfits"];
     if let Some(o) = s.as_object() {
@@ -955,7 +957,8 @@ pub fn intern_weapon_state_static(s: &Value, missing: Option<&str>, data: &mut D
     }
     let mut st = WeaponStateStatic {
         ammo: None,
-        missing: missing.map(Into::into),
+        missing,
+        fire_group: s["fireGroup"].as_str().filter(|g| !["primary", "secondary", "pointDefense"].contains(g)).map(Into::into),
         reach: s["reach"].as_f64(),
         sub_reach: s["subReach"].as_f64(),
         // (Of a bay: Infinity.)

@@ -16,7 +16,7 @@ use super::{find_controlled, key, Analog, ControlTick, HeldKeys, KeyState, ACTIO
 use crate::data::Data;
 use crate::events::Event;
 use crate::groups::{PlayerState, ShipStatus};
-use crate::reused::{PeerNo, PilotText};
+use crate::reused::{Id, PeerNo, PilotText};
 use crate::systems::cloak;
 use crate::world::{Uuid, World};
 use crate::intake::nullable;
@@ -56,7 +56,7 @@ pub enum Input {
     CaptureAsShip(PilotText, Option<Box<crate::systems::missions::input::Effects>>),
     EscortAction(crate::systems::player_escorts::action::Action, Uuid),
     /// `refundFighter`: the carrier, and the bay's wëap (None: none of this bundle's).
-    RefundFighter(Uuid, Option<u16>),
+    RefundFighter(Uuid, Id),
     // ---- on the world (world_input.rs)
     AddEntity(Arc<Arrival>),
     RemoveEntity(Uuid),
@@ -376,7 +376,8 @@ fn parse(v: &Value, data: &mut Data) -> Result<Input, String> {
             .map(|(a, escort)| Input::EscortAction(a, escort)),
         "refundFighter" if data.stage.has_player_escorts() => {
             let r = &v["refund"];
-            let bay = data.weapon_index(r["bayWeaponId"].as_str().ok_or("refundFighter.bayWeaponId")?);
+            let bay = r["bayWeaponId"].as_str().ok_or("refundFighter.bayWeaponId")?;
+            let bay = data.id(data.weapon_index(bay), bay);
             Ok(Input::RefundFighter(data.input_uuid(r["carrier"].as_str().ok_or("refundFighter.carrier")?), bay))
         }
         "setTurretAim" => v["accurate"].as_bool().map(Input::SetTurretAim).ok_or("setTurretAim.accurate".into()),
