@@ -54,12 +54,19 @@ class Both {
 
     rollbackTo(tick: number) {
         const steps = this.core.tick - tick;
-        const done = this.core.rollbackTo(tick);
-        // (To the present tick, it plays nothing and keeps no state.)
-        if (done && steps > 0) {
-            this.kept.ringFrom(this.core.earliestTick);
+        try {
+            const done = this.core.rollbackTo(tick);
+            // (To the present tick, it plays nothing and keeps no state.)
+            if (done && steps > 0) {
+                this.kept.ringFrom(this.core.earliestTick);
+            }
+            return done;
+        } catch (refusal) {
+            if (this.core.tick > tick) {
+                this.kept.ringFrom(this.core.earliestTick);
+            }
+            throw refusal;
         }
-        return done;
     }
 
     rewindTo(tick: number) {
@@ -70,11 +77,33 @@ class Both {
         return done;
     }
 
-    async fastForward(tick: number) {
-        if (tick > this.core.tick) {
-            await this.core.fastForward(tick);
-            this.kept.ringFrom(this.core.earliestTick);
+    /** The latest state that the standard core keeps. */
+    private get latestState() {
+        const rollback: object = Reflect.get(this.core, 'rollback');
+        return (Reflect.get(rollback, 'snapshots') as { tick: number }[]).at(-1)?.tick;
+    }
+
+    /** `meanwhile`: what the host does each time that it lets other work in. */
+    async fastForward(tick: number, yieldEvery?: number, meanwhile?: () => void) {
+        let told = this.latestState;
+        const tell = () => {
+            if (this.latestState !== told) {
+                told = this.latestState;
+                this.kept.ringFrom(this.core.earliestTick);
+            }
+        };
+        const { setTimeout } = globalThis;
+        globalThis.setTimeout = ((resolve: () => void) => {
+            tell();
+            meanwhile?.();
+            setImmediate(resolve);
+        }) as unknown as typeof setTimeout;
+        try {
+            await this.core.fastForward(tick, yieldEvery);
+        } finally {
+            globalThis.setTimeout = setTimeout;
         }
+        tell();
     }
 
     restoreGenesis() {
@@ -158,6 +187,59 @@ describe('TickInputs', () => {
         expect(both.compare('gone back for good')).toEqual([]);
     });
 
+    it('is as the standard core whenever a fast forward lets the host look', async () => {
+        const both = await makeBoth();
+        both.step(10);
+        for (let tick = 1; tick <= 50; tick++) {
+            both.set(tick, [record(tick)]);
+        }
+        const lengths: number[] = [];
+        await both.fastForward(40, 2, () => {
+            const { tick } = both.core;
+            lengths.push(both.compare(`at ${tick}`).length);
+            // One that comes too late, and one that is in time.
+            both.set(tick - CAPACITY, [record(tick - CAPACITY)]);
+            both.set(tick + 1, [record(tick + 1), record(tick + 1, 'b')]);
+            both.compare(`at ${tick}, with two more`);
+        });
+        expect(lengths.length).toBe(15);
+        expect(lengths[0]).toBe(38);
+        both.compare('done');
+    });
+
+    it('keeps all after the tick at which a refused rollback stays', async () => {
+        // (The standard core refuses nothing. One that throws as it applies a
+        // record stays likewise, at the tick before.)
+        for (const from of [13, 15, 17]) {
+            const both = await makeBoth();
+            let refuse = false;
+            const refused: InputRecord = {
+                ...record(16), get inputs() {
+                    if (refuse) {
+                        throw new Error('refused');
+                    }
+                    return [];
+                },
+            };
+            const lists = [[record(14)], [refused], [record(18)], [record(20)], [record(23)]];
+            lists.forEach(records => both.set(records[0].tick, records));
+            both.step(20);
+            expect(both.compare('played')).toEqual([lists[4]]);
+            refuse = true;
+            if (from === 17) {
+                // (It is not played again, so nothing is refused.)
+                expect(both.rollbackTo(from)).toBeTrue();
+                refuse = false;
+                expect(both.compare('not refused')).toEqual([lists[4]]);
+                continue;
+            }
+            expect(() => both.rollbackTo(from)).toThrowError('refused');
+            refuse = false;
+            expect(both.core.tick).toBe(15);
+            expect(both.compare('refused')).toEqual(lists.slice(1));
+        }
+    });
+
     it('is as the standard core through any order of calls', async () => {
         const both = await makeBoth();
         const random = new Random(506);
@@ -177,7 +259,11 @@ describe('TickInputs', () => {
             } else if (what === 'rewindTo') {
                 both.rewindTo(Math.max(0, tick - random.below(10)));
             } else if (what === 'fastForward') {
-                await both.fastForward(tick + random.below(12));
+                await both.fastForward(tick + random.below(12), 1 + random.below(4), () => {
+                    const at = Math.max(1, both.core.tick + random.below(24) - 12);
+                    both.set(at, [...both.core.getInputs(at) ?? [], record(at)]);
+                    both.compare(`call ${i}, in a fast forward`);
+                });
             } else if (random.below(6) === 0) {
                 random.below(2) ? both.restoreGenesis() : both.restoreBaseline();
             }

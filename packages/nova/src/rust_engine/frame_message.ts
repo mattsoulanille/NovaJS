@@ -3,6 +3,16 @@
  * worker's side: read out of the engine's memory into one buffer, to transfer.
  * What is in it says rust/crates/bridge/src/lib.rs; frame_decoder.ts makes a
  * SimulationFrame of it.
+ *
+ * Two things that whoever drives the engine must see to:
+ * - Once `bridge_events` or `bridge_events_after` has the engine collect events,
+ *   only `bridge_encode` takes them out. So it must be called now and then even
+ *   when nobody looks (a hidden page, a fast forward), or the collecting be
+ *   turned off: `bridge_events(0)`.
+ * - A `bridge_encode` that refuses because the display holds too many strings
+ *   may have taken the events out for the message that is not sent, and they are
+ *   lost: `bridge_reset` brings back the state, not them. So start over in time,
+ *   when FrameDecoder.stringsRunOut says so, and take no refusal as the sign.
  */
 export interface FrameMessage {
     /** u32 [how many nums, ops and shots, 0], then f64 nums, u32 ops, f32 shots. */

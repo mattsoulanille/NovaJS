@@ -6,10 +6,20 @@ import type { InputRecord } from "../communication/simulation_input.js";
  * the same calls (rollback_plugin.ts), to the very arrays: the host tells
  * records apart by identity (SimulationTimeline.getInputs).
  *
- * Whoever drives the engine says here what the ring did: `ringFrom` after a
- * step, a rollback and a fast forward (the host looks only then; not if no tick
- * was played, for then no state was kept), `rewoundTo` after going back for
+ * Whoever drives the engine says here what the ring did, before the host can
+ * look: `ringFrom` after a step, a rollback and a fast forward, and in a fast
+ * forward also before each time that it lets other work in, for the host may
+ * look and add records then. Not if no state was kept since the last time: the
+ * standard core forgets only as it keeps one. `rewoundTo` after going back for
  * good, `clear` when the room starts over from its genesis or from a baseline.
+ *
+ * When the engine refuses a tick (SimulationCore.refusal), in a step, a
+ * rollback or a fast forward, it stays at the last sound one, which may lie
+ * before the tick that the room had reached. That is not going back for good:
+ * `ringFrom` as ever, if ticks were played before the refusal, and neither
+ * `rewoundTo` nor `clear`. `futureInputs` of the tick at which it stays then
+ * has every record after that tick, also those that had been played once. A
+ * ship on its way back into the room may be in no other place.
  */
 export class TickInputs {
     private readonly byTick = new Map<number, InputRecord[]>();
