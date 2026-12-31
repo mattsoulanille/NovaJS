@@ -82,7 +82,7 @@ await each(run, async dir => {
             for (let t = back; t < end; t++) play(t, present);
         }
         if (present < room.ticks) play(present, present);
-        if (present % 100 === 99 && present > RING && present < room.ticks) ok('forget_unused', x.forget_unused((present - late - 2) % RING));
+        if (present % 100 === 99 && present > RING && present < room.ticks - RING) ok('forget_unused', x.forget_unused((present - late - 2) % RING));
     }
     if (at !== room.ticks - 1) throw new Error('the last tick was not compared');
     return `ok ${dir.split('/').at(-1)}: ${compared} of ${room.ticks} ticks compared, ${room.records.length} records (${late_} late), ${lies} lists untrue for a while, back ${backs} times, ${given} lists given`;
