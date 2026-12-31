@@ -57,7 +57,7 @@ const SOURCE = /\breal[- ](?:data|fights?|rooms?|systems?|hulls?|ships?|records?
 const NUMBER = /\d+\/\d+|\d[\d.,]*\s?(?:%|×|x\b|ms\b|µs\b|s\b|KiB|MiB|GiB|MB\b|GB\b)|\d{2,}/;
 // Said outright, any digit counts ("the installed data has at most 6").
 const OUTRIGHT = /\b(?:real|installed|stock|local)[- ]data\b|\bplug-ins? data\b/i;
-const harmless = s => s.replace(/`[^`]*`/g, ' ').replace(/https?:\S+/g, ' ')
+const harmless = s => s.replace(/`[^`]*`/g, ' ').replace(/\bPORT=\d+/g, ' ').replace(/https?:\S+/g, ' ')
     .replace(/#\d+|0x[0-9a-f]+|\b\d{4}-\d\d-\d\d\b|\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b|[\w./-]+\.(?:ts|rs|mjs|md|json|sh)(?::[\d,-]+)?|\bnova:\d+|\b\w*[A-Za-z]\d+\b|[+-]?\bK ?= ?\d+/gi, ' ');
 
 const reviewed = new Set(args.includes('--reviewed') ? args.slice(args.indexOf('--reviewed') + 1) : []);
