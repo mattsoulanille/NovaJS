@@ -225,6 +225,17 @@ describe('the copies from before the Rust engine', () => {
             }
         });
 
+        it('and a backup with a tab\'s fraction in its number is passed as well', async () => {
+            const { local, backend, store, key } = await setUp();
+            await store.flush();
+            const ahead = clock + 1e9 + 0.5;
+            backend.rows.set(`${key}:backup:${ahead}`, { seq: ahead, value: save(1) });
+            const next = await open(local, backend);
+            next.setItem(key, save(500));
+            await next.flush();
+            expect(backend.rows.get(key)!.seq).toBeGreaterThan(ahead);
+        });
+
         it('are not stopped by a record whose number cannot be passed, which stays', async () => {
             for (const name of ['Infinity', '1e300', '9007199254740991', '9007199254740993', '-5', '1.5', 'x', '']) {
                 const { local, backend, store, key } = await setUp();
@@ -885,10 +896,11 @@ describe('the mark of the Rust engine', () => {
         const commit = store.commit.bind(store);
         spyOn(store, 'commit').and.callFake(async (entries, timeLimitMs) => {
             await commit(entries, timeLimitMs);
-            play(store, key, 300);
+            // (The one text of the three that a rewind does not write.)
+            store.setItem(discoveryKeyFor(key), '{}');
         });
-        await rewindPilotSave(key, 0, store);
-        expect(store.getItem(key)).toBe(save(300));
+        expect(await rewindPilotSave(key, 0, store)).toBeTrue();
+        expect(store.getItem(key)).toBe(save(100));
         expect(rustMarkFits(store.getItem(rustMarkKey(key)), pilotTexts(key, store))).toBeFalse();
     });
 
