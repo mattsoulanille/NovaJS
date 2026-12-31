@@ -1,5 +1,5 @@
 /**
- * The copies from before the Rust engine (client/rust_copies.ts) in the pilot
+ * The copies from before sessions on the Rust engine (client/rust_copies.ts) in the pilot
  * store of a build that knows nothing of them, on the same origin and in the
  * same browser profile: headless Chrome, made-up data and pilots.
  *
@@ -116,7 +116,7 @@ try {
     // 2.
     await start(OTHER);
     page = await open();
-    check(!(await page.content()).includes('before Rust') && (await pilots(page)).length === 2,
+    check(!(await page.content()).includes('Rust engine') && (await pilots(page)).length === 2,
         'the other build: two pilots, and it knows of no copies');
     await dialog(page, first.id);
     await picture(page, 'other_build_list');

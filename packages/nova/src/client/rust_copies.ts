@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * The copies of a pilot from before the Rust engine played it
+ * The copies of a pilot from before its sessions on the Rust engine
  * ============================================================================
  *
  * Another engine writes the pilot's saves while it plays. In case it writes
@@ -20,12 +20,22 @@
  * the pilot: nobody but us did (`sure`; no session begins before its mark is
  * stored). If there was one that did not fit, somebody else has saved the
  * pilot since Rust did, OR Rust has, and its save and its mark came apart. The
- * two cannot be told apart, so such a copy pushes none out that may be the
- * last of the standard engine's: up to {@link MAX_LATER_COPIES} later ones are
+ * two cannot be told apart (nor is the player told: the labels say only when
+ * the copy was made), so such a copy pushes none out that may be the last of
+ * the standard engine's: up to {@link MAX_LATER_COPIES} later ones are
  * kept ({@link worthKeeping}). If there are more, the oldest goes, but never
- * the newest sure one, and what is older than that one goes at once. The
- * standard engine's last state is therefore lost only if save and mark come
- * apart that many times in a row with nobody else's save in between.
+ * the newest sure one, and what is older than that one goes at once.
+ *
+ * WHAT IS LEFT OVER: the copy of the standard engine's last state is pushed
+ * out by three later copies in a row of which none is of something that engine
+ * saved (by two, if an older one is sure: that one has a place). Each needs a start on Rust that finds a mark
+ * that does not fit, on a state that no copy has yet. It does not fit
+ *  - when Rust saved and its mark did not come with it: the storage took the
+ *    one and not the other, two tabs played the pilot at once, or it was a
+ *    build whose Rust leaves no mark;
+ *  - when no engine saved: the set-aside copy was put back, or the pilot was
+ *    rewound while its mark did not fit already.
+ * The first copy stays then too.
  *
  * {@link copyBeforeRust} is called before the session reads or writes
  * anything of the pilot, and the session is on Rust only if it succeeds. What
@@ -48,7 +58,8 @@
  * texts and the mark are read from the database in one transaction and must be
  * what this page has in memory. They are not while another tab is saving the
  * pilot: that is waited for, but not for long. What a tab saves after that is
- * not in the copy, and need not be: the copy is of a moment before Rust.
+ * not in the copy, and need not be: the copy is of the moment before the
+ * session.
  *
  * The played pilot, its keys, the list of pilots: nothing of it is changed. A
  * build that knows nothing of this lists the copies as it does backups, prunes
@@ -92,7 +103,7 @@ export interface RustCopy extends PilotTexts {
 export interface RustCopyEntry {
     readonly key: string;
     readonly first: boolean;
-    /** It is surely from before Rust played: Rust did not save what it has. */
+    /** Rust surely did not save what it has. (For the rule; the player is not told.) */
     readonly sure: boolean;
     /** When it was made, by the clock of then; undefined: not known. */
     readonly at?: number;
@@ -164,11 +175,13 @@ export async function rustCopies(store: PilotStore, saveKey: string): Promise<Ru
     ];
 }
 
-/** What the button says that brings `entry` back: which it is, and whose. */
-export function rustCopyLabel({ first, sure, copy, at }: RustCopyEntry): string {
-    const when = at === undefined ? 'one of an unknown date' : new Date(at).toLocaleString();
-    return `Bring back ${first ? 'the first, ' : ''}${when}`
-        + (sure ? ': from before the Rust engine' : copy ? ': may already be from the Rust engine' : '');
+/** What the button says that brings `entry` back: only what is true of each, also of one
+ * that Rust may have saved. It must fit in one line of the dialog, as the row does that is there before it. */
+export function rustCopyLabel({ first, at }: RustCopyEntry): string {
+    const when = at === undefined ? undefined : new Date(at).toLocaleString();
+    return first
+        ? `Bring back the first, ${when ?? 'of an unknown date'}: from before its first Rust session`
+        : `Bring back ${when ?? 'one of an unknown date'}: from when a Rust session began`;
 }
 
 /** `text` as a copy, or undefined if it is none that this build can read. */

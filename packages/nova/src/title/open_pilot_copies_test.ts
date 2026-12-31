@@ -35,7 +35,7 @@ class FakeElement {
     }
 }
 
-describe('Open Pilot and the copies from before the Rust engine', () => {
+describe('Open Pilot and the copies from before sessions on the Rust engine', () => {
     const globals = globalThis as Record<string, unknown>;
     const before = ['document', 'window'].map(name => [name, Object.getOwnPropertyDescriptor(globals, name)] as const);
     const entry = (id: string, rustCopies: number): PilotEntry => ({ id, name: id, rustCopies });
@@ -120,7 +120,7 @@ describe('Open Pilot and the copies from before the Rust engine', () => {
         click('open-pilot-history');
         await turn();
         expect(status()).toBe(REWIND_NOT_STORED);
-        const both = `${REWIND_NOT_STORED} The copies of a from before the Rust engine could not be read.`;
+        const both = `${REWIND_NOT_STORED} The copies of a from before sessions on the Rust engine could not be read.`;
         await reads[1].fail();
         expect(status()).toBe(both);
         click('open-pilot-entry-b');

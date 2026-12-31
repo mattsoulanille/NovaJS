@@ -71,7 +71,7 @@ const reason = (promise: Promise<unknown>) => promise.then(() => 'copied', (e: u
     return (e as Error).message;
 });
 
-describe('the copies from before the Rust engine', () => {
+describe('the copies from before sessions on the Rust engine', () => {
     beforeEach(() => {
         clock += 10_000;
         spyOn(console, 'warn');
@@ -162,7 +162,7 @@ describe('the copies from before the Rust engine', () => {
         }
         const saves = (backend: MemoryBackend, key: string) => copiesIn(backend, key).map(c => c.copy!.save);
 
-        it('keep what the standard engine saved last, beside what may be Rust\'s, and say so', async () => {
+        it('keep what the standard engine saved last, beside what may be Rust\'s, and say of each what is true of it', async () => {
             const { local, backend, store, key, rust } = await onRust();
             // Nothing takes the mark, and then the tab is closed.
             backend.failKeys.add(rustMarkKey(key));
@@ -178,8 +178,10 @@ describe('the copies from before the Rust engine', () => {
             const offered = await rustCopies(next, key);
             expect(offered.map(c => c.sure)).toEqual([true, false, false]);
             const labels = offered.map(rustCopyLabel);
-            expect(labels[0]).toMatch(/^Bring back the first, .*: from before the Rust engine$/);
-            expect(labels[1]).toMatch(/^Bring back .*\d.*: may already be from the Rust engine$/);
+            expect(labels[0]).toMatch(/^Bring back the first, .*\d.*: from before its first Rust session$/);
+            for (const label of labels.slice(1)) {
+                expect(label).toMatch(/^Bring back \d.*: from when a Rust session began$/);
+            }
         });
 
         it('are not made at all while the page still has the mark', async () => {
@@ -272,6 +274,46 @@ describe('the copies from before the Rust engine', () => {
         expect(await played(400)).toEqual(['100!', '400', '300', '200!']);
         expect(await played(500)).toEqual(['100!', '500', '400', '200!']);
         expect(copiesIn(backend, key).length).toBe(4);
+    });
+
+    it('that are older than the newest that is surely from before Rust are removed, and never offered', async () => {
+        const { local, backend, store, key } = await setUp();
+        await copyBeforeRust(store, key);
+        const template = copiesIn(backend, key)[0].copy!;
+        const put = (credits: number, sure: boolean) => backend.rows.set(`${firstRustCopyKey(key)}:${clock += 1000}`,
+            { seq: clock, value: JSON.stringify({ ...template, save: save(credits), ...(sure ? { sure } : {}) }) });
+        put(200, false);
+        put(300, true);
+        put(400, true);
+        put(500, false);
+        const tab = await open(local, backend);
+        const offered = async () => (await rustCopies(tab, key)).map(c => c.copy!.save);
+        expect(await offered()).toEqual([100, 500, 400].map(save));
+        clock += 1000;
+        play(tab, key, 600);
+        await copyBeforeRust(tab, key);
+        expect(await offered()).toEqual([100, 600, 500, 400].map(save));
+        expect(copiesIn(backend, key).map(c => c.copy!.save)).toEqual([100, 400, 500, 600].map(save));
+    });
+
+    it('are not surely from before Rust if only the page has a mark, not the database', async () => {
+        const { backend, store, key } = await setUp();
+        const rust = markingStorage(store, key, await copyBeforeRust(store, key));
+        // The database has lost it, and refuses the next: that stays with the page.
+        await store.flush();
+        backend.rows.delete(rustMarkKey(key));
+        backend.failKeys.add(rustMarkKey(key));
+        play(rust, key, 150);
+        await store.flush();
+        expect(backend.rows.has(rustMarkKey(key))).toBeFalse();
+        expect(store.getItem(rustMarkKey(key))).not.toBeNull();
+        backend.failKeys.clear();
+        clock += 1000;
+        play(store, key, 200);
+        await copyBeforeRust(store, key);
+        const copies = copiesIn(backend, key);
+        expect(copies.map(c => c.copy!.save)).toEqual([save(100), save(200)]);
+        expect(copies[1].copy!.sure).toBeUndefined();
     });
 
     it('of an earlier build with a fraction in the name are counted, offered, and removed in their turn', async () => {
@@ -457,16 +499,19 @@ describe('the copies from before the Rust engine', () => {
         });
     });
 
-    it('of the pilot as it is now are not removed, though a newer one is whole', async () => {
+    it('of the pilot as it is now are not removed, though there are enough newer ones', async () => {
         const { backend, store, key } = await setUp();
         await copyBeforeRust(store, key);
         clock += 1000;
         play(store, key, 200);
         const texts = await copyBeforeRust(store, key);
         const now = copiesIn(backend, key)[1];
-        const newer = JSON.stringify({ ...now.copy, save: save(1) });
-        clock += 1000;
-        backend.rows.set(`${firstRustCopyKey(key)}:${clock}`, { seq: clock, value: newer });
+        // So many that it is not among those worth keeping for itself.
+        for (let i = 1; i <= MAX_LATER_COPIES; i++) {
+            const newer = JSON.stringify({ ...now.copy, save: save(i) });
+            clock += 1000;
+            backend.rows.set(`${firstRustCopyKey(key)}:${clock}`, { seq: clock, value: newer });
+        }
         const next = await open(new MemoryLocalStorage(), backend);
         await copyBeforeRust(next, key);
         expect(copiesIn(backend, key).some(c => c.key === now.key && c.copy!.save === texts.save)).toBeTrue();
@@ -966,7 +1011,7 @@ describe('the copies from before the Rust engine', () => {
                 throw new Error(result.reason);
             }
             const back = result.pilot;
-            expect(back.name).toMatch(/^Kestrel \(before Rust, \d{4}-\d\d-\d\d\)$/);
+            expect(back.name).toMatch(/^Kestrel \(copy of \d{4}-\d\d-\d\d\)$/);
             expect(back.profile).toEqual(pilot.profile);
             expect(back.saveKey).not.toBe(key);
             expect(store.getItem(back.saveKey)).toBe(texts.save);
@@ -975,7 +1020,7 @@ describe('the copies from before the Rust engine', () => {
             expect(loadHistory(back.saveKey, store)!.checkpoints.length)
                 .toBe(had.checkpoints.length + 1);
             expect(loadHistory(back.saveKey, store)!.checkpoints.at(-1)!.label)
-                .toBe('Copied at: before the Rust engine');
+                .toBe('Copied at: the start of a session on the Rust engine');
             // Opening it as the title does leaves it where the copy was.
             openPilot(back.id, { atLastDeparture: true }, store);
             expect(store.getItem(back.saveKey)).toBe(texts.save);
@@ -998,7 +1043,7 @@ describe('the copies from before the Rust engine', () => {
             const [{ text, copy }] = await rustCopies(store, key);
             const result = importPilot(text!, store);
             expect(result.ok && store.getItem(result.pilot.saveKey)).toBe(copy!.save!);
-            expect(result.ok && result.pilot.name).toMatch(/^Kestrel \(before Rust/);
+            expect(result.ok && result.pilot.name).toMatch(/^Kestrel \(copy of \d/);
             // A save of a later build: neither way, and nothing is written.
             const pilots = listPilots(store).length;
             const later = { ...copy!, save: copy!.save!.replace(/"version":\d+/, '"version":9999') };
