@@ -47,6 +47,7 @@ import * as t from 'io-ts';
 import { latestVersion, migrateRaw, Migration } from '../common/migrations.js';
 import { openEnum } from '../common/open_enum.js';
 import { clientStorage } from '../client/client_storage.js';
+import { keepRustMark } from '../client/rust_mark.js';
 import { GameDateType } from '../nova_plugin/player/index.js';
 import {
     applyPatch, cloneJson, diffJson, JsonPatchOp, jsonEqual, JsonValue,
@@ -627,6 +628,7 @@ export function rewindPilotSave(saveKey: string, index: number,
         currentEnvelope = undefined;
     }
     const result = rewindHistory(history, index, currentEnvelope, at);
+    const markAgain = keepRustMark(saveKey, store);
     try {
         store.setItem(saveKey, JSON.stringify(result.envelope));
     } catch (e) {
@@ -634,6 +636,7 @@ export function rewindPilotSave(saveKey: string, index: number,
         return false;
     }
     saveHistory(saveKey, result.history, storage);
+    markAgain();
     return true;
 }
 

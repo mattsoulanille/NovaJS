@@ -249,6 +249,64 @@ export class IndexedDbPilotBackend implements PilotStoreBackend {
         return value === null ? undefined : { seq: row.seq, value };
     }
 
+    async readTogether(keys: readonly string[]):
+        Promise<Map<string, string | undefined>> {
+        const objects = this.db.transaction(OBJECT_STORE, 'readonly')
+            .objectStore(OBJECT_STORE);
+        const rows = await Promise.all(keys.map(key => requestPromise(
+            objects.get(key)) as Promise<StoredRecord | undefined>));
+        const found = new Map<string, string | undefined>();
+        for (const row of rows) {
+            if (!row) {
+                continue;
+            }
+            let value: string | null | undefined;
+            try {
+                value = await decodeValue(row);
+            } catch {
+                value = undefined;
+            }
+            if (value !== null) {
+                found.set(row.key, value);
+            }
+        }
+        return found;
+    }
+
+    async add(write: StoreWrite & { readonly value: string },
+        signal?: AbortSignal): Promise<boolean> {
+        const row: StoredRecord = {
+            key: write.key, seq: write.seq, ...await encodeValue(write.value),
+        };
+        signal?.throwIfAborted();
+        const tx = this.db.transaction(OBJECT_STORE, 'readwrite',
+            { durability: 'strict' });
+        const done = transactionDone(tx);
+        const abort = () => {
+            try {
+                tx.abort();
+            } catch {
+                // Over already, one way or the other: `done` says which.
+            }
+        };
+        signal?.addEventListener('abort', abort);
+        try {
+            const objects = tx.objectStore(OBJECT_STORE);
+            let added = false;
+            const existing = objects.getKey(row.key);
+            existing.onsuccess = () => {
+                if (existing.result === undefined) {
+                    objects.put(row);
+                    added = true;
+                }
+            };
+            await done;
+            return added;
+        } finally {
+            signal?.removeEventListener('abort', abort);
+        }
+    }
+
     async remove(keys: readonly string[]): Promise<void> {
         const tx = this.db.transaction(OBJECT_STORE, 'readwrite',
             { durability: 'strict' });

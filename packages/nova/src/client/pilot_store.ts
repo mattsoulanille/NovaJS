@@ -102,6 +102,12 @@
  * record the codec cannot decode is moved aside to
  * `<key>:undecodable:<time>` at load, never overwritten.
  *
+ * COPIES FROM BEFORE THE RUST ENGINE are side records too, named
+ * `<saveKey>:backup:before-rust...` (rust_copies.ts, which makes them and
+ * decides when). They are not of the numbered kind, so nothing here prunes
+ * them or offers them as contested, and no older build does; a pilot's
+ * deletion takes them along with the rest of its family.
+ *
  * EXPORT/IMPORT are untouched: they read and write the same strings
  * through the same calls, and the store gives back exactly the string it
  * was given (the IndexedDB codec, pilot_store_browser.ts, round-trips it
@@ -208,6 +214,19 @@ export interface PilotStoreBackend {
     write(writes: readonly StoreWrite[]): Promise<void>;
     /** Reads one record back (undefined: absent or deleted). */
     read(key: string): Promise<{ seq: number, value: string } | undefined>;
+    /**
+     * Reads records as they are at ONE moment (one transaction). A record
+     * that is absent or deleted is not in the answer; one whose bytes cannot
+     * be decoded is, as undefined.
+     */
+    readTogether(keys: readonly string[]): Promise<Map<string, string | undefined>>;
+    /**
+     * Writes a record if there is none of its key, in one transaction, and
+     * says whether it did. Aborting `signal` takes the transaction back: it
+     * then rejects, and nothing was or will be written.
+     */
+    add(write: StoreWrite & { readonly value: string }, signal?: AbortSignal):
+        Promise<boolean>;
     /** Deletes records outright (side records: no sequence check). */
     remove(keys: readonly string[]): Promise<void>;
     close(): void;
@@ -994,6 +1013,55 @@ export class PilotStore implements KeyValueStorage {
             return undefined;
         }
         return (await this.backend.read(key))?.value;
+    }
+
+    /**
+     * The records of `keys` in the database, at one moment. What this page
+     * has queued is not in it before a {@link flush}.
+     */
+    readTogether(keys: readonly string[]): Promise<Map<string, string | undefined>> {
+        return this.backend.readTogether(keys);
+    }
+
+    /**
+     * Adds a side record under the name that `keyAt` makes of its sequence
+     * number (which is the time, in ms, or a little more). Undefined if there
+     * is one of that name already: nothing is ever overwritten. Rejects if it
+     * cannot be written, and then it is not there.
+     */
+    async addSide(keyAt: (seq: number) => string, value: string,
+        signal?: AbortSignal): Promise<string | undefined> {
+        const seq = this.nextSeq();
+        const key = keyAt(seq);
+        if (!isSideKey(key) || !isPilotDataKey(key)) {
+            throw new Error(`'${key}' is no side record's key`);
+        }
+        this.checkRoom(key, value);
+        if (!await this.backend.add({ key, seq, value }, signal)) {
+            return undefined;
+        }
+        this.side.set(key, seq);
+        // (The other tabs list it. They have no use for the value.)
+        this.broadcast([{ key, seq, value: '' }]);
+        return key;
+    }
+
+    /** Deletes side records. Rejects if the database will not. */
+    async removeSide(keys: readonly string[]): Promise<void> {
+        if (keys.some(key => !isSideKey(key))) {
+            throw new Error('Only side records are removed like this');
+        }
+        await this.backend.remove(keys);
+        for (const key of keys) {
+            this.side.delete(key);
+        }
+        this.broadcast(keys.map(key => ({ key, seq: this.nextSeq(), value: null })));
+    }
+
+    /** When a side record was made (ms since the epoch); undefined: there
+     * is none. */
+    sideAt(key: string): number | undefined {
+        return this.side.get(key);
     }
 
     /** Every side record key (backups, undecodable), for diagnostics. */
