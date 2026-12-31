@@ -2506,6 +2506,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * no fleet, and the captured one must be kept until the id comes and it
      * is put back (reenter). An id that does not come within the grace, or a
      * connection that goes down first, makes this a failed attempt.
+     *
+     * The page's own channel can't bring an id after the answer: the server's
+     * first frame on a connection names it, and client/system_entry.ts
+     * forwards everything in order. So this waits for no one there.
      */
     private async identityLearned(): Promise<boolean> {
         const since = Date.now();
