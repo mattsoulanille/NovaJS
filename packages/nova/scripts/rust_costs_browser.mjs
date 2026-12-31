@@ -24,7 +24,8 @@ import { inSpace, launch, wait, workFolder } from './lib/rust_switch.mjs';
 import { slowRenderers } from './lib/slow_renderer.mjs';
 
 const { PORT = '17700', ENGINES = 'ts,rust,both', ROOMS = 'ordinary,50,110', SLOW = '1', SECONDS = '8' } = process.env;
-const SHIPS = ['nova:129', 'nova:130'];
+/** (An armed one without fighters, which would be more ships.) */
+const SHIP = 'nova:129';
 const work = workFolder('nova-costs-');
 const worker = await drivenWorker({ grid: 0 });
 const round = (ms, digits = 0) => Number(ms.toFixed(digits));
@@ -45,7 +46,7 @@ async function measure(engine, room, slow) {
         load.push(round(performance.now() - from));
     }
     if (room !== 'ordinary') {
-        await page.evaluate(ships => window.spawn(ships), Array.from({ length: Number(room) }, (_, i) => SHIPS[i % 2]));
+        await page.evaluate(ships => window.spawn(ships), Array(Number(room)).fill(SHIP));
     }
     await wait(4000);
     const now = () => page.evaluate(async () => ({ cost: await window.cost(), at: performance.now(),

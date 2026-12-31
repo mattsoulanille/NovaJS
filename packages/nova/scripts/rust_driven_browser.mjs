@@ -5,7 +5,7 @@
  * hash and the save at the end have to be the same.
  *
  *   [PORT=17600] [OUT=<dir>] [ENGINES=ts,rust,both]
- *       node scripts/rust_driven_browser.mjs trade|travel|fight|wreck|company
+ *       node scripts/rust_driven_browser.mjs trade|travel|fight|wreck|gates|company
  *   (from packages/nova, after `npm run build` and `npm run build:rust`)
  *
  * An engine in ENGINES can be made to give up on the way, after which the
@@ -159,6 +159,31 @@ const SCENARIOS = {
         await s.slot();
         await jump(s, shot, 'nova:128');
         await shot('home');
+    } },
+
+    /** Hires an escort, and takes it along through a hypergate and a wormhole. */
+    gates: { seed: 59011, query: '&system=nova:128&ship=nova:130&twice', async play(s, shot) {
+        const to = stellar => s.page.evaluate(id => window.novaAutopilot.navigateTo(`planet ${id}`), stellar);
+        await to('nova:128');
+        await s.after('removeEntity', 1);
+        for (const [i, button] of ['Bar', 'Hire Escort', 'Hire Escort', 'Done'].entries()) {
+            await s.click(`Button:${button}`);
+            await s.slot();
+            await shot(`bar${i}`);
+        }
+        await s.press('Escape');
+        await s.slot();
+        await s.click('Button:Leave');
+        await s.after('addEntity', 1);
+        await shot('hired');
+        await jump(s, shot, 'nova:129');
+        await to('nova:130');
+        await s.after('addEntity', 1);
+        await shot('through_the_gate');
+        await to('nova:136');
+        await s.after('addEntity', 1);
+        await shot('through_the_wormhole');
+        await s.slot(3);
     } },
 
     /** Boards a wreck, which has a mission to give, and takes it in flight. */

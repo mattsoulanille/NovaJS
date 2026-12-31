@@ -1,6 +1,6 @@
 // Docks and lifts off around a reconnect, in a real browser behind a delay proxy (#506).
 //   CHROME_PATH=... [OUT=<dir for screenshots>] [ENGINE=rust|both] [SYSTEM= PLANET=] node scripts/dock_reconnect_browser.mjs   (from packages/nova, built)
-//   With the made-up data: NOVA_DATA_PATH=test_fixtures/synthetic SYSTEM=nova:128 PLANET=nova:128
+//   With the made-up data: NOVA_ROOM_SEED=59011 (no raiders on the way) NOVA_DATA_PATH=test_fixtures/synthetic SYSTEM=nova:128 PLANET=nova:128
 // ENGINE: both players' (docs/rust_engine.md), and they have to be on it still at the end.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path';
@@ -8,6 +8,8 @@ import puppeteer from 'puppeteer-core';
 import { delayProxy } from './lib/delay_proxy.mjs';
 import { editPilotSave } from './lib/pilot_save.mjs';
 const OUT = process.env.OUT ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dock-reconnect-')), { ENGINE, SYSTEM = 'nova:185', PLANET = 'nova:139' } = process.env;
+fs.mkdirSync(OUT, { recursive: true });
+const LACKS = /synthetic/.test(process.env.NOVA_DATA_PATH ?? ''); // (The made-up data has not every picture and sound.)
 const QUERY = `/?reset=1&mute=1&system=${SYSTEM}&enter=1${ENGINE ? `&engine=${ENGINE}` : ''}`;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const PORT = await new Promise(r => { const p = net.createServer().listen(0, () => { const { port } = p.address(); p.close(() => r(port)); }); });
@@ -22,7 +24,7 @@ const open = async name => {
         defaultViewport: { width: 1000, height: 700 }, userDataDir: path.join(os.tmpdir(), `nova-dockrc-${process.pid}-${name}`) });
     const page = await browser.newPage();
     page.on('pageerror', e => errors.push(`${name}: ${String(e).slice(0, 300)}`));
-    page.on('console', m => { if (m.type() === 'error') errors.push(`${name}: ${m.text().slice(0, 300)}`); });
+    page.on('console', m => { if (m.type() === 'error' && !(LACKS && / 404 /.test(m.text()))) errors.push(`${name}: ${m.text().slice(0, 300)}`); });
     return { name, proxy, browser, page, origin: `http://localhost:${proxy.port}` };
 };
 const boot = async (p, url) => { await p.page.goto(p.origin + url, { waitUntil: 'domcontentloaded', timeout: 90000 });

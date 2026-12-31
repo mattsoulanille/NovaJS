@@ -206,8 +206,8 @@ export function engineAnswers(file) {
     const wasm = fs.readFileSync(file);
     const manifest = JSON.parse(fs.readFileSync(path.join(NOVA, 'dist/rust/engine.json'), 'utf8'));
     return {
-        '/rust/engine.json': { status: 200, contentType: 'application/json', body: JSON.stringify({
-            ...manifest, bytes: wasm.length, sha256: createHash('sha256').update(wasm).digest('hex') }) },
+        '/rust/engine.json': { status: 200, contentType: 'application/json', body: JSON.stringify({ engine: {
+            ...manifest, bytes: wasm.length, sha256: createHash('sha256').update(wasm).digest('hex') } }) },
         [`/rust/${manifest.file}`]: { status: 200, contentType: 'application/wasm', body: wasm },
     };
 }

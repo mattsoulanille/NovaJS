@@ -6,11 +6,67 @@ page whose address asks for it; nobody else loads or waits for any of this.
 
 ## Playing on it
 
+### How to start it on this computer
+
+Needs node 22 with npm, and Rust: `rustup` from <https://rustup.rs>, then once
+`rustup target add wasm32-unknown-unknown`. In the folder of the checkout:
+
 ```sh
-npm run build && (cd packages/nova && npm run build:rust)
+npm ci
+npm run build
+(cd packages/nova && npm run build:rust)
 cd packages/nova
-PORT=8470 NOVA_DATA_PATH=<a folder with "Nova Files" and "Plug-ins"> node dist/server.js
+PORT=8470 NOVA_DATA_PATH="<the folder with your Nova Files and Plug-ins>" node dist/server.js
 ```
+
+(In a git worktree, `scripts/setup_worktree.sh` does the first two and links the game's
+files. Leave `NOVA_DATA_PATH=...` out then.) When it says
+`Server listening at port 8470`, open
+
+**<http://localhost:8470/?engine=rust>**
+
+and play as ever. A small label at the top says "Rust engine". Another address or port has
+other pilots, since the browser keeps them by the address: to play one of yours, use Export
+in Open Pilot there and Import here. After any change to the checkout, build both again.
+
+### What works
+
+Played in a browser on the Rust engine, input for input the same as on the standard
+one, with the same pilot at the end (the made-up data of the tests, not the real
+game's): flying, shooting, hails, landing and lift-off, buying outfits, trading, taking
+missions at a mission computer and from a ship in flight, launching fighters, boarding
+and plundering, capturing a ship, orders to escorts, jumps with a fleet, being disabled
+and destroyed and the new ship after it, twice the speed, a page in the background, a
+second player on a bad connection, and connections that break off (also while docking and
+lifting off).
+
+**Not covered yet:** hypergates, wormholes and hired escorts; the end of a mission and its
+pay; buying a ship; bay fighters that come back and refill; cloaks; asteroids and mining;
+more than two players; long sessions; the real game's data in a browser; a graphics
+card, a phone, Firefox and Safari. Your own game files (instead of the server's) are never
+played on Rust.
+
+### What sends you back to the standard engine
+
+Something that the Rust engine does not know, a fault in it, or a page that cannot have
+it at all. **The game goes on by itself, with the same ship, cargo, credits, missions
+and escorts.** The picture stands still for a moment (about a fifth of a second here),
+the label changes to "Standard engine (why?)", and a box says the reason:
+
+> The Rust engine can't play this: ... You are now on the standard engine. Nothing was lost.
+
+The page then stays on the standard engine until it is loaded again. To go back
+yourself, open the address without `?engine=rust`: same pilots, standard engine.
+
+### Where your pilot's copies are
+
+Before Rust plays a pilot, the browser copies it: once before the first time ever, and
+again whenever the pilot has been played on the standard engine in between. To take one
+back: title screen, **Open Pilot**, click the pilot, and under it "Bring back the first" or
+"the latest". It comes as a pilot of its own with "(before Rust, <date>)" in its name;
+yours stays as it is.
+
+## More about it
 
 The server says in its log whether it has the engine ("Rust engine: ..." or "No Rust
 engine: ..." with the reason). Then
@@ -245,6 +301,17 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * One engine kept through many systems: `node scripts/kept_engine_check.mjs`.
 * Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
   into the wrapper, one at a time.
+* Headless: `scripts/rust_driven_browser.mjs trade|travel|fight|wreck|gates|company`: one
+  session of the real client, played again on each engine with the player's inputs on the
+  same ticks: every checkpoint, every record and the save at the end are compared. An engine
+  can be made to refuse or to break down on the way (`rust!no@captureShip`), after which
+  everything has to be as if TypeScript had played all along. `company` is a second player
+  with late inputs. How it is made repeatable: `scripts/lib/driven.mjs`.
+* `scripts/rust_faulty_engine.mjs` makes an engine with a fault that only a comparison
+  finds; `FAULTY=<file>` gives it to the two scripts before and after this line.
+* `scripts/rust_costs_browser.mjs`: load time, frames and the worker's time on each engine,
+  also on a slowed page. `scripts/dock_reconnect_browser.mjs` and
+  `scripts/entry_control_lag.mjs` take `ENGINE=rust|both`.
 * Headless: `scripts/rust_switch_browser.mjs` (made-up data and pilots): the page
   without the switch, each way to the standard engine with its sentence, the way
   back at a tick of a seed (a core of TypeScript's that refuses in Rust's place),

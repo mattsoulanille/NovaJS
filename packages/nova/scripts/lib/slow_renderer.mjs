@@ -38,5 +38,9 @@ export async function slowRenderers(browser, times) {
     const child = spawn('python3', ['-c', PROGRAM, String(times), ...pids], { stdio: 'inherit' });
     const stop = () => child.kill();
     process.once('exit', stop);
-    return () => new Promise(resolve => { child.once('exit', resolve); stop(); });
+    return () => new Promise(resolve => {
+        process.off('exit', stop);
+        child.once('exit', resolve);
+        stop();
+    });
 }

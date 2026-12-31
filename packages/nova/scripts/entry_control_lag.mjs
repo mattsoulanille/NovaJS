@@ -15,6 +15,8 @@
 //     [DELAY=100] [WINDOW_MS=12000] [PROBE_MS=700] [LANDED_MS=5000]
 //     [SYSTEM=nova:130] [PLANET='planet nova:128'] [KINDS=fresh,takeoff,jump]
 //     [OUT=<dir for screenshots / raw json>] [SPEED2=1 (hold Caps Lock: 2x)]
+//     [ENGINE=rust|both] (docs/rust_engine.md) [SLOW=4] (all threads of the page
+//     that many times slower, lib/slow_renderer.mjs)
 //   (from packages/nova, with `PORT=<port> node dist/server.js` running)
 //
 // Prints one JSON summary line per entry kind. Exit code 1 on console
@@ -25,6 +27,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { slowRenderers } from './lib/slow_renderer.mjs';
 
 const PORT = Number(process.env.PORT ?? '8473');
 const DELAY = Number(process.env.DELAY ?? '100');
@@ -36,6 +39,7 @@ const SYSTEM = process.env.SYSTEM ?? 'nova:130';
 const PLANET = process.env.PLANET ?? 'planet nova:128';
 const KINDS = (process.env.KINDS ?? 'fresh,takeoff,jump').split(',');
 const OUT = process.env.OUT ?? path.join(os.tmpdir(), `nova-entry-lag-${process.pid}`);
+const ENGINE = process.env.ENGINE ? `&engine=${process.env.ENGINE}` : '';
 const CHROME = process.env.CHROME_PATH
     ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -223,6 +227,7 @@ const browser = await puppeteer.launch({
 });
 const errors = [];
 const results = [];
+let engine;
 try {
     const page = await browser.newPage();
     page.on('console', m => {
@@ -230,8 +235,13 @@ try {
         if (process.env.VERBOSE) console.error('[page]', m.type(), m.text().slice(0, 300));
     });
     page.on('pageerror', e => errors.push(String(e)));
+    if (process.env.SLOW) {
+        // (The page's process is there from the first one of this server's on.)
+        await page.goto(`http://localhost:${pagePort}/rust/engine.json`);
+        await slowRenderers(browser, Number(process.env.SLOW));
+    }
     await page.evaluateOnNewDocument(installRecorder);
-    await page.goto(`http://localhost:${pagePort}/?reset=1&mute=1&system=${encodeURIComponent(SYSTEM)}`,
+    await page.goto(`http://localhost:${pagePort}/?reset=1&mute=1&system=${encodeURIComponent(SYSTEM)}${ENGINE ? `&enter${ENGINE}` : ''}`,
         { waitUntil: 'domcontentloaded', timeout: 120000 });
     const tFresh = await waitInSpace(page);
     await page.screenshot({ path: path.join(OUT, 'fresh_entry.png') });
@@ -335,6 +345,7 @@ try {
         results.push({ ...await summarize(page, 'jump', tArrive), hop });
         await page.screenshot({ path: path.join(OUT, 'jump.png') });
     }
+    engine = await page.evaluate(() => document.getElementById('nova-engine-label')?.textContent);
 } catch (e) {
     console.error('run failed:', e);
     try {
@@ -349,7 +360,7 @@ try {
     proxy?.close();
 }
 for (const r of results) {
-    console.log(JSON.stringify({ delayMs: DELAY, ...r }));
+    console.log(JSON.stringify({ delayMs: DELAY, engine, ...r }));
 }
 console.log(JSON.stringify({ out: OUT, consoleErrors: errors.length, errors: errors.slice(0, 10) }));
 process.exit(errors.length ? 1 : 0);
