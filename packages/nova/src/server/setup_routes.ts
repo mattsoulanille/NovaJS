@@ -10,9 +10,12 @@ import {
 
 import {
     idsPath, dataPath, batchPath, settingsPrefix, controlBitNamespacesPath,
-    systemResourcesPath, dataFingerprintPath,
+    systemResourcesPath, dataFingerprintPath, engineTablesPath,
 } from "../common/game_data_paths.js";
 import { SystemResourceCache } from "./system_resources.js";
+import { keptPromise } from "../common/kept_promise.js";
+import { GameTablesCache } from "../rust_engine/game_tables.js";
+import { makeBreather } from "./breathe.js";
 import { GameDataInterface } from "novadatainterface/game_data_interface";
 import { NovaDataType } from "novadatainterface/nova_data_interface";
 import { isNovaIDNotFoundError } from "novadatainterface/nova_id_not_found_error";
@@ -106,6 +109,7 @@ class GameDataServer {
     private readonly dataPayloadCache = new BoundedPayloadCache();
     private readonly systemResourcesPayloadCache = new BoundedPayloadCache(16 * 1024 * 1024);
     private preloadDataPayload?: Promise<CompressedPayload>;
+    private readonly engineTables: GameTablesCache;
     private dataFingerprintPayload?: Promise<CompressedPayload>;
     private idsPayload?: Promise<CompressedPayload>;
     private controlBitNamespacesPayload?: Promise<CompressedPayload>;
@@ -123,6 +127,7 @@ class GameDataServer {
         private readonly dataFingerprint?: Promise<DataFingerprintJson>,
         private readonly staticFiles: { [urlPath: string]: string } = {}) {
         this.systemResources = new SystemResourceCache(gameData);
+        this.engineTables = new GameTablesCache(gameData, { breathe: makeBreather() });
         this.setupRoutes();
     }
 
@@ -164,6 +169,20 @@ class GameDataServer {
             } catch (e) {
                 if (!res.headersSent) {
                     res.status(500).send("Failed to get the data fingerprint");
+                }
+            }
+        });
+
+        // The Rust engine's tables (rust_engine/game_tables.ts). Nothing is
+        // made of them, or kept, until somebody who plays on it asks.
+        this.app.get(engineTablesPath + ".json", async (req, res) => {
+            try {
+                const payload = await this.getEngineTablesPayload();
+                await payload.sendAsync(req, res, DATA_CACHE_CONTROL);
+            } catch (e) {
+                console.warn('No tables for the Rust engine:', e);
+                if (!res.headersSent) {
+                    res.status(500).send("Failed to make the engine's tables");
                 }
             }
         });
@@ -294,6 +313,15 @@ class GameDataServer {
         }
         return this.preloadDataPayload;
     }
+
+    private readonly getEngineTablesPayload = keptPromise(async () => {
+        const { bytes, dataId } = await this.engineTables.get();
+        // The ETag is of the tables' own hash, which covers the data and
+        // the build's system order: another data set's or build's never
+        // answers 304.
+        return new CompressedPayload(
+            Buffer.from(bytes.buffer), 'application/json; charset=utf-8', true, dataId);
+    });
 
     private getDataFingerprintPayload(fingerprint: Promise<DataFingerprintJson>):
         Promise<CompressedPayload> {

@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { EmbeddedObjectsData } from '../client/byo/embedded_objects_data.js';
+import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
+import { GameTablesCache, makeGameTables } from '../rust_engine/game_tables.js';
 import { GameDataAggregator } from '../server/parsing/game_data_aggregator.js';
 import { FilesystemData } from '../server/parsing/filesystem_data.js';
 import {
@@ -40,7 +42,7 @@ describe('game-data routes without a framework', () => {
         for (const route of ['/gameData/data/Ship/nova:128.json', '/gameData/data/batch',
             '/gameData/ids.json', '/gameData/controlBitNamespaces.json',
             '/gameData/dataFingerprint.json', '/gameData/systemResources/nova:128.json',
-            '/preloadData.json']) {
+            '/preloadData.json', '/gameData/engineTables.json']) {
             expect(isGameDataRoute(route)).withContext(route).toBeTrue();
         }
         for (const route of ['/', '/browser_bundle.js', '/settings/controls.json',
@@ -85,5 +87,16 @@ describe('game-data routes without a framework', () => {
         expect(JSON.parse((await handleGameDataRequest(ctx, 'GET',
             '/gameData/dataFingerprint.json'))!.body as string)).toEqual({ fingerprint: 'f', plugins: [] });
         expect(await handleGameDataRequest(ctx, 'GET', '/browser_bundle.js')).toBeUndefined();
+    });
+
+    it("answer the Rust engine's tables from the player's files, as the server from its own", async () => {
+        const gameData = await getSyntheticGameData();
+        const path = '/gameData/engineTables.json';
+        expect((await handleGameDataRequest(context(), 'GET', path))?.status).toBe(404);
+        const ctx = { ...context(), gameData, engineTables: new GameTablesCache(gameData) };
+        const answer = await handleGameDataRequest(ctx, 'GET', path);
+        expect(answer?.contentType).toContain('application/json');
+        expect(Buffer.compare(new Uint8Array(answer!.body as ArrayBuffer),
+            (await makeGameTables(gameData)).bytes)).toBe(0);
     });
 });

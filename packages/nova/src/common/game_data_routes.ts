@@ -15,7 +15,7 @@ import { isNovaIDNotFoundError } from "novadatainterface/nova_id_not_found_error
 import { getDefaultControlBitNamespaces } from "novadatainterface/control_bit_namespaces";
 import {
     batchPath, controlBitNamespacesPath, dataFingerprintPath, dataPath,
-    idsPath, systemResourcesPath,
+    engineTablesPath, idsPath, systemResourcesPath,
 } from "./game_data_paths.js";
 
 /**
@@ -156,10 +156,20 @@ export interface SystemResourceSource {
     get(systemId: string): Promise<unknown>;
 }
 
+/**
+ * The Rust engine's tables (rust_engine/game_tables.ts GameTablesCache).
+ * Handed in, not imported: the service worker imports this module, and the
+ * maker brings the whole simulation with it.
+ */
+export interface EngineTablesSource {
+    get(): Promise<{ readonly bytes: Uint8Array<ArrayBuffer> }>;
+}
+
 export interface GameDataRouteContext {
     readonly gameData: GameDataInterface;
     readonly systemResources: SystemResourceSource;
     readonly dataFingerprint?: Promise<DataFingerprintJson>;
+    readonly engineTables?: EngineTablesSource;
 }
 
 /** A route's answer: status, media type and body. */
@@ -199,6 +209,7 @@ export function isGameDataRoute(pathname: string): boolean {
         || pathname === idsPath + '.json'
         || pathname === controlBitNamespacesPath + '.json'
         || pathname === dataFingerprintPath + '.json'
+        || pathname === engineTablesPath + '.json'
         || pathname.startsWith(systemResourcesPath + '/')
         || pathname === '/preloadData.json';
 }
@@ -247,6 +258,13 @@ export async function handleGameDataRequest(ctx: GameDataRouteContext,
             return ctx.dataFingerprint
                 ? json(await ctx.dataFingerprint)
                 : text('No data fingerprint', 404);
+        }
+        if (pathname === engineTablesPath + '.json') {
+            if (!ctx.engineTables) {
+                return text('No engine tables', 404);
+            }
+            const { bytes } = await ctx.engineTables.get();
+            return { status: 200, contentType: JSON_TYPE, body: bytes.buffer };
         }
         if (pathname.startsWith(systemResourcesPath + '/')) {
             const file = decodeURIComponent(pathname.slice(systemResourcesPath.length + 1));

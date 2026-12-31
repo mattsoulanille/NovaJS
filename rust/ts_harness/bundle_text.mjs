@@ -1,11 +1,10 @@
+import './own_checkout.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { engineJson } from 'nova/dist/src/rust_engine/engine_json.js';
 
-/** `v` as JSON text. JSON.stringify writes -0 as `0`; an inertialess
- * ship at rest has a velocity of -0 at genesis, so it is written `-0.0`. */
-export function plainText(v) {
-    return JSON.stringify(v, (_k, v) => Object.is(v, -0) ? '@-0@' : v).replaceAll('"@-0@"', '-0.0');
-}
+/** `v` as JSON text, as the game writes it for the engine (-0 is `-0.0`). */
+export const plainText = engineJson;
 /** A bundle (makeBundle's) as the engine loads it: without `tsShips`, what TypeScript made of the ships that the engine makes itself. */
 export function bundleText({ tsShips, ...bundle }) {
     return plainText(bundle);

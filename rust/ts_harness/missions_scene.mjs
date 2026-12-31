@@ -66,18 +66,6 @@ export function applyMissionSpec(entity, spec) {
     if (spec.credits !== undefined) c.set(CreditsComponent, { credits: spec.credits });
 }
 
-/** The bundle's `law`: what the legal records and the contraband scan read
- * of the data beyond this system (sim::systems::reputation::load). */
-export async function lawBundle(gameData) {
-    const ids = await gameData.ids;
-    const all = async (type, pick) => Promise.all((ids[type] ?? []).map(async id => ({ id, ...pick(await gameData.data[type].get(id)) })));
-    return {
-        systems: await all('System', s => ({ govt: s.govt ?? null, links: [...s.links], position: s.position })),
-        ranks: await all('Rank', r => ({ affilGovt: r.affilGovt, weight: r.weight, rankFlags: r.rankFlags })),
-        junk: await all('Junk', j => ({ scanMask: j.scanMask, multiplies: j.multiplies, decays: j.decays })),
-    };
-}
-
 /** The hulks among a mission's ships, as its owner's client makes them
  * (mission_ship_spawn.ts): of a gövt that starts disabled, and with `hulk: true`
  * by the mission's goal (a rescue). */

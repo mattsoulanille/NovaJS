@@ -286,8 +286,13 @@ export function makeSimulationSerializer(
     return cached;
 }
 
-async function buildSimulationSerializer(
-    gameData: SimulationGameDataInterface): Promise<Serializer> {
+/**
+ * A world with every simulation plugin and nothing in it: no system staged,
+ * no entity, no deterministic Math installed. What depends on the plugins
+ * alone can be read off it: the serializer, the system order.
+ */
+export async function makeEmptySimulationWorld(
+    gameData: SimulationGameDataInterface, platform: Platform): Promise<World> {
     const world = new World('simulation-serializer');
     world.resources.set(SimulationGameDataResource, gameData);
     world.resources.set(SystemIdResource, 'simulation-serializer');
@@ -296,13 +301,19 @@ async function buildSimulationSerializer(
     world.resources.set(MissileGuidanceResource, { mode: DEFAULT_MISSILE_GUIDANCE });
     world.resources.set(StagedWeaponIds, new Set<string>());
     world.resources.set(CacheMissPolicyResource, defaultCacheMissPolicy());
-    world.resources.set(PlatformResource, 'worker');
+    world.resources.set(PlatformResource, platform);
     await world.addPlugin(SystemPlugin);
     world.resources.get(SerializerResource)?.addComponent(
         MultiplayerData, MultiplayerDataType);
     useFixedTimestep(world, SIMULATION_STEP_MS);
     configureSnapshotPolicies(world);
     assertWireRegistryCovers(world);
+    return world;
+}
+
+async function buildSimulationSerializer(
+    gameData: SimulationGameDataInterface): Promise<Serializer> {
+    const world = await makeEmptySimulationWorld(gameData, 'worker');
     const serializer = world.resources.get(SerializerResource);
     if (!serializer) {
         throw new Error('Expected simulation serializer resource to exist');

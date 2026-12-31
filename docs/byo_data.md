@@ -489,6 +489,14 @@ byte hash it replaces took ~540 ms). Served at
 `/gameData/dataFingerprint.json`; a mounted page serves its own at the same
 URL.
 
+**The Rust engine's tables** (`/gameData/engineTables.json`, docs/rust_engine.md)
+are answered from the player's files too: the parse worker makes them with the
+function that the server uses (`rust_engine/game_tables.ts`), when a page first
+asks. The service worker keeps the answer in the cache that the build and the
+fingerprint name, like every other route's, so neither another build nor
+another folder is ever given them. Rows that had to be left out are named in the
+page's console, as the server names its own in its log.
+
 ## Multiplayer
 
 Every system is still a room named by the system id, and a room now runs ONE
