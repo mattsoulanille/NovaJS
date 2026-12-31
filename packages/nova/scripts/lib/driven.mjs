@@ -112,7 +112,7 @@ const HOST = real => `
                 super.schedule({ kind: 'control', events: [{ action: 'board', state: 'start' }] });
                 super.schedule({ kind: 'control', events: [{ action: 'board', state: false }] });
                 this.tell({ event: 'alongside', tick: this.rollback.tick });
-                self.driven.happened('alongside', this.rollback.tick);
+                self.driven.happened('alongside', this.rollback.tick, this.core.systemId);
             }
         }
         earliestStamp(...args) { return grid > 0 ? -Infinity : super.earliestStamp(...args); }
@@ -152,7 +152,7 @@ const HOST = real => `
             this.tell({ record: { tick: record.tick, inputs: record.inputs } });
             for (const { kind } of record.inputs) {
                 self.driven.saw(kind, record.tick, this.core.systemId);
-                self.driven.happened(kind, record.tick);
+                self.driven.happened(kind, record.tick, this.core.systemId);
             }
             return super.publishInputs(record);
         }
@@ -171,7 +171,7 @@ const HOST = real => `
             const frame = super.snapshotUntimed();
             for (const { name, tick } of frame.events) {
                 this.tell({ event: name, tick });
-                self.driven.happened(name, tick);
+                self.driven.happened(name, tick, this.core.systemId);
             }
             return frame;
         }
@@ -241,9 +241,9 @@ export async function drivenWorker(plan) {
                 // The last tick of the slot that the page is in.
                 gate: Infinity,
                 awaits: { what: 'addEntity', ticks: ${2 * GRID} },
-                happened: (what, tick) => {
+                happened: (what, tick, system) => {
                     const { awaits } = self.driven;
-                    if (awaits?.what === what) {
+                    if (awaits?.what === what && (awaits.system ?? system) === system) {
                         self.driven.awaits = undefined;
                         self.driven.gate = (Math.floor(tick / ${GRID}) + 1) * ${GRID} - 1 + awaits.ticks;
                     }
@@ -433,16 +433,18 @@ export async function drivenSession(browser, server, { engine, worker, query = '
             await page.evaluate(gate => window.gate(gate), (session.at + 1) * GRID - 1);
             await session.until(session.at * GRID + 3);
         },
-        /** Until the worker has told of `what` once more, and then on a slot after its tick. */
-        async after(what, slots = 2, timeout = 25000) {
-            await page.evaluate(awaits => window.gate(Infinity, awaits), { what, ticks: slots * speed * GRID });
-            const tick = await (await page.waitForFunction(what => {
-                const found = window.told.findIndex((m, i) => i >= (window.seen ?? 0) && (m.event === what
+        /** Until the worker has told of `what` once more (in `system`: an escort
+         * may enter the one before a slot after its leader), and then on a slot
+         * after its tick. */
+        async after(what, slots = 2, system = undefined, timeout = 25000) {
+            await page.evaluate(awaits => window.gate(Infinity, awaits), { what, system, ticks: slots * speed * GRID });
+            const tick = await (await page.waitForFunction((what, system) => {
+                const found = window.told.findIndex((m, i) => i >= (window.seen ?? 0) && (system ?? m.system) === m.system && (m.event === what
                     || m.record?.inputs.some(input => input.kind === what)));
                 if (found < 0) { return undefined; }
                 window.seen = found + 1;
                 return String(window.told[found].tick ?? window.told[found].record.tick);
-            }, { timeout, polling: 'raf' }, what)).jsonValue();
+            }, { timeout, polling: 'raf' }, what, system)).jsonValue();
             session.at = Math.floor(Number(tick) / GRID);
             await session.slot(slots);
             return Number(tick);

@@ -46,7 +46,7 @@ async function jump(s, shot, to) {
     await s.slot();
     await s.hold(['ArrowUp'], 2);
     await page.keyboard.down('KeyJ');
-    await s.after('addEntity');
+    await s.after('addEntity', 2, to);
     await page.keyboard.up('KeyJ');
     await s.slot();
     await shot('arrived');
@@ -132,7 +132,7 @@ const SCENARIOS = {
     /** A cruiser among raiders: launches its fighters, shoots one raider down to
      * a hulk, plunders and captures it, orders its escorts about, and jumps with
      * all of them. */
-    fight: { seed: 59127, query: '&system=nova:130&ship=nova:130', async play(s, shot) {
+    fight: { seed: 59131, query: '&system=nova:130&ship=nova:130', async play(s, shot) {
         const { page } = s, hulk = x => x.ship === 'nova:129' && x.disabled;
         await s.press('KeyR');
         await s.slot();
@@ -145,6 +145,7 @@ const SCENARIOS = {
         for (let i = 0; i < 14 && !(await s.ships()).some(hulk); i++) { await s.slot(); }
         for (const key of ['KeyA', 'Space', 'ControlLeft']) { await page.keyboard.up(key); }
         await shot('fought');
+        await s.slot();
         await board(s, hulk);
         await shot('boarded');
         await s.click('Button:Capture Ship');
@@ -184,10 +185,10 @@ const SCENARIOS = {
         await s.press('Tab');
         await s.slot();
         await s.click('Button:Done');
-        await s.after('addEntity', 1);
+        await s.after('addEntity', 1, 'nova:131');
         await shot('through_the_gate');
         await to('nova:136');
-        await s.after('addEntity', 1);
+        await s.after('addEntity', 1, 'nova:130');
         await shot('through_the_wormhole');
         await s.slot(3);
     } },
