@@ -16,7 +16,9 @@
  *  4. NO RUST, each in its own words: none in the build, no tables, a worker
  *     that refuses at the start, a browser without the database, a debug
  *     setting, the player's own files.
- *  5. AS BUILT. The build's own worker, whatever its engine does.
+ *  5. WIPED. `?reset` clears the pilot at the start of the session: the copy
+ *     is of before that.
+ *  6. AS BUILT. The build's own worker, whatever its engine does.
  *
  * Exits 0 when every check passed.
  */
@@ -246,6 +248,29 @@ try {
         errorsOf(page, 'own files');
     }
 
+    /** The start of a session itself can change the pilot. */
+    async function wiped() {
+        const context = await fresh();
+        const first = await openPage(context);
+        await openTitle(first, `${server.url}/?mute=1&nointro`);
+        await newPilot(first);
+        await wait(1000);
+        await leaveToTitle(first);
+        const before = await records(first);
+        const [{ saveKey }] = await pilots(first);
+        await first.close();
+        const page = await openPage(context, { [WORKER]: js(atStart) });
+        await page.goto(`${server.url}/?mute=1&nointro&enter&reset&engine=rust`, { waitUntil: 'domcontentloaded' });
+        await inSpace(page);
+        const values = await records(page);
+        const copies = copiesOf(values);
+        const copy = JSON.parse(values[copies[0]] ?? '{}');
+        check(before[saveKey] && values[saveKey] !== before[saveKey], 'wiped: ?reset has cleared the pilot');
+        check(copies.length === 1 && JSON.stringify([copy.save, copy.history, copy.discovery])
+            === JSON.stringify(textsOf(before, saveKey)), 'wiped: and the copy is of before that');
+        errorsOf(page, 'wiped');
+    }
+
     async function asBuilt() {
         const page = await openPage(await fresh());
         await page.goto(`${server.url}/?mute=1&nointro&enter&engine=rust`, { waitUntil: 'domcontentloaded' });
@@ -259,7 +284,7 @@ try {
 
     const none = await readEngine(work.dir, {});
     const scenarios = [
-        off, () => back('rust'), () => back('both'), ownFiles, asBuilt,
+        off, () => back('rust'), () => back('both'), ownFiles, wiped, asBuilt,
         () => without('no Rust in the build', none.reason, { answers: { '/rust/engine.json': json(none) } }),
         () => without('no tables', 'the server did not give the game\'s data for the Rust engine',
             { answers: { '/gameData/engineTables.json': { status: 404, body: '' } } }),
