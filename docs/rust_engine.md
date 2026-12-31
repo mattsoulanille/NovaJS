@@ -159,7 +159,7 @@ The engine names only the first thing that it refuses. So that a part that is
 missing hides nothing, the function asks about the tables without the names
 that lead nowhere, and gives the outfits to bare hulls where no ship is sound.
 A refusal of another kind is told as "This game's data has something that
-the Rust engine does not take", with the engine's words in brackets, shortened.
+the Rust engine does not take".
 
 Two things to know of the answer:
 
@@ -202,7 +202,7 @@ beginning, and new data (ships that come in, for one) is loaded with it.
 
 ### When it cannot go on
 
-`refusal` then has a sentence for the player, and the host goes back into the
+`refusal` then has a sentence for the player (below), and the host goes back into the
 room on the TypeScript engine. The records stay, those of ticks that were not
 played again too.
 
@@ -214,6 +214,29 @@ played again too.
   entities), and answers from there: `tick` is then up to 15 ticks earlier, and
   the records after it are all still to come. Ships that died in between are left
   out. The next room gets a new instance.
+
+### What the player reads
+
+The engine refuses in words for whoever works on it: ids, components, stages. The
+log has them, and `EngineRefusal.detail`; the player never does. `rust_engine/refusal_words.ts`
+makes the sentence by the kind of the refusal, so a new one in the engine needs
+nothing there:
+
+| What is refused | The player reads |
+| --- | --- |
+| an input (every kind has its words) | A ship came into this system that the Rust engine does not play |
+| anything else in a tick | Something happened in this system that the Rust engine does not play |
+| a system, as it is entered or taken over | This system has something in it that the Rust engine does not take |
+| the game's data | This game's data has something that the Rust engine does not take |
+| in any of these, too many of something | This system has more of something in it than the Rust engine takes |
+| in any of these, what is not in the data | Something in this system needs something that this game's data does not have |
+| a weapon whose shot ends in a fighter | This game's data has the weapon "Heron Gun", which releases a fighter where its shot ends |
+| a long chain of submunitions | This game's data has the weapon "Heron Gun", which releases weapons that release others, more than 8 kinds in a chain |
+| tables of another system order | The Rust engine was made for another version of this game |
+| a trap | The Rust engine broke down |
+
+`node scripts/refusal_texts.mjs` (in `packages/nova`) lists every text in the engine's
+sources with what the player reads; `refusal_words_test.ts` goes through the same list.
 
 ### Both at once
 

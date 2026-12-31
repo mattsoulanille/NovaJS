@@ -20,10 +20,13 @@ import { engineLoader } from './engine_loader.js';
 import { FrameDecoder } from './frame_decoder.js';
 import { componentNames, copyMessage } from './frame_message.js';
 import { OwnShip } from './own_ship.js';
+import { BROKE_DOWN, EngineRefusal, playersWords, RefusedPart } from './refusal_words.js';
 import { baselineRooms, EngineRoom, makeRoom, RoomBaseline, roomText } from './room_text.js';
 import { TickInputs } from './tick_inputs.js';
 import { ToldState } from './told_state.js';
-import { inPlainWords, whatRustCannotPlay } from './unplayable.js';
+import { whatRustCannotPlay } from './unplayable.js';
+
+export { EngineRefusal };
 
 /**
  * ============================================================================
@@ -42,21 +45,6 @@ import { inPlainWords, whatRustCannotPlay } from './unplayable.js';
  * events that nobody has fetched; this side the ring (which tick is in which
  * slot), the records (TickInputs), and what the display has been told.
  */
-
-/**
- * Why the engine does not play something: `message` is a whole sentence for
- * the player, without the full stop. `detail` is for the log: the engine's own
- * words, if there are any.
- */
-export class EngineRefusal extends Error {
-    constructor(sentence: string, readonly detail?: string) {
-        super(sentence);
-        this.name = 'EngineRefusal';
-    }
-}
-
-const BROKE_DOWN = 'The Rust engine broke down';
-const NOT_PLAYED = 'Something happened in this system that the Rust engine does not play';
 
 /** The slots of the wasm (SLOTS, rust/crates/sim_wasm/src/lib.rs). */
 const MOST_STATES = 512;
@@ -114,8 +102,8 @@ class StartedEngine implements RustEngine {
         }
     }
 
-    inPlainWords(why: string, rarely?: string): string {
-        return inPlainWords(why, id => this.weapons.get(id), rarely);
+    playersWords(why: string, part: RefusedPart): string {
+        return playersWords(why, part, id => this.weapons.get(id));
     }
 }
 
@@ -134,7 +122,7 @@ export async function startRustEngine(module: WebAssembly.Module, tables: Uint8A
     }
     const why = whatRustCannotPlay(engineLoader(calls.instance), tables);
     if (why !== undefined) {
-        throw new EngineRefusal(why);
+        throw why;
     }
     const read = JSON.parse(new TextDecoder().decode(tables)) as
         { dataId: string, gameData: { Weapon: Record<string, { name?: string }> } };
@@ -161,7 +149,7 @@ export async function rustCoreFactory(engine: RustEngine, world: World): Promise
         room.load(room.genesis);
     } catch (e) {
         if (e instanceof EngineSaysNo) {
-            throw new EngineRefusal(started.inPlainWords(e.message), e.message);
+            throw new EngineRefusal(started.playersWords(e.message, 'system'), e.message);
         }
         started.drop(calls);
         throw new EngineRefusal(BROKE_DOWN, String(e));
@@ -294,7 +282,7 @@ export class RustCore implements SimulationCore {
 
     /** Does `act`, unless nothing is played any more; and nothing is from now
      * on if the engine says no in it, or breaks. */
-    private playing(act: () => void) {
+    private playing(act: () => void, part: RefusedPart = 'tick') {
         if (this.stopped) {
             return;
         }
@@ -303,7 +291,7 @@ export class RustCore implements SimulationCore {
         } catch (e) {
             if (e instanceof EngineSaysNo) {
                 console.error(`The Rust engine refuses at tick ${this.tick}: ${e.message}`);
-                this.refusal = this.room.engine.inPlainWords(e.message, NOT_PLAYED);
+                this.refusal = this.room.engine.playersWords(e.message, part);
             } else {
                 this.broke(e);
             }
@@ -386,14 +374,14 @@ export class RustCore implements SimulationCore {
             }
             this.room.load(this.room.genesis);
             this.begin(true);
-        });
+        }, 'system');
     }
 
     restoreBaseline(snapshot: WireWorldSnapshot) {
         this.playing(() => {
             this.room.load(this.room.baseline(snapshot));
             this.begin(false);
-        });
+        }, 'system');
     }
 
     settled(tick: number) {

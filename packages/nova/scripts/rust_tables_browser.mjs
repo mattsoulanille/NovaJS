@@ -143,7 +143,7 @@ const worker = (await esbuild.build({
                 if (answer.status !== 200) { throw new Error(new TextDecoder().decode(answer.bytes)); }
                 const engine = engineLoader(await WebAssembly.instantiate(module, {}));
                 await timed('load_tables', () => engine.loadTables(answer.bytes));
-                const cannot = await timed('whatRustCannotPlay', () => whatRustCannotPlay(engine, answer.bytes));
+                const cannot = await timed('whatRustCannotPlay', () => whatRustCannotPlay(engine, answer.bytes)?.message);
                 const { dataId, gameData } = JSON.parse(new TextDecoder().decode(answer.bytes));
                 postMessage({ ms, sha: await hex(answer.bytes), dataId, cannot, reload: gameData.Weapon['nova:128'].reload });
             } catch (e) {

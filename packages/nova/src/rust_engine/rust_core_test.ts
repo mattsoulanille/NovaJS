@@ -33,7 +33,7 @@ import { EngineRefusal, RustCore, RustEngine, rustCoreFactory } from './rust_cor
 /** Without asteroids or traffic: what a spec puts in is all there is. */
 const SYSTEM = SYNTHETIC.systems.thessaly;
 const ME = 'me', OTHER = 'other';
-const NOT_PLAYED = 'Something happened in this system that the Rust engine does not play';
+const NOT_PLAYED = 'A ship came into this system that the Rust engine does not play';
 const BROKE_DOWN = 'The Rust engine broke down';
 
 type Told = ['died', ...string[]] | ['checkpoint', number, string];
@@ -165,8 +165,7 @@ describe('the Rust engine behind the host\'s interface', () => {
     }
     /** `rust` refused before it played `tick`, and is as `standard` was then. */
     function expectRefusedBefore(tick: number, why: string) {
-        expect(rust.refusal).toMatch(new RegExp(`^${why}`));
-        expect(rust.refusal).not.toMatch(/[.\s]$/);
+        expect(rust.refusal).toBe(why);
         if (standard.tick !== tick - 1) {
             expect(standard.rewindTo(tick - 1)).toBeTrue();
         }
@@ -214,6 +213,8 @@ describe('the Rust engine behind the host\'s interface', () => {
         expect(rust.refusal).toBeUndefined();
         both(core => steps(core, 5));
         expectRefusedBefore(31, NOT_PLAYED);
+        // (What is wrong with it is not for the player.)
+        expect(logged()).toMatch(/refuses at tick 30: addEntity: .*DeathAIComponent/);
         expect([...rust.futureInputs()]).toEqual([[odd], [later]]);
         expect(told.rust).toEqual(told.standard.filter(([what, tick]) => what === 'died' || tick === 30));
     });
@@ -238,12 +239,16 @@ describe('the Rust engine behind the host\'s interface', () => {
         expect([...rust.futureInputs()]).toEqual([[odd], [later]]);
     });
 
-    for (const [what, throttle] of [['an infinite number', Infinity], ['what is no number', NaN]] as const) {
+    // (The second is not even read as an input, so nobody knows its kind.)
+    for (const [what, throttle, why] of [
+        ['an infinite number', Infinity, 'A ship was steered in a way that the Rust engine does not play'],
+        ['what is no number', NaN, 'Something happened in this system that the Rust engine does not play'],
+    ] as const) {
         it(`refuses ${what}`, async () => {
             await fleet();
             both(core => core.setInputs(30, [record(30, ME, { kind: 'analogControl', heading: 1, throttle })]));
             both(core => steps(core, 35));
-            expectRefusedBefore(30, NOT_PLAYED);
+            expectRefusedBefore(30, why);
         });
     }
 

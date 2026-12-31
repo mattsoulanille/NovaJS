@@ -189,9 +189,11 @@ export class EngineSwitch {
             this.playing = true;
             this.deps.view.label(LABELS[this.kind]);
         } catch (e) {
+            console.warn('No copy of the pilot:', e);
             this.say('You are on the standard engine: the Rust engine plays only a pilot that is '
                 + 'copied first, and that failed: '
-                + within(e instanceof NoRustCopyError ? e.message : String(e)) + '.');
+                + (e instanceof NoRustCopyError ? within(e.message)
+                    : 'something went wrong in this page') + '.');
         }
     }
 
