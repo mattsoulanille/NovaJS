@@ -19,6 +19,12 @@ export interface KeyValueStorage {
     getItem(key: string): string | null;
     setItem(key: string, value: string): void;
     removeItem(key: string): void;
+    /** Of the pilot store alone (pilot_store.ts replaceKeeping, commit).
+     * Whoever wraps a storage hands them on. */
+    replaceKeeping?(key: string, value: string, aside: string, old: string):
+        void;
+    commit?(entries: ReadonlyMap<string, string>, timeLimitMs?: number):
+        Promise<void>;
 }
 
 let installed: KeyValueStorage | undefined;

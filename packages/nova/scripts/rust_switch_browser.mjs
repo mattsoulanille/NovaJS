@@ -20,7 +20,8 @@
  *     setting, the player's own files.
  *  5. WIPED. `?reset` clears the pilot at the start of the session: the copy
  *     is of before that.
- *  6. AS A FILE. A copy that this build cannot bring back is saved as a file
+ *  6. FOUR COPIES of a pilot in the dialog: whole, and nothing moves.
+ *     AS A FILE. A copy that this build cannot bring back is saved as a file
  *     and says so; the file of one that it can is imported.
  *  7. AS BUILT. The build's own worker and engine play, alone and compared.
  *     (How they play: rust_driven_browser.mjs.)
@@ -191,7 +192,7 @@ try {
         await picture(plain, 'brought_back');
         const listed = await pilots(plain), stored = await records(plain);
         const returned = listed.find(p => p.id !== pilot.id);
-        check(listed.length === 2 && /\(before Rust, \d{4}-\d\d-\d\d\)$/.test(returned?.name),
+        check(listed.length === 2 && /\(copy of \d{4}-\d\d-\d\d\)$/.test(returned?.name),
             `rust: brought back as "${returned?.name}"`);
         check(stored[returned?.saveKey] === copy.save && stored[pilot.saveKey] === later[pilot.saveKey]
             && stored[copies[0]] === values[copies[0]], 'rust: with its game; the played pilot and the copy stay');
@@ -199,7 +200,7 @@ try {
         plain.once('dialog', dialog => { question = dialog.message(); void dialog.dismiss(); });
         await plain.click(`[data-testid=open-pilot-entry-${pilot.id}]`);
         await plain.click('[data-testid=open-pilot-delete]');
-        check(/copies from before the Rust engine are deleted with it/.test(question),
+        check(/copies from before sessions on the Rust engine are deleted with it/.test(question),
             `rust: before a deletion it says: ${question}`);
         await plain.click(`[data-testid=open-pilot-entry-${returned.id}]`);
         await plain.click('[data-testid=open-pilot-open]');
@@ -342,9 +343,8 @@ try {
         const whole = { format: 'novajs-pilot-before-rust', version: 1, at: Date.now(), build: 'x', pilot,
             save, history, discovery };
         const later = JSON.stringify({ ...whole, save: JSON.stringify({ ...JSON.parse(save), version: 9999 }) });
-        // The first has a later build's save. Of the latest ones the newest cannot be read.
         const first = `${pilot.saveKey}:backup:before-rust`;
-        await page.evaluate(rows => new Promise((resolve, reject) => {
+        const put = rows => page.evaluate(rows => new Promise((resolve, reject) => {
             const request = indexedDB.open('novajs');
             request.onsuccess = () => {
                 const tx = request.result.transaction('pilotData', 'readwrite');
@@ -352,12 +352,10 @@ try {
                 tx.oncomplete = () => { request.result.close(); resolve(); };
                 tx.onabort = () => reject(tx.error);
             };
-        }), [{ key: first, seq: 1, enc: 'plain', data: later },
-            { key: `${first}:1000`, seq: 1000, enc: 'plain', data: JSON.stringify(whole) },
-            { key: `${first}:2000`, seq: 2000, enc: 'plain', data: 'damaged' }]);
-        await openTitle(page, `${server.url}/?mute=1&nointro`);
+        }), rows);
+        const button = '[data-testid=open-pilot-bring-back]';
         // Where the dialog's Open is, in every frame that it is there.
-        await page.evaluate(() => {
+        const openDialog = () => page.evaluate(() => {
             window.openAt = new Set();
             window.looked = 0;
             const look = () => {
@@ -369,13 +367,32 @@ try {
             };
             look();
             window.novaTitle.action.next('openPilot');
-        });
-        const button = '[data-testid=open-pilot-bring-back]';
+        }).then(() => page.waitForSelector(button, { visible: true, timeout: 10000 }))
+            .then(() => page.waitForFunction(() => window.looked >= 5, { timeout: 20000, polling: 50 }));
+        // All there can be: the first and three, each with a label of one line that is whole.
+        const row = (seq, data) => ({ key: seq === 1 ? first : `${first}:${seq}`, seq, enc: 'plain', data });
+        await put([row(1, later), ...[1000, 2000, 3000].map((seq, i) => row(seq, JSON.stringify(
+            { ...whole, at: new Date(2026, 11, 28 + i, 22, 58, 58).getTime(), save: `${save}${' '.repeat(i)}` })))]);
+        await openTitle(page, `${server.url}/?mute=1&nointro`);
+        await openDialog();
+        const labels = await page.$$eval(button, all => all.map(b => {
+            const text = document.createRange();
+            text.selectNodeContents(b);
+            const box = b.getBoundingClientRect(), frame = b.parentElement.getBoundingClientRect();
+            return { text: b.textContent, lines: text.getClientRects().length,
+                fits: box.left >= frame.left && box.right <= frame.right && box.bottom <= innerHeight };
+        }));
+        const still = await page.evaluate(() => [...window.openAt]);
+        await picture(page, 'four_copies');
+        check(labels.length === 4 && labels.every(l => l.lines === 1 && l.fits) && still.length === 1,
+            `four copies: each whole on one line, and no button moves (${still}): ${JSON.stringify(labels)}`);
+        // The first has a later build's save. Of the two later ones the newest cannot be read.
+        await put([row(2000, 'damaged'), { ...row(3000), enc: 'deleted' }]);
+        await openTitle(page, `${server.url}/?mute=1&nointro`);
+        await openDialog();
         const status = () => page.$eval('[data-testid=open-pilot-status]', e => e.textContent);
-        await page.waitForSelector(button, { visible: true, timeout: 10000 });
         const offered = await page.$$(button);
         check(offered.length === 2, `as a file: of three copies ${offered.length} are offered`);
-        await page.waitForFunction(() => window.looked >= 5, { timeout: 20000, polling: 50 });
         const places = await page.evaluate(() => [...window.openAt]);
         check(places.length === 1, `as a file: no button moves when the copies have been read (${places})`);
         await offered[0].click();
@@ -383,6 +400,9 @@ try {
         check(/could not be read by this build.*save the copy as a file/.test(await status()),
             `as a file: ${await status()}`);
         await picture(page, 'as_a_file');
+        const [bring, beside] = await page.evaluate((...ids) => ids.map(id =>
+            document.querySelector(id).getBoundingClientRect().toJSON()), button, '[data-testid=open-pilot-copy-file]');
+        check(beside.y === bring.y && beside.x >= bring.right, 'as a file: the button for it stands beside the copy\'s');
         await page.click('[data-testid=open-pilot-copy-file]');
         const saved = await downloaded(downloads, '.plt');
         check(saved && fs.readFileSync(saved, 'utf8') === later,
@@ -391,7 +411,7 @@ try {
         const file = path.join(work.dir, 'whole.plt');
         fs.writeFileSync(file, JSON.stringify(whole));
         for (const [name, expected] of [[saved, /could not be read by this build/],
-            [file, /^Imported ".* \(before Rust, /]]) {
+            [file, /^Imported ".* \(copy of \d/]]) {
             await (await page.$('[data-testid=open-pilot-file]')).uploadFile(name);
             await page.waitForFunction(source => new RegExp(source).test(
                 document.querySelector('[data-testid=open-pilot-status]').textContent),

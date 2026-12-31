@@ -314,6 +314,30 @@ function emptyPerfWindow(startedAt: number): PerfWindow {
     };
 }
 
+/** Whether the steering of the player's ship is all that `inputs` holds. */
+function onlySteering(inputs: readonly SimulationInput[]): boolean {
+    return inputs.every(({ kind }) => kind === 'control'
+        || kind === 'analogControl' || kind === 'setTurretAim');
+}
+
+/**
+ * `inputs` in their order, the steering in records of its own: an action the
+ * room puts off (keepOrderAfter) then takes no steering with it. The relay
+ * logs both on one tick, in this order, when it moves them.
+ */
+function apartFromSteering(inputs: SimulationInput[]): SimulationInput[][] {
+    const parts: SimulationInput[][] = [];
+    for (const input of inputs) {
+        const last = parts.at(-1);
+        if (last && onlySteering(last) === onlySteering([input])) {
+            last.push(input);
+        } else {
+            parts.push([input]);
+        }
+    }
+    return parts;
+}
+
 export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private queuedEvents: EncodedSimulationBridgeEvent[] = [];
     /**
@@ -362,6 +386,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * cannot become a lasting lead over the clock: see step().
      */
     private lastRecordTick = -Infinity;
+    /** The latest tick the relay has logged a record of this peer's at: it
+     * logs none of the later ones before it (rollback_relay.ts
+     * lastRecordTicks). */
+    private lastLoggedTick = -Infinity;
     /** Whether the last takeTickInputs held inputs back: the next record
      * carries what it held back. */
     private holdingBack = false;
@@ -576,6 +604,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * fleet ship that dies from then on is noted, and the re-entry
      * restores those from the disconnect-time capture. A ship destroyed
      * BEFORE the disconnect is in neither capture and stays destroyed.
+     * One that was still on its way in at the drop (a re-entry's fleet, a
+     * lift-off) is captured as it goes in (noteInsertedSinceDrop).
      * (Player ships never leave the world on death — they respawn,
      * death_plugin.ts PlayerDeathSystem — so in practice this is the
      * escorts and the fighters.)
@@ -932,27 +962,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 const tick = Math.max(base, carriesHeldBack
                     ? this.lastRecordTick + 1 : this.lastRecordTick);
                 this.lastRecordTick = tick;
-                const communicator = this.communicator;
-                const peerId = communicator?.uuid;
-                const record: InputRecord = {
-                    peerId,
-                    tick,
-                    seq: this.nextSeq++,
-                    // An insertion stamped with one of this peer's OLD
-                    // ids (scheduled before a reconnect landed) is
-                    // re-stamped to the id the record goes out under:
-                    // the room applies it under that id, and so must we.
-                    inputs: peerId === undefined ? inputs
-                        : inputs.map(
-                            input => this.restampInput(input, peerId)),
-                };
-                this.addRecord(tick, record);
-                this.sentRecords.set(record.seq!, tick);
-                // (Only a record carrying our id can be recognised in
-                // its echo.)
-                if (this.publishInputs(record) && peerId !== undefined) {
-                    this.unconfirmedRecords.set(record.seq!, tick);
-                    this.publishDirect(record);
+                for (const part of apartFromSteering(inputs)) {
+                    // Nor an action before one the relay moved on, wherever
+                    // it was stamped (keepOrderAfter). Not kept in
+                    // lastRecordTick: no steering waits for an action.
+                    this.recordInputs(part, onlySteering(part) ? tick
+                        : Math.max(tick, this.lastLoggedTick));
                 }
             }
             this.rollback.step();
@@ -980,6 +995,31 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         const settled = this.settledThrough();
         if (settled !== undefined) {
             this.core.settled(settled);
+        }
+    }
+
+    /** Records this peer's `inputs` for `tick`, and publishes them. */
+    private recordInputs(inputs: SimulationInput[], tick: number) {
+        const communicator = this.communicator;
+        const peerId = communicator?.uuid;
+        const record: InputRecord = {
+            peerId,
+            tick,
+            seq: this.nextSeq++,
+            // An insertion stamped with one of this peer's OLD ids
+            // (scheduled before a reconnect landed) is re-stamped to the id
+            // the record goes out under: the room applies it under that id,
+            // and so must we.
+            inputs: peerId === undefined ? inputs
+                : inputs.map(input => this.restampInput(input, peerId)),
+        };
+        this.addRecord(tick, record);
+        this.noteInsertedSinceDrop(record.inputs);
+        this.sentRecords.set(record.seq!, tick);
+        // (Only a record carrying our id can be recognised in its echo.)
+        if (this.publishInputs(record) && peerId !== undefined) {
+            this.unconfirmedRecords.set(record.seq!, tick);
+            this.publishDirect(record);
         }
     }
 
@@ -1398,6 +1438,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // The room clock stamps from here, after whatever of this
                 // peer's own the log already has (a resync's pressed key,
                 // whose release must not go before it).
+                this.lastLoggedTick = -Infinity;
                 this.lastRecordTick = reply.records.reduce((last, record) =>
                     record.peerId === communicator.uuid
                         ? Math.max(last, record.tick) : last, -Infinity);
@@ -1672,6 +1713,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 && record.seq !== undefined) {
                 // Its final tick is known now, whichever branch below.
                 this.unconfirmedRecords.delete(record.seq);
+                this.lastLoggedTick = Math.max(this.lastLoggedTick, record.tick);
                 const oldTick = this.sentRecords.get(record.seq);
                 if (oldTick === record.tick
                     || (oldTick === undefined && this.caughtUp(record))) {
@@ -1720,6 +1762,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     this.moveRecord(oldTick, record);
                     this.sentRecords.set(record.seq, record.tick);
                     correct(oldTick);
+                    this.keepOrderAfter(record, correct);
                     continue;
                 }
             }
@@ -1824,6 +1867,39 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private moveRecord(oldTick: number, record: InputRecord) {
         this.removeRecord(oldTick, record);
         this.addRecord(record.tick, record);
+    }
+
+    /**
+     * The relay moved `moved`, one of this peer's records, to a later tick.
+     * What this peer recorded after it must not take effect before it: a
+     * lift-off that a docking's removal passed took the ship out of the
+     * world, for good if the connection went before the lift-off's own echo.
+     * The relay logs a peer's records in their order, none before the last
+     * one's tick, so they go on that tick too, where it will log them unless
+     * it has to move them further (their echoes say).
+     *
+     * Steering is never put off for it: its records (apartFromSteering) are
+     * moved only within the past, and otherwise wait for their echoes.
+     */
+    private keepOrderAfter(moved: InputRecord, correct: (tick: number) => void) {
+        for (const [seq, tick] of [...this.sentRecords]) {
+            if (seq <= moved.seq! || tick >= moved.tick
+                || tick <= this.rollback.earliestTick) {
+                continue;
+            }
+            const later = this.rollback.getInputs(tick)?.find(
+                r => r.peerId === moved.peerId && r.seq === seq);
+            if (!later || (moved.tick > this.rollback.tick
+                && onlySteering(later.inputs))) {
+                continue;
+            }
+            this.moveRecord(tick, { ...later, tick: moved.tick });
+            this.sentRecords.set(seq, moved.tick);
+            if (this.unconfirmedRecords.has(seq)) {
+                this.unconfirmedRecords.set(seq, moved.tick);
+            }
+            correct(tick);
+        }
     }
 
     // A seq is only unique PER PEER (every peer numbers its records from
@@ -2542,6 +2618,27 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     /**
+     * `inputs` were just recorded. What they put in after a drop was in no
+     * world to be captured from then, and can die before the re-entry like
+     * any other ship of the fleet: it joins the disconnect-time capture as
+     * it goes in.
+     */
+    private noteInsertedSinceDrop(inputs: SimulationInput[]) {
+        if (!this.disconnectFleet
+            || !inputs.some(input => input.kind === 'addEntity')) {
+            return;
+        }
+        const own = this.captureOwnFleet();
+        for (const input of inputs) {
+            const captured = input.kind === 'addEntity'
+                ? own.get(input.uuid) : undefined;
+            if (input.kind === 'addEntity' && captured) {
+                this.disconnectFleet.set(input.uuid, captured);
+            }
+        }
+    }
+
+    /**
      * Every entity in this world stamped with one of this peer's ids, wire
      * encoded as an insertion record carries it (peer-local markers
      * stripped), each marked fleet or not (peer_departure.ts). Player
@@ -2637,7 +2734,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * fresh uuid would leave a duplicate. One already back under the
      * current id is done. One the room holds for somebody else is not this
      * peer's to replace. The rest go in as ONE batch, staged first, so the
-     * whole fleet lands on one tick.
+     * whole fleet lands on one tick. All of it waits while the room has the
+     * old copy of the player's ship, or is still to have it: the departure of
+     * the old connection takes that ship's escorts, and knows them by the
+     * ship's uuid, which the new one has too (peer_departure.ts).
      *
      * The FLEET (player ships, escorts, their fighters) always comes back
      * — the room removed it with the old connection, and the maintainer's
@@ -2669,7 +2769,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         if (current === undefined) {
             return;
         }
+        if (this.oldConnectionStillToLeave(current)) {
+            return;
+        }
         const batch: ReinsertionBatch = [];
+        let oldShipThere = false;
         for (const [uuid, pending] of [...this.reinsertions]) {
             const stamps = this.core.stampsOf(uuid);
             // Unknown on either side counts as another timeline: a fresh id
@@ -2702,6 +2806,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                             + 'room still holds it under this peer\'s old '
                             + 'identity');
                         this.reinsertions.delete(uuid);
+                    } else {
+                        oldShipThere ||= this.core.encodedEntity(uuid)
+                            ?.components.some(([name]) =>
+                                name === ControlledByComponent.name) ?? false;
                     }
                     continue;
                 }
@@ -2729,13 +2837,28 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     : { restarted: { leftAt: pending.leftAt } },
             });
         }
-        if (batch.length === 0) {
+        // (Its removePeer would take the escorts of the ship of that name,
+        // whoever owns them.)
+        if (batch.length === 0 || oldShipThere) {
             return;
         }
         this.reinsertionInFlight = true;
         void this.reinsertBatch(batch).finally(() => {
             this.reinsertionInFlight = false;
         });
+    }
+
+    /**
+     * Whether the room's log has anything of this peer's old connections on
+     * ticks still to come: a lift-off it had stamped ahead, and the
+     * removePeer after it. A fleet put back before those is refused for the
+     * ships they bring, and loses the rest to the removal.
+     */
+    private oldConnectionStillToLeave(current: string): boolean {
+        return this.rollback.futureInputs().flat().some(({ peerId, inputs }) =>
+            (peerId !== undefined && this.isStaleOwnId(peerId, current))
+            || inputs.some(input => input.kind === 'removePeer'
+                && this.isStaleOwnId(input.peerId, current)));
     }
 
     /** The id that replaces `uuid` in a room that started over; undefined
@@ -3000,6 +3123,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.logRollbackEvent('rewind', { ticks });
             // The discarded future's records are gone with it.
             this.lastRecordTick = Math.min(this.lastRecordTick,
+                this.rollback.tick);
+            this.lastLoggedTick = Math.min(this.lastLoggedTick,
                 this.rollback.tick);
             // Queued events from the discarded future name ticks that
             // no longer exist; and the re-lived timeline's events

@@ -11,7 +11,7 @@ import {
 import {
     BackendContents, ChannelLike, isPilotDataKey, isSideKey, PilotStore,
     PilotStoreBackend,
-    setCurrentPilotStore, SideName, StoreWrite,
+    setCurrentPilotStore, SideName, StoreWrite, SureWrite,
 } from './pilot_store.js';
 
 const DB_NAME = 'novajs';
@@ -142,7 +142,7 @@ function requestPromise<T>(request: IDBRequest<T>): Promise<T> {
 function transactionDone(tx: IDBTransaction): Promise<void> {
     return new Promise((resolve, reject) => {
         tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
+        tx.onerror = () => reject(tx.error ?? new Error('Transaction aborted.'));
         tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted.'));
     });
 }
@@ -211,43 +211,70 @@ export class IndexedDbPilotBackend implements PilotStoreBackend {
         return { records, unreadable, side };
     }
 
-    async write(writes: readonly StoreWrite[]): Promise<void> {
+    async write(writes: readonly StoreWrite[], sure?: SureWrite):
+        Promise<void> {
         // Encode BEFORE opening the transaction: an IndexedDB transaction
         // commits itself once it is idle, so it cannot wait on gzip.
-        const rows: StoredRecord[] = await Promise.all(writes.map(
+        const packed: Promise<StoredRecord[]> = Promise.all(writes.map(
             async write => ({
                 key: write.key,
                 seq: write.seq,
                 ...(write.value === null ? { enc: 'deleted' as const }
                     : await encodeValue(write.value)),
             })));
+        const rows = await (sure?.pause(packed) ?? packed);
+        if (sure && !sure.wanted()) {
+            throw new Error('Written again since, or given up.');
+        }
         // 'strict': the write is on disk when it reports complete — the
         // save a player just made must survive a crash right after.
         const tx = this.db.transaction(OBJECT_STORE, 'readwrite',
             { durability: 'strict' });
         const done = transactionDone(tx);
+        const abort = () => {
+            try {
+                tx.abort();
+            } catch {
+                // Too late: it is completing, or has.
+            }
+        };
+        sure?.signal.addEventListener('abort', abort);
         const objects = tx.objectStore(OBJECT_STORE);
+        const newest: StoredRecord[] = [];
+        let unanswered = rows.length;
         for (const row of rows) {
             const existing = objects.get(row.key);
             existing.onsuccess = () => {
                 const stored = existing.result as StoredRecord | undefined;
                 // Never replace a newer write (pilot_store.ts header).
                 if (!stored || stored.seq <= row.seq) {
-                    objects.put(row);
+                    newest.push(row);
+                }
+                if (--unanswered > 0) {
+                    return;
+                }
+                if (sure && (newest.length < rows.length || !sure.wanted())) {
+                    abort();
+                    return;
+                }
+                for (const each of newest) {
+                    objects.put(each);
                 }
             };
         }
         await done;
     }
 
-    async read(key: string): Promise<{ seq: number, value: string } | undefined> {
+    async read(key: string, sure?: SureWrite):
+        Promise<{ seq: number, value: string } | undefined> {
         const tx = this.db.transaction(OBJECT_STORE, 'readonly');
         const row = await requestPromise(
             tx.objectStore(OBJECT_STORE).get(key)) as StoredRecord | undefined;
         if (!row) {
             return undefined;
         }
-        const value = await decodeValue(row);
+        const unpacked = decodeValue(row);
+        const value = await (sure?.pause(unpacked) ?? unpacked);
         return value === null ? undefined : { seq: row.seq, value };
     }
 

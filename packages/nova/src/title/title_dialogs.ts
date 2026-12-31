@@ -425,7 +425,7 @@ export interface PilotEntry {
     rustCopies?: number;
 }
 
-/** A copy from before the Rust engine, with what its button says. */
+/** A copy from before a session on the Rust engine, with what its button says. */
 export interface RustCopyChoice { readonly key: string; readonly label: string }
 
 /**
@@ -469,7 +469,7 @@ export interface PilotDialogActions {
      * without it the Restore button is not shown.
      */
     onRestore?(id: string): Promise<string>;
-    /** The copies of a pilot from before the Rust engine, once it is
+    /** The copies of a pilot from before sessions on the Rust engine, once it is
      * selected: they are read from the database. */
     rustCopies?(id: string): Promise<readonly RustCopyChoice[]>;
     /**
@@ -600,7 +600,7 @@ export function showOpenPilotDialog(entries: PilotEntry[],
         const copies = document.createElement('div');
         copies.dataset.testid = 'open-pilot-rust-copies';
         Object.assign(copies.style, {
-            display: 'none', marginTop: '12px', fontSize: '12px', maxWidth: '520px',
+            display: 'none', marginTop: '12px', fontSize: '12px',
         } as Partial<CSSStyleDeclaration>);
         restoreBtn.title = 'This pilot has another copy of its game set aside '
             + '(it might be newer): switch to it. The current game is kept.';
@@ -654,6 +654,7 @@ export function showOpenPilotDialog(entries: PilotEntry[],
 
         const showCopies = (entry: PilotEntry | undefined) => {
             copies.style.display = 'none';
+            copies.style.minHeight = '0';
             const mine = copiesOf = {};
             if (entry?.rustCopies && actions?.rustCopies && actions.onBringBack) {
                 const onBringBack = actions.onBringBack.bind(actions);
@@ -664,6 +665,9 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 actions.rustCopies(entry.id).then(choices => {
                     if (copiesOf !== mine) { return; }
                     if (choices.length > 0) {
+                        // Fewer than the rows that are there (one cannot be
+                        // read, two are alike): their place stays.
+                        copies.style.minHeight = `${copies.offsetHeight}px`;
                         listCopies(entry, choices, onBringBack);
                     } else {
                         // Another tab has deleted them.
@@ -673,8 +677,15 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                     console.warn('Copies not read:', e);
                     if (copiesOf === mine) {
                         copies.style.display = 'none';
-                        status.textContent = `The copies of ${entry.name} from `
-                            + 'before the Rust engine could not be read.';
+                        // Beside what is said there already: a rewind that a
+                        // full disk refused closes the database, and this
+                        // read then fails too.
+                        const said = `The copies of ${entry.name} from `
+                            + 'before sessions on the Rust engine could not be read.';
+                        const before = status.textContent ?? '';
+                        if (!before.includes(said)) {
+                            status.textContent = `${before} ${said}`.trim();
+                        }
                     }
                 });
             }
@@ -686,9 +697,11 @@ export function showOpenPilotDialog(entries: PilotEntry[],
             copies.innerHTML = '';
             copies.style.display = 'block';
             const heading = document.createElement('div');
-            heading.textContent = `Copies of ${entry.name} from before the Rust engine. `
+            heading.textContent = `Copies of ${entry.name} from before sessions on the Rust engine. `
                 + 'Bringing one back adds it as a new pilot; this one stays as it is.';
             heading.style.marginBottom = '6px';
+            // (The rows may be wider: a copy's two buttons stand side by side.)
+            heading.style.maxWidth = '520px';
             copies.appendChild(heading);
             for (const copy of choices) {
                 const row = document.createElement('div');
@@ -719,7 +732,8 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 const saveAsFile = asFiles.get(copy.key);
                 if (saveAsFile) {
                     const file = button('Save it as a file', 'open-pilot-copy-file', false);
-                    file.style.margin = bring.style.margin;
+                    file.style.marginLeft = '0';
+                    file.style.marginBottom = '6px';
                     file.addEventListener('click', () => {
                         status.textContent = saveAsFile();
                     });
@@ -838,7 +852,7 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 const label = entry ? entry.name : 'this pilot';
                 if (!window.confirm(entry?.rustCopies
                     ? `Delete ${label}? This cannot be undone. Its copies from `
-                    + 'before the Rust engine are deleted with it; a copy that '
+                    + 'before sessions on the Rust engine are deleted with it; a copy that '
                     + 'you bring back first stays.'
                     : `Delete ${label}? This cannot be undone.`)) {
                     return;
