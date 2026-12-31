@@ -881,17 +881,17 @@ export const WEAPS: WeapDef[] = [
         proxRadius: 0, blastRadius: 0,
         flags: WEAP_FLAGS.missesFiringShip,
         beam: { length: 120, width: 1, falloff: 4, color: 0x0060ff80, coronaColor: 0x00a0ffc0 },
-        submunition: { count: 2, id: WEAP.seedPod, theta: 40, limit: 2 },
+        submunition: { count: 2, id: WEAP.seedPod, theta: 40, limit: 3 },
         exitType: 3, turnRate: 0, maxAmmo: -1, durability: 0,
     },
     {
-        // Fires at the nearest, and ends without a beam when nothing is hit.
+        // Its beam goes at the nearest.
         id: WEAP.seedPod, name: "Seed Pod", reload: 60, duration: 40,
         armorDamage: 2, shieldDamage: 2, guidance: GUIDANCE.unguided, speed: 400,
         ammoType: -1, graphic: 1, accuracy: 3, impact: 0, explosion: 0,
         proxRadius: 0, blastRadius: 0,
         flags: WEAP_FLAGS.missesFiringShip,
-        submunition: { count: 1, id: WEAP.seedLance, theta: 0, limit: 3, flags2: 0x30 },
+        submunition: { count: 1, id: WEAP.seedLance, theta: 0, limit: 2, flags2: 0x10 },
         exitType: 0, turnRate: 0, maxAmmo: -1, durability: 0,
     },
 ];
@@ -1252,7 +1252,7 @@ export const OUTFS: OutfDef[] = [
         techLevel: 5, mods: [[MOD.weapon, WEAP.seedLance]], max: 4,
         flags: OUTF_FLAGS.fixedGun, cost: 18000, availableRandom: 0,
         lcName: "seed lance", lcPlural: "seed lances",
-        desc: "Its beam sheds two pods, and a pod that strikes sheds a beam.",
+        desc: "Its beam sheds two pods, and a pod sheds a beam.",
     },
 ];
 

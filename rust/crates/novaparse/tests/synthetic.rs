@@ -74,8 +74,8 @@ fn a_beam_has_the_submunitions_of_its_file() {
         other => panic!("{weapon}: {other:?}"),
     };
     assert_eq!(rec(&o, "Weapon", "nova:164").get("type"), Some(&Json::from("BeamWeaponData")));
-    assert_eq!(sub("nova:164"), [Json::from("nova:165"), 2.into(), 40f64.to_radians().into(), 2.into(), Json::Bool(false), Json::Bool(true)].map(Some));
-    assert_eq!(sub("nova:165"), [Json::from("nova:164"), 1.into(), 0.into(), 3.into(), Json::Bool(true), Json::Bool(false)].map(Some));
+    assert_eq!(sub("nova:164"), [Json::from("nova:165"), 2.into(), 40f64.to_radians().into(), 3.into(), Json::Bool(false), Json::Bool(true)].map(Some));
+    assert_eq!(sub("nova:165"), [Json::from("nova:164"), 1.into(), 0.into(), 2.into(), Json::Bool(true), Json::Bool(true)].map(Some));
 }
 
 #[test]

@@ -5,13 +5,15 @@
 // --values: numbers and lists at their ends (0, -0, 1, the largest), ids twice, targets gone, in inputs and in the ships that come in.
 // --anything: whatever names an entity (whom to target, hail, board, order, sell; who made an offer, whom a ship follows; what is taken away) names in two of five cases
 // anything the room has: a shot, a beam, a blast, a rock, a box, a stellar, the room itself; and there are rocks and boxes. No client sends most of it.
+// --loops: wëaps that release each other, beams among them, each with a limit of its own from -1 to 4; and most prizes and hired ships come with an identity of an earlier room, whose uuids this one
+// gives again: bare, with a stamp, or the same as another ship has.
 // Neither: what a real client can send, so the engine must refuse nothing of it that TS lets in (many_check.mjs). `made_with` in the scene says which of the two it was made with.
 // Prints one JSON line: what met what, how often.
 import './own_checkout.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { draws } from './late_room.mjs';
-const args = process.argv.slice(2), VALUES = args.includes('--values'), ANYTHING = args.includes('--anything'), [SEED, OUT] = args.filter(a => !a.startsWith('--'));
+const args = process.argv.slice(2), VALUES = args.includes('--values'), ANYTHING = args.includes('--anything'), LOOPS = args.includes('--loops'), [SEED, OUT] = args.filter(a => !a.startsWith('--'));
 const quiet = () => { }; const say = console.log; console.log = console.warn = console.info = console.debug = quiet;
 const { buildSceneWorld, buildNpc, sceneGameData, plainText } = await import('./scene_world.mjs');
 const { applyPlayerRecords } = await import('./player_scene.mjs');
@@ -87,7 +89,22 @@ if (chain) { // The carrier in the middle: nobody's, or a pilot's already.
 const hulls = npcs.filter(s => !s.uuid.startsWith('foe')).map(s => s.uuid), common = chain ? 'common' : pick(hulls);
 const TOGETHER = int(5, 40); // (when those who hold the common hull all answer)
 for (const p of players) if (chain && PLOT[p.uuid].what === 'chain' && odds(0.9)) { p.pilot.Boarding = { ...session('common'), capture: 'succeeded' }; PLOT[p.uuid].answers = TOGETHER + pick([0, 0, 1, 2, 6, 14, 30]); } else if (odds(0.65)) p.pilot.Boarding = session(odds(0.35) && common ? common : odds(0.7) && hulls.includes(`${p.uuid}-prize`) ? `${p.uuid}-prize` : pick(hulls));
-const scene = { name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--')) } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
+if (LOOPS) {
+    const r3 = draws(seed * 69069 + 5), int3 = (a, b) => a + Math.floor(r3() * (b - a + 1)), some3 = l => l[Math.floor(r3() * l.length)];
+    const W = patches.Weapon ??= {}, ids = ['nova:128', 'nova:130', 'nova:131', 'nova:140', 'nova:142', 'nova:164', 'nova:165'].sort(() => r3() - 0.5);
+    // (Rings of one to three, the blaster in the first: whoever is here has one. The limits keep a ring of three with two each below some hundred shots.)
+    ids.splice(ids.indexOf('nova:128'), 1); ids.unshift('nova:128');
+    while (ids.length) {
+        const ring = ids.splice(0, int3(1, 3));
+        for (const [k, id] of ring.entries()) {
+            const limit = int3(-1, ring.length > 2 ? 2 : 4), to = (id, count) => ({ id, count, theta: some3([0, 20, -30]), limit, fireAtNearest: r3() < 0.2, subIfExpire: r3() < 0.9 });
+            W[id] = { ...W[id], shotDuration: int3(120, 400), submunitions: [to(ring[(k + 1) % ring.length], limit < 3 && r3() < 0.4 ? 2 : 1), ...(r3() < 0.25 && limit < 2 ? [to(id, 1)] : [])] };
+        }
+    }
+    const earlier = k => `nova:128:npc:${k}`, stamp = () => `@${int3(1, 9)}.${some3(['00000001deadbeef0000000000abcdef', 'ffffffff00000000123456789abcdef0'])}`;
+    for (const x of npcs) if (x.components?.PlayerEscort && r3() < 0.7) x.components.EscortIdentity = { id: earlier(int3(1, 12)) + (r3() < 0.6 ? stamp() : '') };
+}
+const scene = { name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && a !== '--loops') } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
 
 // ---------------------------------------------------------------- what a pilot does
 const NUMBERS = [0, -0, 1, -1, 0.5, 2, 255, 32767, 65535, 1e6], odd = v => VALUES && odds(0.35) ? pick(NUMBERS) : v;
