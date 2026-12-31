@@ -27,7 +27,7 @@ async function alike(scene, dir) {
         const drops = lines(f('dropped.jsonl')).map(l => JSON.parse(l));
         if (!drops.length || round) break;
         const rows = drops.map(d => ({ tick: d.tick, peer: d.peer, seq: d.seq, input: d.input, kind: d.kind, ...(d.uuid ? { uuid: d.uuid } : {}), ...(d.because_of ? { because_of: d.because_of } : {}), why: d.why, ...(isOfTs(d) ? { ts: true } : {}) }));
-        const { counts, wrong } = refusedAlone(rows, JSON.parse(text).made_with);
+        const { counts, wrong } = refusedAlone(drops, JSON.parse(text).made_with);
         for (const [k, n] of Object.entries(counts)) out.refusedAlone[k] = (out.refusedAlone[k] ?? 0) + n;
         for (const w of wrong) bad(`refusal (${dir})`, w);
         out.tsRefused = (out.tsRefused ?? 0) + rows.filter(d => d.ts).length;
