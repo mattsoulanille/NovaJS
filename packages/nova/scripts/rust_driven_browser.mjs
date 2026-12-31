@@ -177,6 +177,7 @@ async function play(name, { engine, refuse }, port) {
     try {
         await s.enter();
         await scenario.play(s, shot);
+        await s.rest();
     } catch (e) {
         error = String(e.stack ?? e).slice(0, 600);
         await shot('failed');
@@ -201,6 +202,9 @@ for (const r of results) {
     if (OUT) { fs.writeFileSync(path.join(OUT, `${NAME}_${r.name}.json`), JSON.stringify(r, null, 1)); }
     check(!r.error, `${r.name}: played to its end${r.error ? `: ${r.error}` : ''}`);
     check(r.late.length === 0, `${r.name}: the script was never late: ${r.late.join('; ')}`);
+    const plays = { ts: undefined, rust: 'Rust engine', both: 'Rust engine, compared with the standard one' }[r.name];
+    check(r.said.label === plays && r.said.notice === undefined,
+        `${r.name}: still on that engine${r.said.notice ? `: ${r.said.notice}` : ''}`);
     check(r.errors.length === 0, `${r.name}: no errors on the page: ${r.errors.join('; ')}`);
     check(r.incidents.length === 0 && r.status.desyncCount === 0, `${r.name}: no incident on the server`);
     console.log(r.name, r.said, r.status.rollbackEvents);

@@ -67,9 +67,11 @@ const HOST = real => `
         tell(message) { self.driven.tell({ room: this.room, system: this.core.systemId, ...message }); }
         schedule(input) {
             // The display turns a ship on by the time between two frames, and it is
-            // the display's that a docked one lifts off with.
+            // the display's that a docked one lifts off with. And one that came from
+            // another room has the time there when the page took it out.
             for (const [name, value] of input.kind === 'addEntity' ? input.entity.components : []) {
                 if (name === 'MovementState') { value.rotation.angle = Math.round(value.rotation.angle * 1e5) / 1e5; }
+                if (name === 'CarriedClock' && value.leftAt !== undefined) { value.leftAt = Math.floor(value.leftAt / 1000) * 1000; }
             }
             if (grid > 0) { this.waiting.push(input); } else { super.schedule(input); }
         }
@@ -325,6 +327,15 @@ export async function drivenSession(browser, server, { engine, worker, query = '
             session.at = Math.floor(Number(tick) / GRID);
             await session.slot(slots);
             return Number(tick);
+        },
+        /** The simulation stopped on the first tick of the next slot. */
+        async rest() {
+            const to = (session.at + 1) * GRID;
+            await page.evaluate(() => window.novaSim.pause());
+            await wait(300);
+            await page.evaluate(to => window.novaSim.step(to - window.simTick()), to);
+            await session.until(to);
+            await wait(300);
         },
         async press(...keys) {
             for (const key of keys) { await page.keyboard.press(key); }
