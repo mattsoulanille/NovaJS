@@ -54,10 +54,11 @@ export interface SimulationCore extends SimulationTimeline {
      *
      * After a refusal in a rollback the display has seen later ticks than the
      * core has. The host knows which ships the client took out in those, and
-     * finds in the records which it put in. What the simulation did is undone, for all entities alike: a ship that died, jumped or went
-     * back into its bay since is there, as it was on that tick. It counts only
-     * if the connection goes too, before the room is joined again: then this
-     * peer's ships go back into the room as they were.
+     * finds in the records which it put in. What the simulation did is undone,
+     * for all entities alike: a ship that died, jumped or went back into its
+     * bay since is there, as it was on that tick. It counts only if the
+     * connection goes too, before the room is joined again: then this peer's
+     * ships go back into the room as they were.
      *
      * Events and deaths of the tick that was not played whole may have been
      * told by then, or not: the display gets none of them. The host drops

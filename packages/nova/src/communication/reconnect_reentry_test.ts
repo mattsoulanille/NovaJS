@@ -2263,6 +2263,60 @@ describe('a socket reconnect mid-game (#354)', () => {
             expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
         }, SPEC_MS);
 
+        for (const [again, uuids] of [
+            [false, ['escort a']], [true, ['escort a', 'ship a']],
+        ] as const) {
+            it('leaves out a ship that lifted off and docked while the server '
+                + 'started over, neither applied yet'
+                + (again ? ', unless it lifted off once more' : ''), async () => {
+                const a = await makePeer('a', 100, { hostOptions: lead });
+                await addEscort(a, 'escort a', 150);
+                await step(120);
+                a.client.removeEntity(a.shipUuid);
+                await step(60);
+                const liftOff = async () => a.client.addEntity(a.shipUuid,
+                    await makePlayerShip(a.world, a.worker.uuid!, 100));
+                await stopServer(); desyncs = []; reports = [];
+                await startServer(port);
+                // Before the new room answers.
+                await liftOff();
+                a.client.removeEntity(a.shipUuid);
+                if (again) { await liftOff(); }
+                await reconnect(a);
+                a.host.step();
+                await until(() => !resyncing(a), 'the new room');
+                await behind(a, () => undefined);
+                expect(a.host['pendingInputs'].filter(input =>
+                    'uuid' in input && input.uuid === a.shipUuid))
+                    .withContext('taken').toEqual([]);
+                expect(a.world.entities.has(a.shipUuid)).withContext('not applied yet').toBeFalse();
+                await reconnect(a);
+                await settle();
+                expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual([...uuids]);
+            }, SPEC_MS);
+        }
+
+        it('keeps a ship that lifted off again before the room took out the one '
+            + 'that had docked', async () => {
+            const a = await makePeer('a', 100, { hostOptions: lead });
+            await addEscort(a, 'escort a', 150);
+            await step(120);
+            // The room puts the docking off. The server is gone before it
+            // hears of the lift-off, which is applied here at once.
+            await behind(a, () => a.client.removeEntity(a.shipUuid));
+            const ship = await makePlayerShip(a.world, a.worker.uuid!, 100);
+            await stopServer(); desyncs = []; reports = [];
+            await a.client.addEntity(a.shipUuid, ship);
+            a.host.step(1);
+            expect(a.host['rollback'].futureInputs().flat()
+                .flatMap(({ inputs }) => inputs.map(({ kind }) => kind)))
+                .withContext('still to come').toEqual(['removeEntity']);
+            await startServer(port);
+            await reconnect(a);
+            await settle();
+            expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
+        }, SPEC_MS);
+
         it('keeps the fleet when its re-insertion is not applied yet', async () => {
             const a = await makePeer('a', 100, { hostOptions: lead });
             await addEscort(a, 'escort a', 150);
