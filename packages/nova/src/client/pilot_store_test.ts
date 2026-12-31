@@ -1704,6 +1704,30 @@ describe('the pilot history on a full disk (issue #515)', () => {
             });
     }
 
+    for (const by of ['this tab', 'another']) {
+        it(`has the history that landed when ${by} saves again before it is `
+            + 'read back', async () => {
+                const { backend, store } = await flown();
+                const write = backend.write.bind(backend);
+                backend.write = async (writes, sure) => {
+                    await write(writes, sure);
+                    backend.write = write;
+                    if (by === 'this tab') {
+                        store.setItem(KEY, save(60));
+                        await store.flush();
+                    } else {
+                        await write([{ key: KEY, value: save(60),
+                            seq: backend.rows.get(KEY)!.seq + 1 }]);
+                    }
+                };
+                await rewindPilotSave(KEY, 0);
+                expect(labels(store)).toEqual(
+                    ['Departed 1', 'Before rewind', 'Rewound to: Departed 1']);
+                expect(store.getItem(HISTORY)).toBe(backend.value(HISTORY)!);
+                expect(backend.value(KEY)).toBe(save(60));
+            });
+    }
+
     it('writes a history and the copy of what it replaces in one transaction, '
         + 'retried or not', async () => {
             const { backend, store } = await damaged('database');

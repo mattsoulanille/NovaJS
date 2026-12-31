@@ -591,8 +591,13 @@ export class PilotStore implements KeyValueStorage {
             }
         }
         await this.backend.write(rows, sure);
-        for (const { key, value } of rows) {
-            if ((await this.backend.read(key, sure))?.value !== value) {
+        for (const { key, seq, value } of rows) {
+            const back = await this.backend.read(key, sure);
+            // Written again since it landed: it did land, and the others of
+            // `rows` with it.
+            const overtaken = Math.max(back?.seq ?? 0,
+                this.known.get(key)?.seq ?? 0) > seq;
+            if (back?.value !== value && !overtaken) {
                 throw new Error(`'${key}' does not read back from IndexedDB as `
                     + 'it was written.');
             }
