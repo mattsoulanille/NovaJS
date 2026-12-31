@@ -43,10 +43,18 @@ export interface SimulationCore extends SimulationTimeline {
      * state in (step, rollbackTo, fastForward, restoreGenesis,
      * restoreBaseline), which then ends early and quietly, without throwing.
      * From then on nothing plays: `tick` stays at the last tick that was
-     * played whole, those calls do nothing, and what is asked of the state
-     * (captureOwnFleet, stampsOf, time, displayed) is still answered, for
-     * that tick. The host goes back into its room on the standard core
-     * (SimulationBridgeHost.leaveCore).
+     * played whole (in a rollback, one before the present), those calls do
+     * nothing, and what is asked of the state (captureOwnFleet, stampsOf,
+     * time, displayed) is still answered, for that tick. rollbackTo returns
+     * false, in the call that refuses too, and so does rewindTo ever after:
+     * the host looks at `refusal` before it makes anything of a false.
+     *
+     * Events and deaths of the tick that was not played whole may have been
+     * told by then, or not: the display gets none of them. The host drops
+     * whatever it was given and has not shown yet, as with every resync.
+     *
+     * The host goes back into its room on the standard core and closes this
+     * one (SimulationBridgeHost.leaveCore).
      *
      * An input that every peer drops (the sender does not own the ship, the
      * game data are bad) is no reason: the core drops it too, says so in the
@@ -77,11 +85,17 @@ export interface SimulationCore extends SimulationTimeline {
     restoreBaseline(snapshot: WireWorldSnapshot): void;
     /**
      * The host has every record there will ever be for ticks at or before
-     * `tick`: it rolls back to `tick` or later from now on, and never before,
-     * and a core may forget what only earlier states need. (rewindTo, a
-     * debugging aid, may ask for one that is forgotten, and gets false.) Told
-     * after each batch of steps, never of a tick beyond the present one;
-     * never told while no relay's clock says so.
+     * `tick`: it rolls back to `tick` or later from now on, and never before.
+     * Told after each batch of steps, never of a tick beyond the present one;
+     * never told while no relay's clock says so. restoreGenesis and
+     * restoreBaseline start this over: nothing is settled after them.
+     *
+     * It shortens no ring (earliestTick). What a core may forget is what is
+     * needed neither by a state it keeps nor by a record that may still come:
+     * the numbers of names and things that are gone. In Rust that is
+     * sim_wasm's forget_unused(slot), which EMPTIES every older snapshot: so
+     * `slot` is that of the ring's oldest state, never that of `tick`, and it
+     * is called only when that state's tick is `tick` or earlier.
      */
     settled(tick: number): void;
 
@@ -111,21 +125,41 @@ export interface SimulationCore extends SimulationTimeline {
     /**
      * What has changed since the last frame, for the display. The events of
      * the ticks played so far have all been given to the listener by the time
-     * it returns, and what is emitted before the next tick has no tick.
+     * it returns, and what is emitted before the next tick has no tick. A core
+     * that holds events until here keeps to what the host does with those it
+     * has been given: those of ticks that rollbackTo or rewindTo goes back
+     * over are dropped, and with restoreGenesis, restoreBaseline and
+     * fastForward all are.
      */
     frame(): EntityFrame;
-    /** The next frame has every entity in full. */
+    /** The next frame has every entity in full, for a display that has none:
+     * `displayed` is empty until then. */
     resetFrames(): void;
     /** The entities the display has by the frames so far: what the first frame
      * of the core that takes over from this one must remove. */
     displayed(): string[];
+
+    /**
+     * The host has left this core for another and asks nothing more of it: its
+     * memory can go. What staging has begun may still end. (A host that is
+     * done with itself doesn't say so: its worker is terminated, and all that
+     * is in it goes.)
+     */
+    close(): void;
 }
 
 /** The ticks, and the records on them. */
 export interface SimulationTimeline {
     /** The present tick: the last one played. */
     readonly tick: number;
-    /** The oldest tick that can be rolled back to. */
+    /**
+     * The oldest tick that can be rolled back to: the host goes by it, so it
+     * is alike in every core. The ring keeps the states of the latest
+     * CoreOptions.capacity ticks, the present one among them, or as many as
+     * there are since the last restoreGenesis or restoreBaseline, whose own
+     * state is the first. fastForward fills it as steps do. After rewindTo
+     * it has what is left, until it is full again.
+     */
     readonly earliestTick: number;
 
     /**
@@ -168,7 +202,7 @@ export interface CoreListener {
     wantsEvents(tick: number | undefined): boolean;
     /**
      * An event for the display, in the order of emission, with the tick it was
-     * emitted on. The host looks at nothing but the tick. Its data are of that
+     * emitted on; none of a tick that is not wanted. The host looks at nothing but the tick. Its data are of that
      * tick at the latest when the tick is done (#483).
      */
     event(event: EncodedSimulationBridgeEvent): void;
@@ -185,6 +219,12 @@ export interface CoreListener {
  * entities. It reads the game data and the fixed parts of the system, and
  * changes no state of the simulation. An engine that has all its data from the
  * start can take TypeScriptStaging on the system it was made from.
+ *
+ * A promise rejects for what is wrong with the data or the network, as the
+ * TypeScript core's does: the host then tries again, or rebuilds its room, and
+ * in the end gives up. So a core that lacks something that the others know
+ * must not reject for that. It stages what it can, and refuses
+ * (SimulationCore.refusal) at the tick that needs what it has not.
  */
 export interface CoreStaging {
     /** All that a baseline's entities need. */
@@ -238,6 +278,15 @@ export interface CoreOptions {
     packProjectiles: boolean;
 }
 
-/** Makes the core of a host. Throws if the engine cannot take the room: who
- * chose the engine then chooses another. */
+/**
+ * Makes the core of a host. Throws if the engine cannot take the room: who
+ * chose the engine then chooses another.
+ *
+ * Only for a host in a room. A core that cannot go on is replaced by playing
+ * the ROOM's log again; there is nobody to ask for it in a session without
+ * one, and whoever makes the host gives that session the standard core (the
+ * constructor throws on a world without a communicator). If it turns out
+ * later that there is no room to join, the host takes the standard core
+ * itself, at tick 0.
+ */
 export type SimulationCoreFactory = (options: CoreOptions) => SimulationCore;

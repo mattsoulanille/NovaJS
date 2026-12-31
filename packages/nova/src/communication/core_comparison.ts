@@ -1,12 +1,15 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { MockCommunicator } from "nova_ecs/plugins/mock_communicator";
 import { CommunicatorResource } from "nova_ecs/plugins/multiplayer_plugin";
+import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { World } from "nova_ecs/world";
 import { Subject } from "rxjs";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
 import { unwrapRollbackMessage } from "./rollback_protocol.js";
 import { SimulationBridgeHost } from "./simulation_bridge_host.js";
 import {
-    CoreOptions, SimulationCore, SimulationCoreFactory,
+    CoreOptions, CoreStaging, SimulationCore,
 } from "./simulation_core.js";
 import { SimulationFrame } from "./simulation_frame.js";
 import { TypeScriptCore } from "./typescript_core.js";
@@ -15,13 +18,21 @@ import { TypeScriptCore } from "./typescript_core.js";
  * TWO CORES, ONE FEED: the real bridge host is given one recorded sequence of
  * room messages and calls (a HostFeed) once with each simulation core
  * (simulation_core.ts), and what it did (a HostTrace) is compared: the digest
- * after every tick, every event, every frame, every message to the room. For
- * tests, in Node: the clock, the random numbers and the uuids are its own while
- * a feed plays, so that a core plays it the same way each time.
+ * after every tick, every event, every frame, every message to the room, and
+ * every answer of the core that the host asked for. For tests, in Node: the
+ * clock, the random numbers and the uuids are its own while a feed plays, so
+ * that a core plays it the same way each time.
  *
  * A feed is recorded from a host in a room that really runs (FeedRecorder):
  * core_comparison_test.ts makes one, and `scripts/late_inputs_fuzz.mjs --cores`
  * takes those of every player of its random rooms.
+ *
+ * A feed plays as it was recorded: with the time that each staging took, and
+ * the host's own random numbers. strayed() says if it did not. (Then a
+ * comparison is still one of two cores on the same feed.)
+ *
+ * What it does not see: whether staging loaded what it should (the data are
+ * there already), and whether fastForward let other work in.
  */
 export interface HostFeed {
     /** When the host was made, by the recording's clock. */
@@ -30,13 +41,22 @@ export interface HostFeed {
     uuid: string | undefined;
     connected: boolean;
     direct: boolean;
+    /** What a timer of 0 ms took there. */
+    zeroTimerMs: number;
     entries: FeedEntry[];
     /** The request ids of its joinRequests, in order: the room's replies name
      * them, and the host that plays the feed has others. */
     requests: string[];
+    /** What it sent, in order (sentRow). */
+    sent: { at: number, message: string }[];
+    /** Each call on its core's staging, in order, and when it was done, if it
+     * ever was. Missing if the core wasn't given to FeedRecorder.core. */
+    staged?: { method: string, done?: number, failed?: string }[];
 }
 
-export type FeedEntry = { at: number, uuid: string | undefined } & (
+/** `resolved`: how many of the calls before it had their promise resolved by
+ * then. It may be what the client waited for to make this one. */
+export type FeedEntry = { at: number, uuid: string | undefined, resolved?: number } & (
     { kind: 'message', source: string, message: unknown }
     | { kind: 'connected', connected: boolean }
     | { kind: 'direct', source: string, bytes: Uint8Array }
@@ -57,8 +77,81 @@ const RECORDED_CALLS: ReadonlySet<string> = new Set([
     'stellarSetString', 'missionSetString', 'nebulaExplored', 'step',
     'catchUpToRoomClock', 'snapshot', 'stepAndSnapshot', 'addEntity',
     'removeEntity', 'setPlayerJumpRoute', 'setSpeedVote', 'spawnNpc',
-    'spawnNpcsAcrossSystem', 'rewind', 'resync', 'joinRoom',
+    'spawnNpcsAcrossSystem', 'rewind', 'resync', 'joinRoom', 'resetSync',
 ]);
+
+/** Where a host's own random numbers come from, in all that it does: two
+ * players of a room share a clock, and one's must not depend on the other. */
+const hostRandom = new AsyncLocalStorage<() => number>();
+
+function randomStream(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+        state = (state + 0x6D2B79F5) >>> 0;
+        let t = state;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+const HOST_SEED = 11;
+
+/** `value` as JSON, whatever order its keys were made in. */
+function canonical(value: unknown): string {
+    return JSON.stringify(value, (_key, inner: unknown) =>
+        typeof inner === 'object' && inner !== null && !Array.isArray(inner)
+            ? Object.fromEntries(Object.entries(inner)
+                .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : inner) ?? 'undefined';
+}
+
+function digest(value: unknown): string {
+    return createHash('sha1').update(canonical(value)).digest('hex').slice(0, 16);
+}
+
+/** A message to the room as two hosts can be compared by it: a joinRequest by
+ * its number among them, a dump without its states (the row `checkpoints`). */
+function sentRow(message: unknown, requests: string[]): unknown {
+    const id = joinRequestId(message);
+    if (id !== undefined) {
+        if (!requests.includes(id)) {
+            requests.push(id);
+        }
+        const { rollback } = message as { rollback: object };
+        return { rollback: { ...rollback, request: requests.indexOf(id) } };
+    }
+    const rollback = unwrapRollbackMessage(message);
+    return rollback?.kind === 'desyncDump'
+        ? ['desyncDump', rollback.dump.tick, rollback.dump.desyncTick] : message;
+}
+
+const STAGING_CALLS = ['baseline', 'records', 'entities', 'setString', 'weapons',
+    'npcs'] as const;
+
+/** `core`, whose staging calls go to `call` with what does them. */
+function withStaging(core: SimulationCore, call: (method: string,
+    act: () => Promise<unknown>) => Promise<unknown>,
+    offOldClock: (result: unknown) => void = () => { }): SimulationCore {
+    const inner = core.staging;
+    const staging = Object.fromEntries(STAGING_CALLS.map(method => [method,
+        (...args: unknown[]) => call(method, () => (inner[method] as
+            (...args: unknown[]) => Promise<unknown>).apply(inner, args))]));
+    staging['offOldClock'] = (...args: unknown[]) => {
+        const result = inner.offOldClock(...args as Parameters<CoreStaging['offOldClock']>);
+        offOldClock(result);
+        return result as never;
+    };
+    return new Proxy(core, {
+        get(target, property) {
+            if (property === 'staging') {
+                return staging;
+            }
+            const value: unknown = Reflect.get(target, property, target);
+            return typeof value === 'function'
+                ? (...args: unknown[]): unknown => Reflect.apply(value, target, args) : value;
+        },
+    });
+}
 
 function joinRequestId(message: unknown): string | undefined {
     const rollback = unwrapRollbackMessage(message);
@@ -73,12 +166,19 @@ export class FeedRecorder {
     readonly feed: HostFeed;
 
     constructor(private readonly communicator: MockCommunicator,
-        direct?: Subject<{ source: string, bytes: Uint8Array }>) {
+        direct?: Subject<{ source: string, bytes: Uint8Array }>, zeroTimerMs = 0) {
         this.feed = {
             start: performance.now(), uuid: communicator.uuid,
             connected: communicator.connected.value,
-            direct: direct !== undefined, entries: [], requests: [],
+            direct: direct !== undefined, zeroTimerMs, entries: [], requests: [], sent: [],
         };
+        const random = randomStream(HOST_SEED);
+        for (const subject of [communicator.messages, communicator.connected,
+            ...direct ? [direct] : []] as Subject<unknown>[]) {
+            const next = subject.next.bind(subject);
+            subject.next = value => hostRandom.run(random, next, value);
+        }
+        this.run = act => hostRandom.run(random, act);
         communicator.messages.subscribe(({ source, message }) => this.add({
             kind: 'message', source, message: structuredClone(message) }));
         let first = true;
@@ -90,21 +190,41 @@ export class FeedRecorder {
             kind: 'direct', source, bytes: bytes.slice() }));
         const send = communicator.sendMessage;
         communicator.sendMessage = (message, destination) => {
-            const id = joinRequestId(message);
-            if (id !== undefined && !this.feed.requests.includes(id)) {
-                this.feed.requests.push(id);
-            }
-            send.call(communicator, message, destination);
+            this.feed.sent.push({ at: performance.now(),
+                message: canonical(sentRow(message, this.feed.requests)) });
+            // (What the room makes of it is not the host's doing.)
+            hostRandom.exit(() => send.call(communicator, message, destination));
         };
+    }
+
+    private readonly run: <Result>(act: () => Result) => Result;
+
+    /** `core`, the host's, with the time that its staging takes recorded. */
+    core(core: SimulationCore): SimulationCore {
+        const staged = this.feed.staged = [] as NonNullable<HostFeed['staged']>;
+        return withStaging(core, async (method, act) => {
+            const call: typeof staged[number] = { method };
+            staged.push(call);
+            try {
+                return await act();
+            } catch (error) {
+                call.failed = String(error);
+                throw error;
+            } finally {
+                call.done = performance.now();
+            }
+        });
     }
 
     private add(entry: { kind: 'message', source: string, message: unknown }
         | { kind: 'connected', connected: boolean }
         | { kind: 'direct', source: string, bytes: Uint8Array }
         | { kind: 'call', method: string, args: unknown[] }) {
-        this.feed.entries.push({
-            at: performance.now(), uuid: this.communicator.uuid, ...entry });
+        this.feed.entries.push({ at: performance.now(),
+            uuid: this.communicator.uuid, resolved: this.resolved, ...entry });
     }
+
+    private resolved = 0;
 
     /** `host`, with every call on it recorded (not those it makes itself). */
     watch<Host extends SimulationBridgeHost>(host: Host): Host {
@@ -119,7 +239,13 @@ export class FeedRecorder {
                         this.add({ kind: 'call', method: String(property),
                             args: structuredClone(args) });
                     }
-                    return Reflect.apply(value, target, args);
+                    const result = this.run((): unknown =>
+                        Reflect.apply(value, target, args));
+                    if (RECORDED_CALLS.has(String(property)) && result instanceof Promise) {
+                        const count = () => { this.resolved++; };
+                        result.then(count, count);
+                    }
+                    return result;
                 };
             },
         });
@@ -136,10 +262,10 @@ interface TimerEvent { due: number, seq: number, fn: () => void }
 export class VirtualClock {
     private events: TimerEvent[] = [];
     private seq = 0;
-    private state: number;
+    private readonly own: () => number;
 
-    constructor(public now: number, seed = 1) {
-        this.state = seed >>> 0;
+    constructor(public now: number, seed = 1, private readonly zeroTimerMs = 0) {
+        this.own = randomStream(seed);
     }
 
     at(due: number, fn: () => void): TimerEvent {
@@ -153,11 +279,7 @@ export class VirtualClock {
     }
 
     private random(): number {
-        this.state = (this.state + 0x6D2B79F5) >>> 0;
-        let t = this.state;
-        t = Math.imul(t ^ (t >>> 15), t | 1);
-        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        return (hostRandom.getStore() ?? this.own)();
     }
 
     private uuid(): string {
@@ -187,8 +309,8 @@ export class VirtualClock {
         const timer = (every: boolean) => (fn: (...args: unknown[]) => void,
             ms = 0, ...args: unknown[]) => {
             const handle = { cancelled: false, unref: () => handle, ref: () => handle };
-            const wait = Math.max(every ? 1 : 0, Number(ms) || 0);
-            const fire = () => {
+            const wait = Math.max(every ? 1 : 0, Number(ms) || (every ? 0 : this.zeroTimerMs));
+            const fire = AsyncLocalStorage.bind(() => {
                 if (handle.cancelled) {
                     return;
                 }
@@ -196,7 +318,7 @@ export class VirtualClock {
                     this.at(this.now + wait, fire);
                 }
                 fn(...args);
-            };
+            });
             this.at(this.now + wait, fire);
             return handle;
         };
@@ -243,17 +365,19 @@ export class VirtualClock {
 }
 
 /** `core`, whose methods call `before` first and `after` with their result (a
- * promise's when it is there). */
+ * promise's when it is there), and whose other properties call `read`. */
 function tapped(core: SimulationCore,
     before: Record<string, (args: unknown[]) => void>,
-    after: Record<string, (result: unknown, args: unknown[]) => void>): SimulationCore {
+    after: Record<string, (result: unknown, args: unknown[]) => void>,
+    read: Record<string, (value: unknown) => void> = {}): SimulationCore {
     return new Proxy(core, {
         get(target, property) {
             const value: unknown = Reflect.get(target, property, target);
+            const name = String(property);
             if (typeof value !== 'function') {
+                read[name]?.(value);
                 return value;
             }
-            const name = String(property);
             return (...args: unknown[]): unknown => {
                 before[name]?.(args);
                 const result: unknown = Reflect.apply(value, target, args);
@@ -292,16 +416,27 @@ export function holdToSettled(core: SimulationCore,
     }, {});
 }
 
-/** The core, and a row for all that it says and does. */
-function watchCore(make: SimulationCoreFactory, options: CoreOptions,
-    row: (what: string, value: unknown) => void, tickHashes: boolean): SimulationCore {
+/** The core, and a row for all that it says, does and answers. */
+function watchCore(make: (options: CoreOptions) => SimulationCore, options: CoreOptions,
+    row: (what: string, value: unknown) => void, unwanted: () => void, emitted: () => void,
+    { tickHashes, states, staged, clock }: { tickHashes: boolean, states: boolean,
+        staged: HostFeed['staged'], clock: VirtualClock }): SimulationCore {
     const { listener } = options;
-    const core = make({
+    const contract = (what: string) => row('CONTRACT', what);
+    const made = make({
         ...options,
         listener: {
-            wantsEvents: tick => listener.wantsEvents(tick),
+            wantsEvents: tick => {
+                const wanted = listener.wantsEvents(tick);
+                if (!wanted) {
+                    unwanted();
+                }
+                return wanted;
+            },
             event: event => {
-                row('emitted', [event.tick, event.name, event.entityUuids]);
+                // (Not a row: a core may give it at any time until frame().
+                // Those of the host's frames are.)
+                emitted();
                 listener.event(event);
             },
             died: uuids => {
@@ -314,15 +449,77 @@ function watchCore(make: SimulationCoreFactory, options: CoreOptions,
             },
         },
     });
+    // Staging takes as long as it took the recorded host.
+    let calls = 0;
+    const core = withStaging(made, async (method, act) => {
+        const plan = staged?.[calls++];
+        const done = act().then(result => () => result,
+            (error: unknown) => () => { throw error; });
+        if (staged && plan?.method !== method) {
+            row('strayed', `staging.${method} for ${plan?.method}`);
+        } else if (plan && (plan.done === undefined || plan.done > clock.now)) {
+            // (Never, if the recording ended first.)
+            await new Promise<void>(resolve => {
+                if (plan.done !== undefined) {
+                    clock.at(plan.done, resolve);
+                }
+            });
+        }
+        const result = (await done)();
+        if (plan?.failed !== undefined) {
+            throw new Error(plan.failed);
+        }
+        row('staged', [method, digest(result)]);
+        return result;
+    }, result => row('offOldClock', result));
+
+    const hashes = () => {
+        const { hash, ...parts } = core.hashes();
+        return [hash, digest(parts)];
+    };
     const play = (what: string) => (result: unknown, args: unknown[]) =>
         row(what, [what === 'step' ? undefined : args[0], result,
             core.tick, core.earliestTick, core.refusal,
-            tickHashes ? core.hashes().hash : undefined]);
-    const restored = () => row('restored', [core.tick, core.hashes().hash]);
-    return tapped(holdToSettled(core, what => row('CONTRACT', what)), {}, {
-        step: play('step'), rollbackTo: play('rollbackTo'),
-        rewindTo: play('rewindTo'), fastForward: play('fastForward'),
+            tickHashes ? hashes() : undefined]);
+    const inputs = new Map<number, unknown>();
+    const restored = () => {
+        inputs.clear();
+        row('restored', [core.tick, core.earliestTick, core.entityCount, hashes()]);
+    };
+    row('core', [core.systemId, core.systemOrder, core.tick]);
+    return tapped(holdToSettled(core, contract), {
+        setInputs: ([tick, records]) => { inputs.set(tick as number, records); },
+    }, {
+        step: play('step'), rollbackTo: play('rollbackTo'), fastForward: play('fastForward'),
+        rewindTo: (result, args) => {
+            for (const tick of result ? inputs.keys() : []) {
+                if (tick > (args[0] as number)) {
+                    inputs.delete(tick);
+                }
+            }
+            play('rewindTo')(result, args);
+        },
         restoreGenesis: restored, restoreBaseline: restored,
+        getInputs: (result, [tick]) => {
+            row('getInputs', [tick, (result as unknown[] | undefined)?.length]);
+            if (result !== undefined && result !== inputs.get(tick as number)) {
+                contract(`getInputs(${String(tick)}) is not the array that was set`);
+            }
+        },
+        stampsOf: (result, [uuid]) => row('stampsOf', [uuid, result]),
+        captureOwnFleet: (result, [ids]) => row('captureOwnFleet',
+            [[...ids as Set<string>], [...result as Map<string, unknown>]]),
+        checkpoints: result => {
+            if (states) {
+                row('checkpoints', (result as ReturnType<SimulationCore['checkpoints']>)
+                    .map(({ tick, entityCount, encode }) =>
+                        [tick, entityCount, digest(encode())]));
+            }
+        },
+        frame: () => row('displayed', core.displayed().sort()),
+    }, {
+        time: time => row('time', time),
+        entityCount: count => row('entityCount', count),
     });
 }
 
@@ -330,31 +527,34 @@ export interface PlayOptions {
     /** A fresh world of the feed's system, as the feed's host had. */
     makeWorld(): Promise<World>;
     gameData: SimulationGameDataInterface;
-    /**
-     * The core, made on that world; the TypeScript one if omitted. One of
-     * another engine leaves the world at its genesis.
-     */
+    /** The core, made on a second such world, its own; the TypeScript one if
+     * omitted. */
     makeCore?(world: World, options: CoreOptions): SimulationCore;
     /** The digest after every tick, not only at checkpoints. On if omitted. */
     tickHashes?: boolean;
+    /** False for an engine that has no checkpoint states to give
+     * (SimulationCore.checkpoints): they are left out. Give it to both. */
+    states?: boolean;
 }
 
 /** Gives `feed` to a new host with that core. */
 export async function playFeed(feed: HostFeed,
-    { makeWorld, gameData, makeCore, tickHashes = true }: PlayOptions): Promise<HostTrace> {
+    { makeWorld, gameData, makeCore, tickHashes = true, states = true }: PlayOptions): Promise<HostTrace> {
     const rows: TraceRow[] = [];
     const counts: Record<string, number> = {};
-    const world = await makeWorld();
-    const clock = new VirtualClock(feed.start);
+    const world = await makeWorld(), own = await makeWorld();
+    const clock = new VirtualClock(feed.start, 1, feed.zeroTimerMs);
     const restore = await clock.install();
+    const random = randomStream(HOST_SEED);
     const savedConsole = { log: console.log, warn: console.warn, error: console.error };
+    let core: SimulationCore | undefined;
     try {
         console.log = console.warn = console.error = () => { };
         const communicator = new MockCommunicator(feed.uuid);
         communicator.connected.next(feed.connected);
         world.resources.set(CommunicatorResource, communicator);
+        own.resources.set(CommunicatorResource, communicator);
         const direct = new Subject<{ source: string, bytes: Uint8Array }>();
-        let core: SimulationCore | undefined;
         const row = (what: string, value: unknown) => {
             counts[what] = (counts[what] ?? 0) + 1;
             rows.push({ at: clock.now, tick: core?.tick ?? 0, what,
@@ -363,20 +563,15 @@ export async function playFeed(feed: HostFeed,
         };
         const requests: string[] = [];
         communicator.sendMessage = message => {
-            const id = joinRequestId(message);
-            if (id !== undefined && !requests.includes(id)) {
-                requests.push(id);
-            }
-            const rollback = unwrapRollbackMessage(message);
-            // (How much of the past a core can put in a dump is its own.)
-            row('sent', rollback?.kind === 'desyncDump'
-                ? ['desyncDump', rollback.dump.tick, rollback.dump.desyncTick] : message);
+            row('sent', canonical(sentRow(message, requests)));
         };
-        const factory = makeCore ?? ((own, options) =>
-            new TypeScriptCore(own, gameData, options));
+        const factory = makeCore ?? ((its, options) =>
+            new TypeScriptCore(its, gameData, options));
+        const count = (what: string) => () => { counts[what] = (counts[what] ?? 0) + 1; };
         const host = new SimulationBridgeHost(world, gameData, {
             makeCore: options => core = watchCore(
-                inner => factory(world, inner), options, row, tickHashes),
+                inner => factory(own, inner), options, row, count('unwanted'), count('emitted'),
+                { tickHashes, states, staged: feed.staged, clock }),
             ...(feed.direct ? {
                 directLink: {
                     send: (bytes: Uint8Array) => row('sentDirect', [...bytes]),
@@ -420,8 +615,9 @@ export async function playFeed(feed: HostFeed,
                             (...args: unknown[]) => unknown>)[entry.method]!(
                                 ...structuredClone(entry.args));
                         if (result instanceof Promise) {
-                            void result.then(value =>
-                                row('resolved', [entry.method, value]), failed);
+                            result.then(value =>
+                                row('resolved', [entry.method, value]), failed)
+                                .finally(() => { resolved++; });
                         } else if (entry.method === 'snapshot') {
                             frame(result as SimulationFrame);
                         } else if (entry.method === 'stepAndSnapshot') {
@@ -433,13 +629,29 @@ export async function playFeed(feed: HostFeed,
                 }
             }
         };
-        for (const entry of feed.entries) {
-            clock.at(entry.at, () => perform(entry));
+        let resolved = 0;
+        let done = 0;
+        for (const [i, entry] of feed.entries.entries()) {
+            // Not before the entries ahead of it, nor before the calls that
+            // had resolved have: a timer of the same moment may do that.
+            let tries = 0;
+            const attempt = () => {
+                if ((i > done || resolved < (entry.resolved ?? 0)) && tries++ < 100) {
+                    clock.at(clock.now, attempt);
+                    return;
+                }
+                done = i + 1;
+                hostRandom.run(random, perform, entry);
+            };
+            clock.at(entry.at, attempt);
         }
         await clock.run((feed.entries.at(-1)?.at ?? feed.start) + 1);
         const { rollbackEvents, desyncCount, joined } = host.status();
         row('status', { rollbackEvents, desyncCount, joined });
         row('hashes', host.entityHashes());
+        if (world.resources.get(TimeResource)?.frame) {
+            row('CONTRACT', 'the core has played on the world of the host');
+        }
         for (const [event, n] of Object.entries(rollbackEvents ?? {})) {
             counts[`host:${event}`] = n;
         }
@@ -447,7 +659,35 @@ export async function playFeed(feed: HostFeed,
     } finally {
         Object.assign(console, savedConsole);
         restore();
+        core?.close();
     }
+}
+
+/** The first message that `trace` has otherwise than the host that `feed` was
+ * recorded from; undefined if it played as that did. (Dumps are left out: a
+ * request for one may have been added to the feed.) */
+export function strayed(feed: HostFeed, trace: HostTrace): string | undefined {
+    // (A host that its client has left may go on trying to join.)
+    const end = feed.entries.at(-1)?.at ?? feed.start;
+    const live = feed.sent.filter(({ at, message }) =>
+        at <= end && !message.startsWith('["desyncDump"')).map(({ message }) => message);
+    const played = trace.rows.filter(({ what, value }) =>
+        what === 'sent' && !value.startsWith('["desyncDump"'));
+    const at = live.findIndex((message, i) => played[i]?.value !== message);
+    const i = at < 0 && played.length > live.length ? live.length : at;
+    if (i < 0) {
+        return undefined;
+    }
+    const show = apart(live[i], played[i]?.value);
+    return `message ${i} of ${live.length}: ${show(live[i])}\n    played: `
+        + show(played[i]?.value);
+}
+
+/** What shows two texts from a little before where they part. */
+function apart(a?: string, b?: string) {
+    const at = a !== undefined && b !== undefined
+        ? Math.max(0, [...a].findIndex((char, i) => char !== b[i]) - 60) : 0;
+    return (text?: string) => text?.slice(at, at + 240) ?? 'nothing more';
 }
 
 /** What is unlike in two traces of one feed, at its first place; undefined if
@@ -460,11 +700,9 @@ export function firstDifference(a: HostTrace, b: HostTrace): string | undefined 
             && x.tick === y.tick && x.at === y.at) {
             continue;
         }
-        const from = x && y ? Math.max(0, [...x.value].findIndex(
-            (char, at) => char !== y.value[at]) - 60) : 0;
+        const value = apart(x?.value, y?.value);
         const show = (row?: TraceRow) => row === undefined ? 'nothing more'
-            : `${row.what} at tick ${row.tick} (${row.at.toFixed(1)} ms) `
-            + row.value.slice(from, from + 240);
+            : `${row.what} at tick ${row.tick} (${row.at.toFixed(1)} ms) ${value(row.value)}`;
         return `row ${i}: ${show(x)}\n    against ${show(y)}`;
     }
     return undefined;

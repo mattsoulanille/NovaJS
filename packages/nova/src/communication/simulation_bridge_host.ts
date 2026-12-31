@@ -3,6 +3,7 @@ import { WireWorldSnapshot } from "nova_ecs/plugins/snapshot_plugin";
 import { Communicator, CommunicatorResource } from "nova_ecs/plugins/multiplayer_plugin";
 import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
 import { World } from "nova_ecs/world";
+import { filter, firstValueFrom } from "rxjs";
 import { v4 } from "uuid";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
 import { ControlEvent } from '../nova_plugin/core/index.js';
@@ -30,7 +31,7 @@ import { SimulationFrame } from "./simulation_frame.js";
 import {
     CapturedEntity, SimulationCore, SimulationCoreFactory, SimulationTimeline,
 } from "./simulation_core.js";
-import { TypeScriptCore } from "./typescript_core.js";
+import { assertUnplayed, TypeScriptCore } from "./typescript_core.js";
 import { RoomClock } from "./room_clock.js";
 import { MAX_LEAD_MS, SendLead } from "./send_lead.js";
 import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
@@ -317,9 +318,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
     /** Makes the core that takes over when `core` cannot go on. */
     private readonly makeStandardCore: () => SimulationCore;
+    /** Throws if a core has played on the world for that. */
+    private readonly checkOwnWorld: () => void;
+    private onStandardCore: boolean;
     /** Why the core this host started with could not go on, once it could not
      * (leaveCore): the rest of the session is played on the standard one. */
     coreRefusal?: string;
+    /** From then until the room is joined again on the standard one. */
+    private recovering = false;
     /** What the display still has from the core before this one. */
     private leftOnDisplay?: string[];
     private readonly communicator?: Communicator;
@@ -633,7 +639,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 /**
                  * Another engine than the TypeScript one on `world`. Such a
                  * core leaves `world` at its genesis: it is what the host
-                 * goes on with if the core cannot (leaveCore).
+                 * goes on with if the core cannot (leaveCore). Only for a
+                 * world in a room (SimulationCoreFactory).
                  */
                 makeCore?: SimulationCoreFactory,
             } = {},
@@ -679,11 +686,20 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         };
         this.makeStandardCore = () =>
             new TypeScriptCore(world, simulationGameData, coreOptions);
-        this.core = makeCore ? makeCore(coreOptions) : this.makeStandardCore();
-        this.eventsForwardedThrough = this.rollback.tick;
-        // Receive relayed rollback-protocol messages from the room.
         const communicator = world.resources.get(CommunicatorResource);
         this.communicator = communicator;
+        if (makeCore && !communicator) {
+            throw new Error('Without a room, only the standard simulation core '
+                + 'will do: another could not be replaced if it cannot go on');
+        }
+        this.onStandardCore = !makeCore;
+        this.checkOwnWorld = () => assertUnplayed(world);
+        this.core = makeCore ? makeCore(coreOptions) : this.makeStandardCore();
+        if (makeCore) {
+            this.checkOwnWorld();
+        }
+        this.eventsForwardedThrough = this.rollback.tick;
+        // Receive relayed rollback-protocol messages from the room.
         if (communicator) {
             subscribeRollbackMessages(communicator, {
                 inputs: record => this.integrateStaged(record),
@@ -1172,11 +1188,16 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         const serverKnown = () => relayServer(
             this.communicator) !== undefined;
         this.reconstruction = v4();
-        for (let attempt = 1; ; attempt++) {
-            if (attempt > 1) {
+        let again = false;
+        for (let attempt = 1; ; ) {
+            if (again) {
                 this.restoreGenesis();
             }
+            again = true;
             try {
+                if (this.recovering && !this.wasConnected) {
+                    await this.connection();
+                }
                 if (await this.reconstructFromRoom(serverKnown() ? timeoutMs
                     : Math.min(timeoutMs, OFFLINE_JOIN_TIMEOUT_MS), { fresh })) {
                     return true;
@@ -1187,14 +1208,39 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             if (this.resyncFailed) {
                 return false;
             }
-            if (!serverKnown() || this.joinRefusal !== undefined) {
+            if (this.core.refusal === undefined
+                && (!serverKnown() || this.joinRefusal !== undefined)) {
                 console.warn('No room to join; starting at tick 0');
+                if (!this.onStandardCore && this.rollback.tick === 0) {
+                    this.takeStandardCore();
+                }
+                this.recovering = false;
                 return false;
             }
-            if (!await this.mayRetry(attempt, 'join')) {
+            const next = await this.nextAttempt(attempt, 'join');
+            if (next === undefined) {
                 return false;
             }
+            attempt = next;
         }
+    }
+
+    /** The standard core in the place of the one there is, whose timeline is
+     * done with. */
+    private takeStandardCore() {
+        this.checkOwnWorld();
+        this.leftOnDisplay = this.core.displayed();
+        // Those of a tick that was not played whole may be among them.
+        this.queuedEvents = [];
+        this.core.close();
+        this.core = this.makeStandardCore();
+        this.onStandardCore = true;
+    }
+
+    /** Until there is a connection. */
+    private async connection() {
+        await firstValueFrom(this.communicator!.connected.pipe(
+            filter(connected => connected)));
     }
 
     /** Puts the world back to its genesis, for a reconstruction to start
@@ -1204,8 +1250,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.coreRefusal = this.core.refusal;
             console.error(`The simulation core cannot go on: ${this.coreRefusal}`);
             this.logRollbackEvent('coreRefused');
-            this.leftOnDisplay = this.core.displayed();
-            this.core = this.makeStandardCore();
+            this.takeStandardCore();
+            this.recovering = true;
         }
         this.core.restoreGenesis();
         // The clock just jumped back to genesis; a horizon from
@@ -1220,13 +1266,20 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         this.checkpointHashes.clear();
     }
 
-    /** After a reconstruction's failed `attempt`: waits for the next, or,
-     * with none left, gives up for good and returns false. */
-    private async mayRetry(attempt: number, what: 'join' | 'resync') {
+    /** After a reconstruction's failed `attempt`: waits, and returns the
+     * number of the next, or, with none left, gives up for good and returns
+     * undefined. */
+    private async nextAttempt(attempt: number, what: 'join' | 'resync') {
         if (this.core.refusal !== undefined) {
             // At once, and no failure of the room's: the standard core takes
             // over (restoreGenesis).
-            return true;
+            return attempt;
+        }
+        if (this.recovering && !this.wasConnected) {
+            // A peer whose core goes on plays on alone while its connection
+            // is down, however long. This one has nothing to play on: it
+            // waits as long (connection).
+            return 1;
         }
         this.logRollbackEvent(`${what}Retry`, { attempt });
         if (attempt >= (what === 'resync' ? this.resyncMaxAttempts
@@ -1236,10 +1289,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // the bare genesis world — no player ship, the clock
             // at zero — as if it were the session.
             this.failTerminally({ attempts: attempt, cause: what });
-            return false;
+            return undefined;
         }
         await new Promise(resolve => setTimeout(resolve, this.resyncRetryMs));
-        return true;
+        return attempt + 1;
     }
 
     /**
@@ -1387,8 +1440,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             await this.rollback.fastForward(target, FAST_FORWARD_YIELD_TICKS);
         }
         if (this.core.refusal !== undefined) {
-            throw new Error(`The simulation core cannot go on: ${this.core.refusal}`);
+            return false;
         }
+        this.recovering = false;
         // Events emitted during the replay describe history: a
         // resyncing display already showed the real versions before
         // the desync, and a fresh join should not open on 30 seconds
@@ -1710,7 +1764,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             const heldEvents = this.queuedEvents;
             this.queuedEvents = heldEvents.filter(
                 event => event.tick === undefined || event.tick <= toTick);
-            if (!this.rollback.rollbackTo(toTick)) {
+            if (!this.rollback.rollbackTo(toTick)
+                && this.core.refusal === undefined) {
                 // The target tick is behind the ring-buffer horizon, so
                 // the rollback did not happen and the corrected inputs
                 // apply late. Nothing was re-simulated, so the held
@@ -2252,9 +2307,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // and reporting — a fork. A peer that "gives up" after a
             // failed join is convicted every third checkpoint forever.
             this.reconstruction = v4();
-            for (let attempt = 1; ; attempt++) {
+            for (let attempt = 1; ; ) {
                 this.restoreGenesis();
                 try {
+                    if (this.recovering && !this.wasConnected) {
+                        await this.connection();
+                        // The fleet goes into the room as after any
+                        // reconnect, from what was captured above (reenter).
+                        this.noteIdentity();
+                    }
                     const rejoined = await this.reconstructFromRoom(
                         this.resyncJoinTimeoutMs, { fresh: true });
                     if (this.resyncFailed) {
@@ -2271,9 +2332,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     // link; the retry refetches.
                     console.error('Resync reconstruction failed:', error);
                 }
-                if (!await this.mayRetry(attempt, 'resync')) {
+                const next = await this.nextAttempt(attempt, 'resync');
+                if (next === undefined) {
                     return false;
                 }
+                attempt = next;
             }
         } finally {
             this.resyncing = false;
@@ -2725,6 +2788,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 directGainMs: this.directGain.sumMs / this.directGain.count,
             } : {}),
             ...(this.resyncFailed ? { resyncFailed: true } : {}),
+            ...(this.coreRefusal !== undefined
+                ? { coreRefusal: this.coreRefusal } : {}),
             ...(this.identityRecoveryFailed
                 ? { identityRecoveryFailed: true } : {}),
         };
@@ -2980,14 +3045,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // lastSent as usual.
             return { added: [], changed: [], removed: [], events: [] };
         }
+        // First: a core may give its events as late as this.
+        const { added, changed, removed, packedProjectiles } =
+            this.core.frame();
         const events = this.queuedEvents;
         this.queuedEvents = [];
         // Everything stepped so far is now in the display's hands: any
         // re-execution of these ticks (rollback resimulation) must not
         // queue its events again.
         this.eventsForwardedThrough = this.rollback.tick;
-        const { added, changed, removed, packedProjectiles } =
-            this.core.frame();
         if (this.leftOnDisplay) {
             const kept = new Set(added.map(([uuid]) => uuid));
             removed.push(...this.leftOnDisplay.filter(uuid => !kept.has(uuid)));

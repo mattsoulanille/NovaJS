@@ -6,15 +6,18 @@ import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { Subject } from 'rxjs';
 import { makeSystem, SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
-import { ControlledByComponent } from '../nova_plugin/player/index.js';
+import { FormationComponent } from '../nova_plugin/npc/index.js';
+import { ControlledByComponent, NO_DEAL, PlayerEscortComponent } from '../nova_plugin/player/index.js';
 import { makeShip } from '../nova_plugin/ship/index.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import {
-    FeedRecorder, firstDifference, HostFeed, HostTrace, playFeed, VirtualClock,
+    FeedRecorder, firstDifference, HostFeed, HostTrace, playFeed, strayed, VirtualClock,
 } from './core_comparison.js';
+import { unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
@@ -24,7 +27,7 @@ import { getSyntheticGameData } from './simulation_test_fixture.js';
 import { TypeScriptCore } from './typescript_core.js';
 
 const SYSTEM = 'nova:128';
-const DURATION_MS = 9000;
+const DURATION_MS = 12_000;
 
 /** A core whose `member`s are those of `overrides`, else `core`'s. */
 function withOverrides(core: SimulationCore,
@@ -47,31 +50,43 @@ function withOverrides(core: SimulationCore,
  * Two players in a room with a server's relay and archive, over links slow
  * enough for rollbacks: they fly and shoot at each other and at ships that
  * come in. What player `a` is given is recorded: a join late in the room, its
- * own and the other's inputs, a change of speed, a forced resync, a lost
- * connection with a new identity after it. `makeCore`: another core for `a`.
+ * own and the other's inputs, a change of speed, a forced resync, a request for
+ * a desync dump, a lost connection with a new identity after it, and at last a
+ * server that starts over with a new room. `makeCore`: another core for `a`.
+ * `outage`: how long a's connection is lost, in ms.
  */
-async function playRoom(makeCore?: SimulationCoreFactory) {
+async function playRoom(makeCore?: SimulationCoreFactory, outage = 300) {
     const gameData = await getSyntheticGameData();
     const shipIds = [...(await gameData.ids).Ship].sort();
     const clock = new VirtualClock(1000, 4);
     const restore = await clock.install();
     const saved = { log: console.log, warn: console.warn, error: console.error };
-    console.log = console.warn = console.error = () => { };
+    const errors: string[] = [];
+    console.log = console.warn = () => { };
+    console.error = (...args) => { errors.push(args.map(String).join(' ')); };
     const server = new MockCommunicator('server');
     const members = new Map<string, MockCommunicator>();
     let archive: RoomArchive | undefined;
     const desyncs: number[] = [];
     const frames: SimulationFrame[] = [];
-    const relay = new RollbackRelay(server, {
-        roomSeed: 7,
-        baseline: () => archive!.latest,
-        freshBaseline: () => archive!.captureState(),
-        referenceHash: tick => archive!.hashAt(tick),
-        onDesync: ({ tick }) => desyncs.push(tick),
-    });
-    try {
+    let relay: RollbackRelay | undefined;
+    const openRoom = () => {
+        relay = new RollbackRelay(server, {
+            roomSeed: 7,
+            baseline: () => archive!.latest,
+            freshBaseline: () => archive!.captureState(),
+            referenceHash: tick => archive!.hashAt(tick),
+            onDesync: ({ tick }) => desyncs.push(tick),
+        });
         archive = new RoomArchive(relay, () => makeSystem(SYSTEM, gameData, 'node'),
             { autoUpdate: false, intervalTicks: 300, name: 'comparison' });
+    };
+    const closeRoom = () => {
+        archive?.close();
+        relay?.close();
+    };
+    try {
+        openRoom();
         const publish = () => server.peers.current.next(
             new Set(['server', ...members.keys()]));
         server.sendMessage = (message, destination) => {
@@ -103,9 +118,15 @@ async function playRoom(makeCore?: SimulationCoreFactory) {
             publish();
             const world = await makeSystem(SYSTEM, gameData, 'worker');
             world.resources.set(CommunicatorResource, comm);
+            // (The core plays on `world`; the host has another to go on with.)
+            const own = await makeSystem(SYSTEM, gameData, 'worker');
+            own.resources.set(CommunicatorResource, comm);
             const recorder = new FeedRecorder(comm, direct);
-            const host = recorder.watch(new SimulationBridgeHost(world, gameData, {
-                ...(uuid === 'a' && makeCore ? { makeCore } : {}),
+            const host = recorder.watch(new SimulationBridgeHost(own, gameData, {
+                ...(outage > 3000 ? { resyncJoinTimeoutMs: 500, resyncRetryMs: 100,
+                    resyncMaxAttempts: 3 } : {}),
+                makeCore: options => recorder.core(uuid === 'a' && makeCore
+                    ? makeCore(options) : new TypeScriptCore(world, gameData, options)),
                 directLink: {
                     received: direct,
                     send: bytes => {
@@ -130,6 +151,19 @@ async function playRoom(makeCore?: SimulationCoreFactory) {
             await completeEntity(world, ship);
             await host.addEntity(`ship ${uuid}`,
                 world.resources.get(SerializerResource)!.encode(ship));
+            if (uuid === 'a') {
+                const escort = makeShip(await gameData.data.Ship.get(shipIds[0]!));
+                escort.components.set(MultiplayerData, { owner: uuid });
+                escort.components.set(PlayerEscortComponent, {
+                    player: `ship ${uuid}`, parent: `ship ${uuid}`,
+                    provenance: 'hired', deal: NO_DEAL });
+                escort.components.set(FormationComponent, {
+                    leader: `ship ${uuid}`, slot: 0 });
+                escort.components.get(MovementStateComponent)!.position = new Position(x, 80);
+                await completeEntity(world, escort);
+                await host.addEntity(`escort ${uuid}`,
+                    world.resources.get(SerializerResource)!.encode(escort));
+            }
             await host.catchUpToRoomClock();
             let n = 0;
             const onFrame = () => {
@@ -152,6 +186,17 @@ async function playRoom(makeCore?: SimulationCoreFactory) {
         clock.at(1500, archiveTurn);
         type Player = Awaited<ReturnType<typeof enter>>;
         const players: { a?: Player, b?: Player } = {};
+        const drop = (player: Player) => {
+            members.delete(player.comm.uuid!);
+            player.comm.connected.next(false);
+            publish();
+        };
+        const comeBack = (player: Player, uuid: string) => {
+            player.comm.uuid = uuid;
+            members.set(uuid, player.comm);
+            publish();
+            player.comm.connected.next(true);
+        };
         const script: [number, () => void][] = [
             [0, () => { void enter('b', 120).then(b => { players.b = b; }); }],
             [1500, () => { void enter('a', -120).then(a => { players.a = a; }); }],
@@ -173,34 +218,41 @@ async function playRoom(makeCore?: SimulationCoreFactory) {
             [6200, () => {
                 players.a!.host.setSpeedVote(false, true);
             }],
-            [6800, () => {
-                players.a!.comm.connected.next(false);
-                members.delete('a');
-                publish();
-            }],
-            [7100, () => {
-                const { comm } = players.a!;
-                comm.uuid = 'a again';
-                members.set('a again', comm);
-                publish();
-                comm.connected.next(true);
-            }],
+            // Late enough that a shot of a tick already shown is played again.
+            ...[...Array(24).keys()].map((i): [number, () => void] =>
+                [5300 + i * 90, () => players.b!.host.controlEvents(
+                    [{ action: 'turnLeft', state: i % 2 ? false : 'start' }])]),
+            [4400, () => server.sendMessage(
+                wrapRollbackMessage({ kind: 'desyncDumpRequest' }), 'a')],
+            [6000, () => players.a!.host.resetSync()],
+            [6800, () => drop(players.a!)],
+            [6800 + outage, () => comeBack(players.a!, 'a again')],
+            ...outage > 3000 ? [] : [
+                [9300, () => {
+                    drop(players.a!);
+                    drop(players.b!);
+                    closeRoom();
+                }],
+                [9500, () => {
+                    openRoom();
+                    comeBack(players.a!, 'a at last');
+                    comeBack(players.b!, 'b at last');
+                }],
+            ] satisfies [number, () => void][],
         ];
         for (const [at, act] of script) {
             clock.at(1000 + at, act);
         }
-        await clock.run(1000 + DURATION_MS);
-        const { host, recorder } = players.a!;
+        await clock.run(1000 + DURATION_MS + (outage > 3000 ? outage : 0));
+        const { host, recorder, comm } = players.a!;
         const { feed } = recorder;
         // (A debugging aid: the room has no part in it.)
-        feed.entries.push({ at: clock.now, uuid: 'a again', kind: 'call',
+        feed.entries.push({ at: clock.now, uuid: comm.uuid, kind: 'call',
             method: 'rewind', args: [10] });
-        return { feed, frames, desyncs, status: host.status(),
-            refusal: host.coreRefusal, entities: host.entityHashes().entities
+        return { feed, frames, desyncs, errors, status: host.status(), entities: host.entityHashes().entities
                 .map(([uuid]) => uuid).sort() };
     } finally {
-        archive?.close();
-        relay.close();
+        closeRoom();
         Object.assign(console, saved);
         restore();
     }
@@ -211,21 +263,20 @@ describe('Two simulation cores under one bridge host', () => {
     let feed: HostFeed;
     let standard: HostTrace;
 
-    async function play(plant?: (core: SimulationCore) => SimulationCore,
+    const counted = (what: string) => standard.counts[what] ?? 0;
+    const ours = (uuids: string[]) => uuids.filter(uuid => /^(ship|escort) /.test(uuid));
+
+    async function play(plant?: (core: SimulationCore, options: CoreOptions) => SimulationCore,
         listener?: (options: CoreOptions) => CoreOptions['listener']) {
         const gameData = await getSyntheticGameData();
         const makeWorld = () => makeSystem(SYSTEM, gameData, 'worker');
-        // (A core of its own keeps to its own world.)
-        const other = await makeWorld();
         return await playFeed(feed, {
             makeWorld, gameData,
             ...(plant || listener ? {
                 makeCore: (world: World, options: CoreOptions) => {
-                    other.resources.set(CommunicatorResource,
-                        world.resources.get(CommunicatorResource)!);
-                    const core = new TypeScriptCore(other, gameData, {
+                    const core = new TypeScriptCore(world, gameData, {
                         ...options, listener: listener?.(options) ?? options.listener });
-                    return plant?.(core) ?? core;
+                    return plant?.(core, options) ?? core;
                 },
             } : {}),
         });
@@ -242,43 +293,183 @@ describe('Two simulation cores under one bridge host', () => {
         for (const what of ['step', 'frame', 'event', 'emitted', 'checkpoint',
             'restored', 'rollbackTo', 'fastForward', 'rewindTo', 'sent', 'sentDirect',
             'host:rollback', 'host:join', 'host:resync', 'host:directApplied',
-            'host:identityChanged', 'host:reinserted']) {
+            'host:identityChanged', 'host:reinserted',
+            // An event on a tick that is played again; a restarted room, with
+            // what the fleet takes off its old clock; a desync dump.
+            'unwanted', 'offOldClock', 'checkpoints', 'entityCount', 'stampsOf',
+            'captureOwnFleet', 'getInputs', 'died', 'staged', 'displayed']) {
             expect(counts[what] ?? 0).withContext(what).toBeGreaterThan(0);
         }
         expect(counts['step']).toBeGreaterThan(400);
         expect(counts['CONTRACT']).withContext(standard.rows
             .find(row => row.what === 'CONTRACT')?.value ?? '').toBeUndefined();
         expect(counts['threw']).toBeUndefined();
+        expect(room.desyncs).toEqual([]);
+        expect(ours(room.entities)).toEqual(['escort a', 'ship a', 'ship b']);
+    });
+
+    it('plays a feed as it was recorded', () => {
+        expect(counted('strayed')).toBe(0);
+        expect(strayed(feed, standard)).toBeUndefined();
+        // (And would say so.)
+        expect(strayed({ ...feed, sent: feed.sent.slice(0, 10)
+            .concat(feed.sent.slice(11)) }, standard)).toBeDefined();
     });
 
     it('finds the same core the same, whoever makes it', async () => {
         expect(firstDifference(standard, await play(core => core))).toBeUndefined();
     }, 60_000);
 
+    it('takes the events of a core that holds them until its frame', async () => {
+        type Event = Parameters<CoreOptions['listener']['event']>[0];
+        let held: Event[] = [];
+        let given = 0;
+        const trace = await play((core, options) => {
+            const back = (tick: number) => {
+                held = held.filter(event => event.tick === undefined || event.tick <= tick);
+            };
+            return withOverrides(core, {
+                rollbackTo: (tick: number) => { back(tick); return core.rollbackTo(tick); },
+                rewindTo: (tick: number) => { back(tick); return core.rewindTo(tick); },
+                restoreGenesis: () => { held = []; core.restoreGenesis(); },
+                fastForward: async (tick: number, yieldEvery?: number) => {
+                    await core.fastForward(tick, yieldEvery);
+                    held = [];
+                },
+                frame: () => {
+                    for (const event of held.splice(0)) {
+                        given++;
+                        options.listener.event(event);
+                    }
+                    return core.frame();
+                },
+            });
+        }, ({ listener }) => ({ ...listener,
+            wantsEvents: tick => listener.wantsEvents(tick),
+            event: event => { held.push(event); } }));
+        expect(given).toBeGreaterThan(10);
+        expect(trace.counts['event']).toBe(standard.counts['event']);
+        expect(firstDifference(standard, trace)).toBeUndefined();
+    }, 60_000);
+
     // ---- Each planted fault is found.
 
+    /** Faults of a core's answers: what is wrong with it, and in which row it
+     * must show. `hit` is to be called when the fault happens. */
+    const FAULTS: Record<string, [RegExp, (core: SimulationCore, hit: () => void) =>
+        Partial<Record<keyof SimulationCore, unknown>>]> = {
+        'the parts of a digest': [/^row \d+: \w+ at tick 300 /, (core, hit) => ({
+            hashes: () => {
+                const hashes = core.hashes();
+                if (core.tick !== 300) { return hashes; }
+                hit();
+                return { ...hashes, entities: hashes.entities.slice(1) };
+            } })],
+        'the time outside frames': [/: time /, (core, hit) => {
+            let framed = false;
+            return {
+                frame: () => { framed = true; return core.frame(); },
+                time: { get: () => {
+                    const { time } = core;
+                    if (framed) { framed = false; return time; }
+                    hit();
+                    return time && { ...time, time: time.time + 5000 };
+                } } };
+        }],
+        'when a captured ship left': [/: captureOwnFleet /, (core, hit) => ({
+            captureOwnFleet: (ids: ReadonlySet<string>) => new Map([...core.captureOwnFleet(ids)]
+                .map(([uuid, ship]) => {
+                    hit();
+                    return [uuid, { ...ship, leftAt: ship.leftAt! + 5000 }];
+                })) })],
+        'a ship that is not captured': [/: captureOwnFleet /, (core, hit) => ({
+            captureOwnFleet: (ids: ReadonlySet<string>) => {
+                hit();
+                return new Map([...core.captureOwnFleet(ids)].slice(1));
+            } })],
+        'the stamps of an entity': [/: stampsOf /, (core, hit) => ({
+            stampsOf: (uuid: string) => {
+                if (core.stampsOf(uuid)) { hit(); }
+                return undefined;
+            } })],
+        'a copy of the records': [/CONTRACT .*getInputs/, (core, hit) => ({
+            getInputs: (tick: number) => {
+                const records = core.getInputs(tick);
+                if (records) { hit(); }
+                return records && [...records];
+            } })],
+        'full frames that are none': [/: (frame|displayed) /, (_core, hit) => ({
+            resetFrames: hit })],
+        'an old state for a checkpoint': [/: checkpoints /, (core, hit) => ({
+            checkpoints: () => {
+                const all = core.checkpoints();
+                if (all.length > 1) { hit(); }
+                return all.map(pinned => ({ ...pinned, encode: all[0]!.encode }));
+            } })],
+        'a checkpoint state that is missing': [/: checkpoints /, (core, hit) => ({
+            checkpoints: () => { hit(); return core.checkpoints().slice(1); } })],
+        'the number of entities': [/: (entityCount|restored) /, (core, hit) => ({
+            entityCount: { get: () => { hit(); return core.entityCount + 1; } } })],
+        'the id of the system': [/^row 0: core /, (_core, hit) => ({
+            systemId: { get: () => { hit(); return 'nova:999'; } } })],
+        'the order of the systems': [/^row 0: core /, (_core, hit) => ({
+            systemOrder: { get: () => { hit(); return 'other'; } } })],
+        'what the display has': [/: displayed /, (core, hit) => ({
+            displayed: () => { hit(); return core.displayed().slice(1); } })],
+        'the reach of the ring': [/: (restored|step|rollbackTo|fastForward) /, (core, hit) => ({
+            earliestTick: { get: () => { hit(); return core.earliestTick + 1; } } })],
+        'an entity off its old clock': [/: offOldClock /, (core, hit) => {
+            const { staging } = core;
+            return { staging: { baseline: staging.baseline.bind(staging),
+                records: staging.records.bind(staging),
+                entities: staging.entities.bind(staging),
+                npcs: staging.npcs.bind(staging),
+                offOldClock: (entity: unknown) => { hit(); return entity; } } };
+        }],
+    };
+    for (const [what, [where, fault]] of Object.entries(FAULTS)) {
+        it(`finds a fault in ${what}`, async () => {
+            let hits = 0;
+            const trace = await play(core =>
+                withOverrides(core, fault(core, () => { hits++; })));
+            expect(hits).toBeGreaterThan(0);
+            expect(firstDifference(standard, trace)).toMatch(where);
+        }, 60_000);
+    }
+
+    it('finds the events of a tick that is played again', async () => {
+        let hits = 0;
+        const trace = await play(undefined, ({ listener }) => ({ ...listener,
+            wantsEvents: tick => {
+                if (!listener.wantsEvents(tick)) { hits++; }
+                return true;
+            } }));
+        expect(hits).toBeGreaterThan(0);
+        expect(firstDifference(standard, trace)).toBeDefined();
+    }, 60_000);
+
+    /** The tick of an event that the display is shown in mid-play. */
+    function shownEventTick() {
+        const events = standard.rows.filter(row => row.what === 'event');
+        return (JSON.parse(events[events.length >> 1]!.value) as { tick: number }).tick;
+    }
+
     it('finds one event that is lost', async () => {
-        let n = 0;
-        const trace = await play(undefined, ({ listener }) => ({
-            ...listener,
-            wantsEvents: tick => listener.wantsEvents(tick),
+        const at = shownEventTick();
+        const trace = await play(undefined, ({ listener }) => ({ ...listener,
             event: event => {
-                if (++n !== 40) {
+                if (event.tick !== at) {
                     listener.event(event);
                 }
-            },
-        }));
-        expect(n).toBeGreaterThan(40);
+            } }));
         expect(firstDifference(standard, trace)).toBeDefined();
     }, 60_000);
 
     it('finds an event with another tick', async () => {
-        let n = 0;
-        const trace = await play(undefined, ({ listener }) => ({
-            ...listener,
-            event: event => listener.event(++n === 40
-                ? { ...event, tick: event.tick! + 1 } : event),
-        }));
+        const at = shownEventTick();
+        const trace = await play(undefined, ({ listener }) => ({ ...listener,
+            event: event => listener.event(event.tick === at
+                ? { ...event, tick: event.tick - 1 } : event) }));
         expect(firstDifference(standard, trace)).toBeDefined();
     }, 60_000);
 
@@ -328,30 +519,41 @@ describe('Two simulation cores under one bridge host', () => {
 
     // ---- A core that cannot go on.
 
-    for (const inJoin of [false, true]) {
-        it('goes back into the room on the TypeScript core when another cannot go on, '
-            + (inJoin ? 'in its join' : 'in mid-play'), async () => {
-            // From this tick on it plays nothing any more.
-            const LAST = 280;
-            const reason = 'it does not know this weapon';
+    const REASON = 'it does not know this weapon';
+    const REFUSALS: Record<string, {
+        /** The call that refuses, and from when on (the room's clock, ms). */
+        call: 'step' | 'rollbackTo' | 'fastForward' | 'restoreBaseline', at: number,
+        outage?: number, inJoin?: boolean,
+    }> = {
+        'in mid-play': { call: 'step', at: 6300 },
+        'in the middle of a rollback': { call: 'rollbackTo', at: 6300 },
+        'in its join': { call: 'fastForward', at: 0, inJoin: true },
+        'as it takes the state of its join': { call: 'restoreBaseline', at: 0, inJoin: true },
+        'in a resync': { call: 'fastForward', at: 5400 },
+        // (The host tries three times, half a second each.)
+        'while its connection is down for longer than all attempts take':
+            { call: 'step', at: 8300, outage: 6000 },
+        'just before its connection goes down': { call: 'step', at: 7780, outage: 6000 },
+    };
+    for (const [when, { call, at, outage, inJoin }] of Object.entries(REFUSALS)) {
+        it(`goes back into the room on the TypeScript core when another cannot go on, ${when}`,
+            async () => {
             const gameData = await getSyntheticGameData();
             const other = await makeSystem(SYSTEM, gameData, 'worker');
             other.resources.set(CommunicatorResource, new MockCommunicator('a'));
-            let refused = false;
-            let asked = 0;
-            let ghost = 0;
+            let refused = false, closed = 0, asked = 0, ghost = 0;
             const back = await playRoom(options => {
                 const core = new TypeScriptCore(other, gameData, options);
-                const plays = <Args extends unknown[], Result>(
-                    act: (...args: Args) => Result, no: Result) =>
-                    (...args: Args) => {
-                        if (refused || core.tick >= LAST) {
-                            refused = true;
-                            asked++;
-                            return no;
+                const play = (name: keyof SimulationCore, refuse: (tick: number) => unknown) =>
+                    (...args: unknown[]): unknown => {
+                        if (closed) { asked++; }
+                        if (refused || (name === call && performance.now() >= at)) {
+                            return refuse(args[0] as number);
                         }
-                        return act(...args);
+                        return (core[name] as (...args: unknown[]) => unknown)
+                            .apply(core, args);
                     };
+                const refuse = () => { refused = true; };
                 return withOverrides(core, {
                     // One that no other core has: the display must lose it.
                     frame: () => {
@@ -360,32 +562,52 @@ describe('Two simulation cores under one bridge host', () => {
                             added: [...frame.added, ['ghost', { components: [] }]] };
                     },
                     displayed: () => [...core.displayed(), ...ghost ? ['ghost'] : []],
-                    refusal: { get: () => refused ? reason : undefined },
-                    ...(inJoin ? { fastForward: () => {
-                        refused = true;
-                        asked++;
-                        return Promise.resolve();
-                    } } : {}),
-                    step: plays(() => core.step(), undefined),
-                    rollbackTo: plays((tick: number) => core.rollbackTo(tick), false),
+                    refusal: { get: () => refused ? REASON : undefined },
+                    close: () => { closed++; core.close(); },
+                    fastForward: play('fastForward', () => { refuse(); return Promise.resolve(); }),
+                    restoreBaseline: play('restoreBaseline', refuse),
+                    restoreGenesis: play('restoreGenesis', refuse),
+                    step: play('step', () => {
+                        if (!refused) {
+                            // An event of the tick that it cannot finish.
+                            options.listener.event({ name: 'void', data: {},
+                                tick: core.tick + 1 });
+                        }
+                        refuse();
+                    }),
+                    // (It stays at the tick it got to.)
+                    rollbackTo: play('rollbackTo', tick => {
+                        if (!refused) { core.rewindTo(tick); }
+                        refuse();
+                        return false;
+                    }),
                 });
-            });
-            // Nothing more is asked of it.
-            expect(asked).toBeLessThanOrEqual(inJoin ? 4 : 1);
-            expect(back.refusal).toBe(reason);
-            expect(back.status.rollbackEvents!['coreRefused']).toBe(1);
-            // One resync more than without (a join goes on by itself), and the
-            // room agrees with it.
-            expect(back.status.rollbackEvents!['resync'])
-                .toBe(room.status.rollbackEvents!['resync']! + (inJoin ? 0 : 1));
+            }, outage);
+            const { rollbackEvents, coreRefusal, resyncFailed } = back.status;
+            const events = rollbackEvents!;
+            expect(resyncFailed).toBeUndefined();
+            expect(coreRefusal).toBe(REASON);
+            expect(events['coreRefused']).toBe(1);
+            expect([closed, asked]).toEqual([1, 0]);
+            // No failure of the room's, and not one too old to roll back to.
+            expect(events['joinRetry']).toBeUndefined();
+            expect(events['rollbackTooOld']).toBeUndefined();
+            if (!outage) {
+                expect(events['resyncRetry']).toBeUndefined();
+                // One resync more than without (a join or resync that was
+                // under way goes on by itself).
+                expect(events['resync']).toBe(room.status.rollbackEvents!['resync']!
+                    + (call === 'fastForward' || inJoin ? 0 : 1));
+            }
+            expect(back.errors.filter(error => /Join reconstruction|Resync reconstruction/
+                .test(error))).toEqual([]);
+            // It is in the room, which agrees with it, with all its ships.
             expect(back.status.joined).toBeTrue();
             expect(back.status.desyncCount).toBe(0);
             expect(back.desyncs).toEqual([]);
-            const ships = (uuids: string[]) => uuids.filter(uuid => uuid.startsWith('ship '));
-            expect(ships(back.entities)).toEqual(['ship a', 'ship b']);
-            expect(ships(room.entities)).toEqual(['ship a', 'ship b']);
+            expect(ours(back.entities)).toEqual(['escort a', 'ship a', 'ship b']);
             // The display has what the simulation has, and nothing that only
-            // the first core had.
+            // the first core had: neither an entity nor an event.
             const shown = new Set<string>();
             for (const frame of back.frames) {
                 for (const [uuid] of frame.added) { shown.add(uuid); }
@@ -395,10 +617,92 @@ describe('Two simulation cores under one bridge host', () => {
                 for (const uuid of frame.removed) {
                     expect(shown.delete(uuid)).withContext(uuid).toBeTrue();
                 }
+                expect(frame.events.filter(({ name }) => name === 'void')).toEqual([]);
             }
             expect(ghost > 0).toBe(!inJoin);
             expect([...shown].filter(uuid => !back.entities.includes(uuid)))
                 .toEqual([]);
         }, 60_000);
     }
+
+    // ---- Which core a host may have.
+
+    async function hostWorlds() {
+        const gameData = await getSyntheticGameData();
+        const make = () => makeSystem(SYSTEM, gameData, 'worker');
+        return { gameData, world: await make(), other: await make() };
+    }
+
+    it('takes no other core than the standard one without a room', async () => {
+        const { gameData, world, other } = await hostWorlds();
+        expect(() => new SimulationBridgeHost(world, gameData, {
+            makeCore: options => new TypeScriptCore(other, gameData, options),
+        })).toThrowError(/Without a room/);
+    });
+
+    it('plays on the standard core when there turns out to be no room to join', async () => {
+        const { gameData, world, other } = await hostWorlds();
+        const alone = new MockCommunicator('a');
+        alone.servers.next(new Set());
+        world.resources.set(CommunicatorResource, alone);
+        let closed = 0;
+        const host = new SimulationBridgeHost(world, gameData, {
+            makeCore: options => withOverrides(
+                new TypeScriptCore(other, gameData, options),
+                { close: () => { closed++; } }),
+        });
+        expect(await host.joinRoom(20)).toBeFalse();
+        expect(closed).toBe(1);
+        host.step(3);
+        expect(world.resources.get(TimeResource)!.frame).toBe(3);
+        expect(other.resources.get(TimeResource)!.frame).toBe(0);
+        expect(host.status().coreRefusal).toBeUndefined();
+    });
+
+    it('shows nothing of a refused join when the room is gone after it', async () => {
+        const { gameData, world, other } = await hostWorlds();
+        const comm = new MockCommunicator('a');
+        world.resources.set(CommunicatorResource, comm);
+        other.resources.set(CommunicatorResource, comm);
+        comm.sendMessage = message => {
+            const rollback = unwrapRollbackMessage(message);
+            if (rollback?.kind === 'joinRequest') {
+                comm.messages.next({ source: 'server', message: wrapRollbackMessage({
+                    kind: 'catchUp', request: rollback.request, tick: 2, settled: 0,
+                    timeline: 'a room', records: [] }) });
+            }
+        };
+        let refused = false;
+        const host = new SimulationBridgeHost(world, gameData, {
+            makeCore: options => withOverrides(new TypeScriptCore(other, gameData, options), {
+                refusal: { get: () => refused ? REASON : undefined },
+                fastForward: () => {
+                    options.listener.event({ name: 'void', data: {}, tick: 1 });
+                    refused = true;
+                    comm.servers.next(new Set());
+                    return Promise.resolve();
+                },
+            }),
+        });
+        expect(await host.joinRoom(20)).toBeFalse();
+        expect(refused).toBeTrue();
+        expect(host.status().coreRefusal).toBe(REASON);
+        const { frame } = host.stepAndSnapshot(1);
+        expect(frame.events.filter(({ name }) => name === 'void')).toEqual([]);
+        expect(world.resources.get(TimeResource)!.frame).toBe(1);
+    });
+
+    it('lets no other core play on the world that the standard one would take over', async () => {
+        const { gameData, world, other } = await hostWorlds();
+        const comm = new MockCommunicator('a');
+        world.resources.set(CommunicatorResource, comm);
+        other.resources.set(CommunicatorResource, comm);
+        expect(() => new SimulationBridgeHost(world, gameData, {
+            makeCore: options => new TypeScriptCore(world, gameData, options),
+        })).toThrowError(/another core has it/);
+        other.step();
+        expect(() => new SimulationBridgeHost(other, gameData, {
+            makeCore: options => new TypeScriptCore(world, gameData, options),
+        })).toThrowError(/at tick 1/);
+    });
 });

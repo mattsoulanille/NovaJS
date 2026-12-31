@@ -15,7 +15,8 @@
 //   (--cores gives what each player got once more to two bridge hosts, one on
 //   each simulation core, and compares all they do (core_comparison.ts): the
 //   TypeScript core with itself, or with --cores=<module.mjs> with the one that
-//   its makeCore(world, options, gameData) makes)
+//   its makeCore(world, options, gameData) makes, on a world of its own; the
+//   module exports givesStates = false if that core has no checkpoint states)
 //
 // Three seeds in four also give the players DIRECT CONNECTIONS (#420,
 // communication/direct_inputs.ts; --direct=on gives them to all, off to
@@ -743,15 +744,21 @@ async function runScenario(scenario, { mutate } = {}) {
         if (session.left) { return; }
         session.world = world;
         world.resources.set(CommunicatorResource, session.comm);
+        // (The recorded host plays on `world` too, by a core that it is given;
+        // what it would go on with, if that could not, is another.)
+        const hostWorld = comparison
+            ? await makeSystem('nova:128', gameData, 'worker') : world;
+        if (session.left) { return; }
+        hostWorld.resources.set(CommunicatorResource, session.comm);
         const recorder = comparison && new comparison.FeedRecorder(session.comm,
-            scenario.direct ? session.direct : undefined);
-        const made = new SimulationBridgeHost(world, data, {
+            scenario.direct ? session.direct : undefined, clock.zeroTimerMs);
+        const made = new SimulationBridgeHost(hostWorld, data, {
             ...(scenario.direct ? { directLink: {
                 send: bytes => sendDirect(session, bytes),
                 received: session.direct,
             } } : {}),
-            ...(comparison ? { makeCore: options => comparison.holdToSettled(
-                new comparison.TypeScriptCore(world, data, options),
+            ...(recorder ? { makeCore: options => comparison.holdToSettled(
+                recorder.core(new comparison.TypeScriptCore(world, data, options)),
                 what => fail('coreContract', `${uuid} ${what}`)) } : {}),
         });
         const host = session.host = recorder ? recorder.watch(made) : made;
@@ -1196,16 +1203,25 @@ async function runScenario(scenario, { mutate } = {}) {
 /** What each player of a run was given, on two cores (--cores). */
 async function compareCores({ failures, feeds = [] }) {
     const gameData = await getSyntheticGameData();
-    const other = typeof args.cores === 'string'
-        ? (await import(pathToFileURL(path.resolve(args.cores)).href)).makeCore : undefined;
-    let ticks = 0, frames = 0, events = 0;
+    const module = typeof args.cores === 'string'
+        ? await import(pathToFileURL(path.resolve(args.cores)).href) : {};
+    let ticks = 0, frames = 0, events = 0, exact = 0;
     for (const { uuid, feed } of feeds) {
+        // Half way, what no room asks for by itself: every entity in full, and
+        // the states of the last checkpoints.
+        const middle = feed.entries.length >> 1;
+        const { at, uuid: id } = feed.entries[middle] ?? { at: feed.start };
+        feed.entries.splice(middle, 0,
+            { at, uuid: id, kind: 'call', method: 'resetSync', args: [] },
+            { at, uuid: id, kind: 'message', source: 'server',
+                message: wrapRollbackMessage({ kind: 'desyncDumpRequest' }) });
         const play = makeCore => comparison.playFeed(feed, {
             makeWorld: () => makeSystem('nova:128', gameData, 'worker'), gameData,
+            states: module.givesStates !== false,
             ...(makeCore ? { makeCore: (world, options) =>
                 makeCore(world, options, gameData) } : {}),
         });
-        const a = await play(), b = await play(other);
+        const a = await play(), b = await play(module.makeCore);
         ticks += a.counts.step ?? 0;
         frames += a.counts.frame ?? 0;
         events += a.counts.event ?? 0;
@@ -1213,12 +1229,21 @@ async function compareCores({ failures, feeds = [] }) {
         if (difference) {
             failures.push({ kind: 'coresDiffer', detail: `${uuid} ${difference}` });
         }
-        if (a.counts.CONTRACT) {
-            failures.push({ kind: 'coreContract', detail: `${uuid} played again` });
+        for (const { counts, rows } of [a, b]) {
+            if (counts.CONTRACT) {
+                failures.push({ kind: 'coreContract', detail: `${uuid} played again: `
+                    + rows.find(row => row.what === 'CONTRACT').value });
+            }
+        }
+        const stray = comparison.strayed(feed, a);
+        if (stray) {
+            real.log(`   cores: ${uuid} did not play as recorded: ${stray}`);
+        } else {
+            exact++;
         }
     }
     real.log(`   cores: ${feeds.length} players, ${ticks} ticks, ${frames} frames, `
-        + `${events} events compared`);
+        + `${events} events compared, ${exact} as recorded`);
 }
 
 function logDigest(logged) {

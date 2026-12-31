@@ -65,6 +65,24 @@ function serializerOf(world: World) {
     return serializer;
 }
 
+/** Worlds that a core has been made on. */
+const taken = new WeakSet<World>();
+
+/**
+ * Throws unless `world` can still become what a room's log is played on: at
+ * tick 0, and never given to a core, which would have played on it (it may
+ * have gone back to tick 0 since). For the world that a host with another
+ * core keeps to go on with.
+ */
+export function assertUnplayed(world: World) {
+    const frame = world.resources.get(TimeResource)?.frame ?? 0;
+    if (taken.has(world) || frame !== 0) {
+        throw new Error('The world that the standard simulation core would take '
+            + 'over on is not at its genesis: '
+            + (taken.has(world) ? 'another core has it' : `it is at tick ${frame}`));
+    }
+}
+
 /**
  * The simulation in TypeScript (simulation_core.ts): a World at its genesis,
  * driven by a RollbackSimulation.
@@ -104,6 +122,7 @@ export class TypeScriptCore implements SimulationCore {
     constructor(private readonly world: World,
         simulationGameData: SimulationGameDataInterface,
         { listener, capacity, packProjectiles }: CoreOptions) {
+        taken.add(world);
         this.listener = listener;
         this.capacity = capacity;
         this.staging = new TypeScriptStaging(world, simulationGameData);
@@ -347,6 +366,10 @@ export class TypeScriptCore implements SimulationCore {
 
     displayed() {
         return this.frameEncoder.sentUuids();
+    }
+
+    close() {
+        // (Nothing but memory of its own, which goes with it.)
     }
 }
 
