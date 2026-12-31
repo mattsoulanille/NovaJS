@@ -78,6 +78,16 @@ export interface RoomSpeedStatus {
 }
 
 /**
+ * The simulation engine that the host started the system with could not go on
+ * (simulation_core.ts SimulationCore.refusal): `reason` is for the player.
+ * `back`: the room is joined again on the standard one, or was lost with it.
+ */
+export interface EngineLeft {
+    reason: string;
+    back: boolean;
+}
+
+/**
  * A delta frame. Entities absent from `added`, `changed`, and `removed`
  * are unchanged since the previous snapshot from the same host.
  */
@@ -102,6 +112,12 @@ export interface SimulationFrame {
      * `packedProjectiles`, so the codec below does not name it.
      */
     timeline?: string;
+    /**
+     * Set on every frame from when the engine could not go on to the first
+     * with the state of the standard one, which has `back`
+     * (client/engine_switch.ts). Worker to page only, like `timeline`.
+     */
+    engineLeft?: EngineLeft;
     /**
      * Set on exactly one frame: the first after the host's desync
      * recovery ran out of attempts (#333), or its identity recovery after

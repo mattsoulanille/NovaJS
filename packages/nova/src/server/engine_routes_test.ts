@@ -13,7 +13,7 @@ import { EngineManifest, engineMisfit, engineNeeds } from '../rust_engine/engine
 import { fetchEngine } from '../rust_engine/fetch_engine.js';
 import { makeGameTables } from '../rust_engine/game_tables.js';
 import { alteredGameData } from '../test_support/altered_game_data.js';
-import { registerEngineRoutes } from './engine_routes.js';
+import { engineLogLine, registerEngineRoutes } from './engine_routes.js';
 import { setupRoutes } from './setup_routes.js';
 
 async function listen(app: express.Express) {
@@ -279,5 +279,25 @@ describe('the routes of the Rust engine', () => {
 
     it('know the sources that lie beside this build', () => {
         expect(ENGINE_SOURCES).toMatch(/^[0-9a-f]{32}$/);
+    });
+});
+
+describe('the server\'s log line about the Rust engine', () => {
+    it('says why there is none, or which one there is', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-line-'));
+        try {
+            expect(await engineLogLine(dir)).toBe('No Rust engine: this server was built without the Rust engine');
+            const needs = { sources: 's', systems: 'o' };
+            fs.writeFileSync(path.join(dir, 'engine.json'), JSON.stringify(
+                { ...needs, file: 'engine-01.wasm', bytes: 1, sha256: 'a', rustc: '1' }));
+            expect(await engineLogLine(dir, () => Promise.resolve(needs)))
+                .toBe('Rust engine: engine-01.wasm, for pages with ?engine=rust or ?engine=both');
+            expect(await engineLogLine(dir, () => Promise.resolve({ ...needs, systems: 'p' })))
+                .toBe('No Rust engine: the Rust engine runs other systems than this build');
+            expect(await engineLogLine(dir, () => Promise.reject(new Error('x'))))
+                .toBe('No Rust engine: Error: x');
+        } finally {
+            fs.rmSync(dir, { recursive: true });
+        }
     });
 });

@@ -769,6 +769,9 @@ export class FramePump {
                 if (liveSystem(runtime.state.state) !== live) {
                     return;
                 }
+                if (frame.engineLeft) {
+                    runtime.engine?.coreLeft(frame.engineLeft, live.world);
+                }
                 if (frame.resyncFailed) {
                     // The host's desync recovery gave up and it is frozen
                     // for good (#333): save, freeze, offer a reload. The
@@ -884,8 +887,12 @@ export class FramePump {
         this.msPerStep = undefined;
         this.lastPumpTime = frameTime;
         this.liveSince = frameTime;
+        this.runtime.engine?.live(live.world);
         try {
             for (const frame of live.entryFrames ?? []) {
+                if (frame.engineLeft) {
+                    this.runtime.engine?.coreLeft(frame.engineLeft, live.world);
+                }
                 if (frame.resyncFailed) {
                     onResyncFailed(this.runtime, live);
                     return;

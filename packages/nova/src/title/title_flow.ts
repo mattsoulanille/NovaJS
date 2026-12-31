@@ -22,6 +22,7 @@ import {
     canEnterGame, canExitToTitle, ClientState, closeRollback, closeTitleDialog,
     openRollback, openTitleDialog, TitleDialog,
 } from '../client/client_state.js';
+import { downloadText } from '../client/download_text.js';
 import { displayPlayerJumping } from '../client/frame_pump.js';
 import {
     isLegalRecordsUnavailableError, LEGAL_RECORDS_UNAVAILABLE_NOTICE,
@@ -116,19 +117,6 @@ export interface TitleHost {
 }
 
 /** Saves `text` to the player's downloads as `filename`. */
-function downloadText(text: string, filename: string): void {
-    const blob = new Blob([text], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    // Give the click a turn to start the download before revoking.
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
 /**
  * The game-data lookups an ORIGINAL EV Nova pilot import needs
  * (title/original_pilot_import.ts): resource existence by global id,
