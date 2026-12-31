@@ -70,13 +70,15 @@ pub fn load_weapon(comps: &serde_json::Map<String, Value>, name: &str, uuid: Uui
     data: &mut Data) -> Result<ShipParts, String> {
     let mut parts = ShipParts::EMPTY;
     let planet = planet.ok_or_else(|| format!("unsupported: {} is armed but no planet", name))?;
-    let anim = comps.get("AnimationComponent")
+    // (Before the room's first step it has neither this nor a WeaponsComponent. Nothing asks for them until they are there.)
+    let stepped = comps.contains_key("ProjectileFireTime");
+    let anim = comps.get("AnimationComponent").or_else(|| comps.get("PlanetData").map(|d| &d["animation"]).filter(|a| !stepped && a.is_object()))
         .ok_or_else(|| format!("{}: an armed stellar without AnimationComponent", name))?;
     let all = Value::Object(comps.clone());
     crate::intake::check_owned(&all)?;
     crate::scene::parse_weapons(&all, name, data, &mut parts, true)?;
     let ws = parts.state_in(&data.spill).map(|ws| ws.to_vec()).ok_or_else(|| format!("{}: WeaponsComponent without WeaponsState", name))?;
-    if parts.weapons_local.is_none() {
+    if stepped && parts.weapons_local.is_none() {
         return Err(format!("{}: WeaponsState without WeaponsComponent", name));
     }
     for s in &ws {
