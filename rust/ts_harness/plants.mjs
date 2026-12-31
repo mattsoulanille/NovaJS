@@ -128,7 +128,7 @@ const PLANTS = [
     [4, , 'sim/src/collision/template.rs', '> t.frames.len() {', '> t.frames.len()) {'],
     [6, 'the id after the last one panics', 'sim/src/world.rs', 'n.wrapping_add(1)',
         'if crate::plant(6) { n.checked_add(1).expect("an id") } else { n.wrapping_add(1) }', ROOMS('a_room_that_runs')],
-    [7, 'numbers of any size', 'sim/src/intake.rs', 'if !(x == 0.0', 'if !crate::plant(7) && !(x == 0.0', BROKEN],
+    [7, 'numbers of any size', 'sim/src/intake.rs', 'unwrap_or(f64::NAN).abs();', 'unwrap_or(f64::NAN).abs() * if crate::plant(7) { 0.0 } else { 1.0 };', BROKEN],
     [8, 'target indices past the ships', 'sim/src/inputs.rs', '            if let Some(i) = f.iter().find(|i| i.target >= 0',
         '            if crate::plant(8) {\n                continue;\n            }\n            if let Some(i) = f.iter().find(|i| i.target >= 0', BROKEN],
     [8, , 'sim/src/inputs.rs', 'and_then(|t| ships.get(t).copied())', 'and_then(|t| if crate::plant(8) { Some(ships[t]) } else { ships.get(t).copied() })'],
@@ -782,6 +782,8 @@ const PLANTS = [
     [649, `a ship that comes in the middle of its burn flies by another speed`, 'sim/src/systems/travel.rs', `                mp.max_velocity = JUMP_BASE_SPEED;`, `                mp.max_velocity = if crate::plant(649) { 1400.0 } else { JUMP_BASE_SPEED };`, DERIVE('arrive_mid_burn')],
     [650, `a jump that ends in the first step here costs nothing`, 'sim/src/systems/travel.rs', `f.current - crate::systems::player::nav::FUEL_PER_JUMP);`, `f.current - if crate::plant(650) { 0.0 } else { crate::systems::player::nav::FUEL_PER_JUMP });`, DERIVE('arrive_mid_burn')],
     [651, `a gun that fires in the ship's first step notes another time`, 'sim/src/systems/weapons.rs', `                wl[k].last_shot = Some(shot);`, `                if crate::plant(651) { wl[k].last_fired -= 1.0; }\n                wl[k].last_shot = Some(shot);`, DERIVE('arrive_mid_burn')],
+    [652, `a beam without width meets all that its circle holds and SAT calls touching`, 'sim/src/collision/find.rs', `            HullShape::Beam { .. } | HullShape::Square { .. } if !matches!(`, `            HullShape::Beam { .. } | HullShape::Square { .. } if !crate::plant(652) && !matches!(`, UNIT('a_circle_straight_beside_a_beam_without_width')],
+    [653, `a number may be too small: a ship that has braked keeps its room from being loaded`, 'sim/src/intake.rs', `if !(x <= MAX_NUMBER) {`, `if !(x <= MAX_NUMBER) || crate::plant(653) && x > 0.0 && x < 1e-60 {`, SCENE('least_speed')],
     [450, `a baseline beside a genesis is taken`, 'sim/src/scene.rs', `    if let Some(k) = twice {`, `    if let Some(k) = twice.filter(|_| !crate::plant(450)) {`, REFUSED('a_baseline_and_a_genesis')],
 ];
 

@@ -33,7 +33,7 @@
 #               room (weapon_refusals.mjs, the normal build); the texts that the display is told of a joiner's room (display_texts.mjs, the normal build, which has the bridge; also of every
 #               joiner below), what one holds that follows a room which goes back and frees (display_follow.mjs), and each frame against TS's own encoder (bench/bridge/check.mjs); a late joiner around the tick in which a pilot moves over into a prize
 #               (small_room.mjs --moved, played by replay_rooms.mjs from its start and from each of TS's baselines, the normal build);
-#               late joiners at 3 ticks, drawn by the seed, of the four scenes of JOINED below and of four that the seed draws, each alone and all
+#               late joiners at 3 ticks, drawn by the seed, of the five scenes of JOINED below and of four that the seed draws, each alone and all
 #               of a scene together (scene_baselines.mjs, the normal build); the same of three scenes that the seed draws, at each moment of flying.mjs that they have
 #               (a shot fired, split, about to hit, its firer gone ...); one engine and one display kept over many rooms, a display without a message for a while
 #               (kept_rooms.mjs, display_gap.mjs); each wëap of the synthetic set, odd shapes, records and data files with random values (odd_data below); ships that lose their id to one that the room makes (take_ids.mjs, the scenes of TAKEN)
@@ -52,8 +52,8 @@ ALWAYS=('16241 ALL_FLAGS=1 40 900 --lists' '39401 ALL_FLAGS= 40 600 --tiny-lists
 # A saved person's booty, a room that counts its ids anew, a person captured, a bay that is unmounted.
 export TAKEN='scenes/player_bays.json scenes/escort_carrier_dies.json scenes/player_exclusive.json scenes/pilot_derelicts.json'
 # (Stellars and guns, a fleet and a mission's ships, a person, a capture, a hulk, a jump in the first ticks, rocks.)
-export FRESH_ONES='mission_many_ships escort_carrier_dies person_saved capture_contest stellar_pd mission_jump_in pilot_derelicts accept_of_anything'
-export JOINED='scenes/person_saved.json scenes/ids_come_round.json scenes/person_captured.json scenes/bay_unmounted.json'
+export FRESH_ONES='mission_many_ships escort_carrier_dies person_saved capture_contest stellar_pd mission_jump_in pilot_derelicts beam_point'
+export JOINED='scenes/person_saved.json scenes/ids_come_round.json scenes/person_captured.json scenes/bay_unmounted.json scenes/least_speed.json'
 JOBS=12 SEED=9400 TESTS=1 SCENES=1 SOAKS=1 HARNESS=1 DEBUG= NAMES=()
 export OUT="${TINY_OUT:-$RUST/out/tiny}" REF=
 while [ $# -gt 0 ]; do

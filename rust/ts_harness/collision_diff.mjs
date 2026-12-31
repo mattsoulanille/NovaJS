@@ -12,7 +12,7 @@
 // less than 0.00001 px the engines may differ, and no data has one below 1 px:
 // short_edge.mjs, NO_PANIC.md); and places where the broad phases might part: an extent on a
 // border of their cells (64 or 128 px) or up to 2e-6 beside it, two hulls just
-// touching, the edge of the world. --negative: --shapes, and circles
+// touching, one at a beam's end or straight beside it; the edge of the world. --negative: --shapes, and circles
 // and beams below 0, which a data file can say too.
 //
 // Builds reproducible random situations from the synthetic set's real hulls
@@ -175,11 +175,29 @@ function toBorder(col, other) {
     col.y = p.y;
 }
 
+/**
+ * Puts `other` at an end of the beam `col`: beyond it and nearly touching, or straight beside it, as near or far as the beam is long; and turns it nearly along the beam or across.
+ * (Straight beside the end of one without width SAT has two edges, each of which can leave it to the other by a rounding, and calls a circle touching that is far off.)
+ */
+function toEnd(col, other) {
+    if (rand() < 0.5) col.rot = new Angle(Math.floor(rand() * 8) * Math.PI / 4).angle;
+    const [, width, length] = col.poly, along = [Math.sin(col.rot), -Math.cos(col.rot)], reach = Math.max(0, hullRadius(other.hull));
+    const out = pick([-1, 1]), beside = rand() < 0.5, gap = beside ? pick([0, 0, 1e-13, -1e-13]) : reach * pick([1, 1, 0.98, 0.9, rand() * 3]) + pick([...JITTER, 0.005, 0.02]);
+    const off = (beside ? reach + pick([1e-6, 0.01, rand() * Math.abs(length)]) : pick([0, 0, rand() * reach, reach])) * pick([-1, 1]) + pick([0, width / 2, -width / 2]), at = (out > 0 ? length : 0) + out * gap;
+    const p = new Position(col.x + along[0] * at - along[1] * off, col.y + along[1] * at + along[0] * off);
+    other.x = p.x;
+    other.y = p.y;
+    if (rand() < 0.7) other.rot = new Angle(col.rot + pick([0, 0, Math.PI / 2, Math.PI, Math.PI / 4]) + pick([0, 1e-15, 1e-12, -1e-12, 1e-9, -1e-7, 1e-5, -1e-3])).angle;
+    // (Of types that meet.)
+    col.meets = other.meets = true;
+    stats.ends++;
+}
+
 // ------------------------------------------------------------ cases
 const fileCases = [];
 const tsOut = [], farOf = [];
 const stats = { cases: 0, hits: 0, sweptHits: 0, multiPair: 0, pairs: 0, emits: 0, narrow: 0,
-    sweptTimes: 0, endHitsWithSweepTime: 0, circles: 0, wrapCases: 0, borders: 0, tangent: 0,
+    sweptTimes: 0, endHitsWithSweepTime: 0, circles: 0, wrapCases: 0, borders: 0, tangent: 0, ends: 0,
     asked: 0, narrowOnly: 0, through: { 'radius 0': 0, 'radius over 500': 0, 'over the edge': 0, 'beam of no length or width': 0, 'beam of neither': 0, 'odd polygon': 0, 'below 0': 0 } };
 
 for (let c = 0; c < CASES; c++) {
@@ -268,6 +286,10 @@ for (let c = 0; c < CASES; c++) {
     }
     if (SHAPES) {
         for (let k = 0; k < cols.length; k++) if (rand() < 0.35) toBorder(cols[k], cols[k - 1]);
+        for (const col of cols) if (col.poly?.[0] === 'beam' && rand() < 0.6) {
+            const others = cols.filter(c => !c.poly), other = pick(rand() < 0.5 && others.some(c => c.r !== null) ? others.filter(c => c.r !== null) : others);
+            if (other) toEnd(col, other);
+        }
     }
     for (const col of cols) {
         const anim = col.a >= 0 ? anims[col.a] : undefined;
@@ -289,16 +311,16 @@ for (let c = 0; c < CASES; c++) {
     const hit = [], hurt = [];
     for (let i = 0; i < cols.length; i++) {
         const col = cols[i];
-        const isHit = !col.poly && rand() < 0.6;
+        const isHit = !col.poly && (rand() < 0.6 || !!col.meets);
         const isHurt = !isHit || rand() < 0.35;
         if (col.poly) {
-            hurt.push({ i, uuid: colUuid[i], types: pick(TYPE_SETS_HURT), sweep: null, proj: false });
+            hurt.push({ i, uuid: colUuid[i], types: col.meets ? ['normal'] : pick(TYPE_SETS_HURT), sweep: null, proj: false });
             continue;
         }
         if (isHit) {
             const d = rand();
             const disp = d < 0.3 ? null : d < 0.8 ? [col.vx * dt, col.vy * dt] : [(rand() - 0.5) * 50, (rand() - 0.5) * 50];
-            hit.push({ i, uuid: colUuid[i], types: pick(TYPE_SETS_HIT), disp });
+            hit.push({ i, uuid: colUuid[i], types: col.meets ? ['normal'] : pick(TYPE_SETS_HIT), disp });
         }
         if (isHurt) {
             const d = rand();
@@ -441,7 +463,7 @@ console.log(`cases ${s.cases}; findCollisions pairs ${s.pairs} (swept-only hits 
     + `multi-pair cases ${s.multiPair}; CollisionSystem emits ${s.emits}; narrowphase pairs ${s.narrow} `
     + `(end-position hits ${s.hits}, swept times ${s.sweptTimes}, end hits with sweep time > 0 ${s.endHitsWithSweepTime}); `
     + `circle hulls ${s.circles}; cases near the wrap ${s.wrapCases}`
-    + (SHAPES ? `; pairs that may meet ${s.asked}, through both phases ${s.pairs} (${Object.entries(s.through).map(([k, n]) => `${k} ${n}`).join(', ')}), touching but kept apart before ${s.narrowOnly}; on a border ${s.borders}, just touching ${s.tangent}` : '')
+    + (SHAPES ? `; pairs that may meet ${s.asked}, through both phases ${s.pairs} (${Object.entries(s.through).map(([k, n]) => `${k} ${n}`).join(', ')}), touching but kept apart before ${s.narrowOnly}; on a border ${s.borders}, just touching ${s.tangent}, at a beam's end ${s.ends}` : '')
     + (POLYGONS ? `; polygon hurtboxes ${s.polygons ?? 0}` : ""));
 if (bad) {
     console.log(`COLLISION DIFF FAILED: ${bad} of ${tsOut.length} cases differ (case files in ${dir})`);

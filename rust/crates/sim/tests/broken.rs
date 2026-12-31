@@ -264,7 +264,7 @@ fn breaks(v: &Value, other: &Value, cap: Option<f64>) -> Vec<(&'static str, Opti
                 to("over its cap", json!(cap as i64 + 1));
             }
             for (name, x) in [("zero", 0.0), ("negative", -n), ("minus one", -1.0), ("a fraction", n + 0.5), ("one", 1.0),
-                ("tiny", 1e-300), ("small", 1e-50), ("1000", 1000.0), ("70000", 70000.0), ("a billion", 1e9), ("2^32", 4294967296.0),
+                ("the least", 5e-324), ("tiny", 1e-300), ("small", 1e-50), ("1000", 1000.0), ("70000", 70000.0), ("a billion", 1e9), ("2^32", 4294967296.0),
                 // (Next to the largest `sim::intake` lets through.)
                 ("large", 9e15), ("large and negative", -9e15), ("huge", 1e300)] {
                 // (Whole ones as whole: `as_u64` reads no 1.0.)
