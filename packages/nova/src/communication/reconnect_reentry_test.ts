@@ -2707,6 +2707,84 @@ describe('a socket reconnect mid-game (#354)', () => {
             expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['ship a']);
         }, SPEC_MS);
 
+        /** Steps `a` in small turns, for its loading, until `there`. */
+        const waitFor = async (a: Peer, there: () => boolean, what: string) => {
+            for (let i = 0; i < 600 && !there(); i++) {
+                a.host.step(0); await sleep(1);
+                if (i % 5 === 0) { a.host.step(); relay.advanceTicks(1); }
+            }
+            expect(there()).withContext(what).toBeTrue();
+        };
+        const startOver = async () => {
+            await stopServer(); desyncs = []; reports = [];
+            await startServer(port);
+        };
+
+        it('takes out an escort by the id the client knows when it has had '
+            + 'two since (#513)', async () => {
+            const a = await makePeer('a', 100, { hostOptions: lead });
+            const old = `${SYSTEM}:npc:7`;
+            await addEscort(a, old, 150);
+            await step(120);
+            await startOver();
+            await reconnect(a);
+            await waitFor(a, () => a.host['queuedReinsertions'].size > 0, 'queued');
+            // The room takes it for a tick to come, and is gone before that.
+            await behind(a, () => undefined);
+            expect(mineIn(a.world, a.communicator.uuid)).toEqual([]);
+            await startOver();
+            await reconnect(a);
+            a.host.step();
+            await until(() => !resyncing(a), 'the second room');
+            const waiting = [...a.host['reinsertions'].keys()];
+            expect(waiting.length).toBe(2);
+            expect(waiting).not.toContain(old);
+            // The client was never shown it since the first room.
+            a.client.removeEntity(old);
+            await settle();
+            for (const world of [archive.archiveWorld, a.world]) {
+                expect(mineIn(world, a.communicator.uuid)).toEqual(['ship a']);
+            }
+        }, SPEC_MS);
+
+        for (const [where, restarts] of [
+            ['the same room', false], ['a room that started over', true]] as const) {
+            it('gives an escort the orders that came while it waited to go '
+                + `back into ${where}`, async () => {
+                const a = await makePeer('a', 100);
+                const id = restarts ? `${SYSTEM}:npc:7` : 'escort a';
+                await addEscort(a, id, 150);
+                await addEscort(a, 'escort b', 190, 1);
+                await makePeer('b', -100);
+                await step(120);
+                const order = (kind: 'releaseEscort' | 'queueSale' | 'cancelSale', target: string) =>
+                    a.client.escortAction({ kind, target });
+                a.world.entities.get(id)!.components.set(PlayerEscortComponent, {
+                    ...a.world.entities.get(id)!.components.get(PlayerEscortComponent)!,
+                    provenance: 'captured' });
+                if (restarts) { await startOver(); }
+                await reconnect(a);
+                a.host.step();
+                await until(() => !resyncing(a), 'the room');
+                expect(a.host['reinsertions'].has(id)).toBeTrue();
+                await order('queueSale', id);
+                await order('cancelSale', id);
+                await order('queueSale', id);
+                await order('releaseEscort', 'escort b');
+                a.host.step();
+                await settle();
+                for (const world of [archive.archiveWorld, a.world]) {
+                    const mine = [...world!.entities].filter(([, { components }]) =>
+                        components.has(PlayerEscortComponent));
+                    expect(mine.length).withContext('escorts').toBe(1);
+                    expect(mine[0]![0] === id).toBe(!restarts);
+                    expect(mine[0]![1].components.get(PlayerEscortComponent)!.deal)
+                        .toEqual({ kind: 'sale' });
+                }
+                expect(desyncs).toEqual([]);
+            }, SPEC_MS);
+        }
+
         for (const stepping of [false, true]) {
             it('does not return an escort the room had lost before the drop'
                 + (stepping ? ', stepping' : ''), async () => {
