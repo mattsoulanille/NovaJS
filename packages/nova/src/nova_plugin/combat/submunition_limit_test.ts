@@ -3,7 +3,8 @@ import { MockGameData } from 'novadatainterface/mock_game_data';
 import { getDefaultOutfitData } from 'novadatainterface/outfit_data';
 import { getDefaultShipData, getDefaultShipPhysics, ShipData } from 'novadatainterface/ship_data';
 import {
-    getDefaultProjectileWeaponData, ProjectileWeaponData, SubmunitionType,
+    BeamWeaponData, getDefaultBeamWeaponData, getDefaultProjectileWeaponData,
+    ProjectileWeaponData, SubmunitionType,
 } from 'novadatainterface/weapon_data';
 import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
@@ -13,6 +14,7 @@ import { World } from 'nova_ecs/world';
 import {
     completeEntity, loadWeaponsGameData,
 } from '../spawn/index.js';
+import { BeamDataComponent } from './beam_plugin.js';
 import { WeaponEntries } from './fire_weapon_plugin.js';
 import { makeShip } from '../ship/index.js';
 import { makeSystem } from '../make_system.js';
@@ -57,7 +59,20 @@ function sub(id: string, count: number, limit: number): SubmunitionType {
     return { id, count, theta: -0.3, limit, fireAtNearest: false, subIfExpire: true };
 }
 
-async function makeTestWorld(weapons: ProjectileWeaponData[]) {
+function beam(id: string, subs: SubmunitionType[] = []): BeamWeaponData {
+    return {
+        ...getDefaultBeamWeaponData(),
+        id,
+        reload: 1000,
+        shotDuration: SHOT_LIFE_MS,
+        onScreenDuration: SHOT_LIFE_MS,
+        exitType: 'center',
+        submunitions: subs,
+    };
+}
+
+async function makeTestWorld(
+    weapons: (ProjectileWeaponData | BeamWeaponData)[]) {
     const gameData = new MockGameData();
     for (const data of weapons) {
         gameData.data.Weapon.map.set(data.id, data);
@@ -106,13 +121,14 @@ async function stepWorld(world: World, steps: number) {
     }
 }
 
-/** Every projectile of weapon `id` ever seen over `steps` ticks. */
+/** Every shot (projectile or beam) of weapon `id` ever seen over `steps` ticks. */
 async function spawnedOver(world: World, id: string, steps: number) {
     const seen = new Set<string>();
     for (let i = 0; i < steps; i++) {
         await stepWorld(world, 1);
         for (const [uuid, entity] of world.entities) {
-            if (entity.components.get(ProjectileComponent)?.id === id) {
+            if (entity.components.get(ProjectileComponent)?.id === id
+                || entity.components.get(BeamDataComponent)?.id === id) {
                 seen.add(uuid);
             }
         }
@@ -167,5 +183,93 @@ describe('submunition SubLimit (#51)', () => {
         ]);
         entries.getCached(RECURSIVE)!.fireFromEntity(SHIP_UUID, false);
         expect(await spawnedOver(world, RECURSIVE, 30)).toEqual(1);
+    });
+});
+
+// NovaJS extensions of Matthew's, not the original's behaviour. If one of
+// these fails because a change matches the original, the change is wrong
+// (submunition_rule.ts, "Two extensions that must stay").
+describe('submunition SubLimit of weapons that release each other', () => {
+    const A = 'test:a';
+    const B = 'test:b';
+    const C = 'test:c';
+
+    /** Fires `weapons[0]` and counts the shots of each weapon ever seen,
+     * and the shots still alive at the end. */
+    async function fireChain(weapons: (ProjectileWeaponData | BeamWeaponData)[],
+        steps = 150) {
+        const { world, entries } = await makeTestWorld(weapons);
+        entries.getCached(weapons[0].id)!.fireFromEntity(SHIP_UUID, false);
+        const seen = new Map(weapons.map(w => [w.id, new Set<string>()]));
+        let alive = 0;
+        for (let i = 0; i <= steps; i++) {
+            alive = 0;
+            for (const [uuid, entity] of world.entities) {
+                const id = entity.components.get(ProjectileComponent)?.id
+                    ?? entity.components.get(BeamDataComponent)?.id;
+                if (id && seen.has(id)) {
+                    seen.get(id)!.add(uuid);
+                    alive++;
+                }
+            }
+            await stepWorld(world, 1);
+        }
+        return { shots: weapons.map(w => seen.get(w.id)!.size), alive };
+    }
+
+    it('releases each weapon as often as its own limit', async () => {
+        // A B A B A, as a weapon releasing itself with a limit of 2 is
+        // seen three times.
+        expect(await fireChain([
+            weapon(A, [sub(B, 1, 2)]), weapon(B, [sub(A, 1, 2)]),
+        ])).toEqual({ shots: [3, 2], alive: 0 });
+    });
+
+    it('ends at the first weapon past its limit', async () => {
+        // A B A, and B has been released once already.
+        expect(await fireChain([
+            weapon(A, [sub(B, 1, 9)]), weapon(B, [sub(A, 1, 1)]),
+        ])).toEqual({ shots: [2, 1], alive: 0 });
+        // A B, A, B, and A has been released once already.
+        expect(await fireChain([
+            weapon(A, [sub(B, 1, 1)]), weapon(B, [sub(A, 1, 9)]),
+        ])).toEqual({ shots: [2, 2], alive: 0 });
+    });
+
+    it('goes round once with the limits unused', async () => {
+        for (const limit of [0, -1]) {
+            expect(await fireChain([
+                weapon(A, [sub(B, 1, limit)]), weapon(B, [sub(A, 1, limit)]),
+            ])).withContext(`limit ${limit}`)
+                .toEqual({ shots: [2, 1], alive: 0 });
+        }
+    });
+
+    it('counts each branch of a loop that multiplies by itself', async () => {
+        // 1 A, 2 B, 4 A, 8 B, 16 A.
+        expect(await fireChain([
+            weapon(A, [sub(B, 2, 2)]), weapon(B, [sub(A, 2, 2)]),
+        ])).toEqual({ shots: [21, 10], alive: 0 });
+    });
+
+    it('holds for a loop of three', async () => {
+        expect(await fireChain([
+            weapon(A, [sub(B, 1, 2)]), weapon(B, [sub(C, 1, 2)]),
+            weapon(C, [sub(A, 1, 2)]),
+        ])).toEqual({ shots: [3, 2, 2], alive: 0 });
+    });
+
+    it('holds with a beam in the loop, first or second', async () => {
+        expect(await fireChain([
+            weapon(A, [sub(B, 1, 2)]), beam(B, [sub(A, 1, 2)]),
+        ])).toEqual({ shots: [3, 2], alive: 0 });
+        expect(await fireChain([
+            beam(A, [sub(B, 1, 2)]), weapon(B, [sub(A, 1, 2)]),
+        ])).toEqual({ shots: [3, 2], alive: 0 });
+    });
+
+    it('holds for a beam that releases itself', async () => {
+        expect(await fireChain([beam(A, [sub(A, 1, 2)])]))
+            .toEqual({ shots: [3], alive: 0 });
     });
 });

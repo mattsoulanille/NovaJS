@@ -237,10 +237,9 @@ export function liveComponentCount(
  * (submunition_rule.ts burstSize): it inherits the whole share, even an
  * empty one, since replacing a dying shot does not grow the family. A
  * chain like that holds one slot at a time, and its length is the
- * data's: a weapon replacing itself stops at its SubLimit; a chain of
- * different weapons ends where the data does (a cycle of single-child
- * weapons, A into B into A, which SubLimit never sees, would run on as
- * one shot, as it did before the budget existed).
+ * data's: a weapon replacing itself, or several replacing each other (A
+ * into B into A), stop at their SubLimits (submunition_rule.ts
+ * submunitionChainEnds); any other chain ends where the data does.
  * Unused under a rule with no budget (Infinity), where nothing sets it.
  */
 export const ShotFamilyBudget = new Component<number>('ShotFamilyBudget');

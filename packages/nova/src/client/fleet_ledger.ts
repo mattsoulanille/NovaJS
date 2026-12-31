@@ -35,7 +35,7 @@ import { v4 } from 'uuid';
 import type {
     AsyncSimulationBridgeClient,
 } from '../communication/async_simulation_bridge_client.js';
-import { SourceComponent } from '../nova_plugin/combat/index.js';
+import { OwnerComponent, SourceComponent } from '../nova_plugin/combat/index.js';
 import {
     BayFighterComponent, countsTowardEscortCap, FighterRefund,
 } from '../nova_plugin/escorts/index.js';
@@ -45,7 +45,8 @@ import {
 import { FormationComponent, FormationMember } from '../nova_plugin/npc/index.js';
 import { PlanetComponent } from '../nova_plugin/travel/index.js';
 import {
-    ControlledByComponent, escortCopyKey, PendingAutoAbortShip,
+    ControlledByComponent, escortCopyKey, escortIdentityOf,
+    PendingAutoAbortShip,
     PendingAutoAbortShipsComponent, PlayerEscortComponent,
     PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
@@ -451,22 +452,61 @@ export class FleetLedger {
         // (the same escort under another uuid). A row left behind would be
         // inserted again at the next lift-off or system entry: a second
         // copy of a ship that is already flying.
+        //
+        // The identity is matched under the same PLAYER SHIP, not the same
+        // peer (escortCopyKey): a row booked while a reconnect rebuilt the
+        // world still names the old connection, and a re-entry into a room
+        // that started over puts a prize back under a fresh uuid
+        // (communication/reentry_ids.ts, #499).
         const identity = entity
             && !entity.components.has(ControlledByComponent)
-            ? escortCopyKey(entity) : undefined;
+            ? escortIdentityOf(entity) : undefined;
+        const player = entity?.components.get(PlayerEscortComponent)?.player;
         const stale = (row: CarriedEscort) => row.uuid === uuid
-            || (identity !== undefined
-                && escortCopyKey(row.entity) === identity);
+            || (identity !== undefined && row.player === player
+                && escortIdentityOf(row.entity) === identity);
         for (const roster of this.rosters) {
             for (let i = roster.length - 1; i >= 0; i--) {
                 if (stale(roster[i])) {
-                    roster.splice(i, 1);
+                    const [{ uuid: before }] = roster.splice(i, 1);
+                    // A round owed to it is owed under its uuid of now.
+                    for (const row of this.lostFighters) {
+                        if (row.carrier === before) {
+                            row.carrier = uuid;
+                        }
+                    }
+                    this.renameCarrier(before, uuid);
                 }
             }
         }
         const fighter = this.lostFighters.findIndex(row => row.uuid === uuid);
         if (fighter >= 0) {
             this.lostFighters.splice(fighter, 1);
+        }
+    }
+
+    /**
+     * A fighter held while its carrier flies on (it landed, the carrier did
+     * not) names the carrier by uuid, and finds its bay by that name after
+     * the lift-off: in a room that started over the old one can be another
+     * ship's (#501).
+     */
+    private renameCarrier(before: string, now: string): void {
+        if (before === now) {
+            return;
+        }
+        for (const { entity: { components } } of this.rosters.flat()) {
+            if (components.get(SourceComponent) === before) {
+                components.set(SourceComponent, now);
+            }
+            if (components.get(OwnerComponent)?.owner === before) {
+                components.set(OwnerComponent, { owner: now });
+            }
+            const marker = components.get(PlayerEscortComponent);
+            if (marker?.parent === before) {
+                components.set(PlayerEscortComponent,
+                    { ...marker, parent: now });
+            }
         }
     }
 

@@ -11,6 +11,8 @@ import { Entity } from 'nova_ecs/entity';
 import {
     MovementState, MovementStateComponent,
 } from 'nova_ecs/plugins/movement_plugin';
+import { Random, RandomResource } from 'nova_ecs/plugins/random_plugin';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import {
     BayFighterComponent, CollectableEscortComponent, ReturnComponent,
@@ -40,6 +42,7 @@ import {
     EscortLandedEvent, escortsOnPayroll, ESCORT_LAND_DISTANCE_SQUARED,
     ESCORT_LAND_SPEED_SQUARED, sweepableEscorts, playerEscortLink, steerToStellar,
 } from '../escorts/index.js';
+import { collectEscortsToSave } from '../pilot/index.js';
 import { ControlledByComponent } from './ship_control.js';
 import { prepareCarriedEscort } from '../../spaceport/landed_escorts.js';
 
@@ -1291,6 +1294,69 @@ describe('escort identity', () => {
         }
         expect(world.entities.has('one')).toBeTrue();
         expect(world.entities.has('two')).toBeTrue();
+    });
+
+    describe('of a ship the simulation named (#500)', () => {
+        const NPC = 'nova:130:npc:7';
+        const identity = (escort: Entity) =>
+            escort.components.get(EscortIdentityComponent)!.id;
+
+        it('is made of the id, the frame and the generator\'s state, which '
+            + 'it does not draw from', async () => {
+                const { world, addEscort } = await makeWorld();
+                const escort = await addEscort(NPC);
+                const random = world.resources.get(RandomResource)!;
+                random.setState([1, 0xffffffff, 0xabc, 0]);
+                world.step();
+                expect(random.getState()).toEqual([1, 0xffffffff, 0xabc, 0]);
+                expect(identity(escort)).toBe(`${NPC}@`
+                    + `${world.resources.get(TimeResource)!.frame}`
+                    + '.00000001ffffffff00000abc00000000');
+                const once = identity(escort);
+                world.step();
+                expect(identity(escort)).toBe(once);
+            });
+
+        it('differs between two rooms on one frame', async () => {
+            const [one, two] = await Promise.all([7, 8].map(async seed => {
+                const { world, addEscort } = await makeWorld();
+                world.resources.set(RandomResource, new Random(seed));
+                const escort = await addEscort(NPC);
+                world.step();
+                return identity(escort);
+            }));
+            expect(one).not.toBe(two);
+        });
+
+        it('still tells the original from its copies', async () => {
+            const { world, addEscort } = await makeWorld();
+            const escort = await addEscort(NPC);
+            world.step();
+            spyOn(console, 'warn');
+            // (Sorts before the original.)
+            await copyOf(world, escort, 'aa-copy');
+            world.step();
+            expect(world.entities.has(NPC)).toBeTrue();
+            expect(world.entities.has('aa-copy')).toBeFalse();
+        });
+
+        it('leaves an old save\'s prize its bare id, beside a new capture of '
+            + 'that name', async () => {
+                const { world, addEscort } = await makeWorld();
+                const old = await addEscort('from-the-save', 0, 200, ship =>
+                    ship.components.set(EscortIdentityComponent, { id: NPC }));
+                const taken = await addEscort(NPC, 0, 300);
+                for (let i = 0; i < 5; i++) {
+                    world.step();
+                }
+                expect(world.entities.has('from-the-save')).toBeTrue();
+                expect(world.entities.has(NPC)).toBeTrue();
+                expect(identity(old)).toBe(NPC);
+                expect(identity(taken)).not.toBe(NPC);
+                // Both are written to the next save.
+                expect(collectEscortsToSave(PLAYER, world.entities, [])
+                    .map(({ uuid }) => uuid)).toEqual(['from-the-save', NPC]);
+            });
     });
 
     it('rides a jump\'s carry event, so the arrival is the same escort',

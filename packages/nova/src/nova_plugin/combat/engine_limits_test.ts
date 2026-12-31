@@ -399,9 +399,11 @@ describe('engine limits', () => {
         it('stops growth that passes through a single-child link', async () => {
             // GROW splits into 2 RELAYs, each RELAY into 1 GROW: the
             // RELAY is free (it only replaces itself), GROW's pair pays.
+            // The SubLimits are out of the way (they bound such a loop
+            // too, submunition_limit_test.ts), so the budget must do it.
             const { world, fire } = await makeTestWorld([
-                weapon(GROW, [sub(RELAY, 2)]),
-                weapon(RELAY, [sub(GROW, 1)]),
+                weapon(GROW, [sub(RELAY, 2, 9999)]),
+                weapon(RELAY, [sub(GROW, 1, 9999)]),
             ], 'novajs');
             fire(GROW);
             const { count } = await census(world, 200);

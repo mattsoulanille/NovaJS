@@ -779,14 +779,13 @@ describe("WeapResource builder-based", () => {
             return new WeapResource(new Resource("wëap", id, "Keyed", dv), idSpace);
         }
 
-        it("zeroes the projectile-only ranges of a beam (Radius, particles, subs)", () => {
+        it("zeroes the projectile-only ranges of a beam (Radius, particles)", () => {
             for (const guidance of [0, 3, 10]) {
                 const w = withGuidance(guidance, 300 + guidance);
                 expect(w.proxRadius).withContext(`guidance ${guidance}`).toEqual(0);
                 expect(w.blastRadius).toEqual(0);
                 expect(w.trailParticles).toEqual(
                     { count: 0, velocity: 0, lifeMin: 0, lifeMax: 0, color: 0 });
-                expect(w.submunition).toBeNull();
                 expect(w.proxSafety).toEqual(0);
                 // The beam's own fields are untouched.
                 expect(w.beamLength).toEqual(19);
@@ -798,6 +797,18 @@ describe("WeapResource builder-based", () => {
                 expect(w.exitType).toEqual("turret");
                 expect(w.ionization).toEqual(20);
                 expect(w.hitParticles.count).toEqual(32);
+            }
+        });
+
+        // A NovaJS extension, not the original's: if this fails because a
+        // change follows the template or the original, the change is wrong
+        // (nova_plugin/combat/submunition_rule.ts).
+        it("keeps a beam's submunition", () => {
+            const projectile = withGuidance(1, 320).submunition;
+            expect(projectile).not.toBeNull();
+            for (const guidance of [0, 3, 10]) {
+                expect(withGuidance(guidance, 330 + guidance).submunition)
+                    .withContext(`guidance ${guidance}`).toEqual(projectile);
             }
         });
 

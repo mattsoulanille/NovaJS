@@ -9,7 +9,7 @@ import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { World } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { isLeft } from 'fp-ts/lib/Either.js';
-import { getSyntheticGameData } from '../../communication/simulation_test_fixture.js';
+import { getSyntheticGameData, makeSyntheticGameData } from '../../communication/simulation_test_fixture.js';
 import { makeSystem, SIMULATION_STEP_MS } from '../make_system.js';
 import {
     ControlledByComponent, CreditsComponent, CronStatesComponent,
@@ -190,13 +190,18 @@ describe('a bay fighter launched with its bay\'s last round', () => {
             expect(decoded.right.components.get(BayFighterComponent)
                 ?.ammoOutfit).toBe(SKIFF_ROUND);
             // A world that never saw the carrier's outfits still resolves
-            // the recorded one once the fighter is staged.
-            const fresh = await getSyntheticGameData();
+            // the recorded one once the fighter is staged (data of its own:
+            // the shared set has everything cached by now).
+            const fresh = makeSyntheticGameData();
             const other = await makeSystem(SYNTHETIC.systems.kestrel, fresh,
                 'node', { npcs: false });
             await loadEntityGameData(other, decoded.right);
             expect(fresh.data.Outfit.getCached(SKIFF_ROUND)?.ammoFor)
                 .toBe(SKIFF_BAY);
+            // And the bay, whose MaxAmmo is the ceiling (#497): a miss
+            // reads as none, for a carrier that has lost the bay since.
+            expect(fresh.data.Weapon.getCached(SKIFF_BAY)?.maxAmmo)
+                .toBe((await gameData.data.Weapon.get(SKIFF_BAY)).maxAmmo);
         });
 });
 

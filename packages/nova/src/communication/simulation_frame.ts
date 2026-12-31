@@ -96,6 +96,13 @@ export interface SimulationFrame {
     pacing?: SimulationPacing;
     roomSpeed?: RoomSpeedStatus;
     /**
+     * The room the frame is of (rollback_relay.ts `timeline`): another one
+     * under the same display when the server restarted
+     * (client/held_fleet_room.ts). Worker to page only, like
+     * `packedProjectiles`, so the codec below does not name it.
+     */
+    timeline?: string;
+    /**
      * Set on exactly one frame: the first after the host's desync
      * recovery ran out of attempts (#333), or its identity recovery after
      * a reconnect did (#354, the same terminal path). The host is frozen

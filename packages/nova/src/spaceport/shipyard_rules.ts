@@ -19,14 +19,14 @@
  * shipyard's counterpart to outfitter_rules.ts. See the JUDGMENT CALLS
  * block below for the points the measurements leave open.
  */
+import { forgetOutfitDerived } from '../nova_plugin/combat/index.js';
 import { OutfitData } from 'novadatainterface/outfit_data';
 import { ShipData } from 'novadatainterface/ship_data';
 import { Component } from 'nova_ecs/component';
 import { Entity } from 'nova_ecs/entity';
 import { MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import {
-    Cargo, CargoComponent, cargoUsed, makeShip, OutfitsStateComponent, ShipPhysicsComponent,
-    WeaponsStateComponent,
+    Cargo, CargoComponent, cargoUsed, makeShip, OutfitsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import {
     ActiveRanksComponent, ControlBitsComponent,
@@ -484,10 +484,9 @@ export const CARRIED_COMPONENTS: readonly Component<any>[] = [
  * correctly.
  *
  * `deployedCounts` is the provider the spaceport hands every venue
- * (spaceport/deployed_outfits.ts). It is resolved against the ids this
- * entity owns, because a flying fighter names only its bay weapon and has
- * to be attributed back to one of the player's ammo outfits -- the same
- * resolution the Outfitter's makeContext does.
+ * (spaceport/deployed_outfits.ts). It gets the ids this entity owns, for
+ * the fighters that do not name their ammo outfit themselves -- the same
+ * as the Outfitter's makeContext does.
  */
 export function purchaseContextFrom(entity: Entity, currentShip: ShipData,
     getOutfit: (id: string) => OutfitData | undefined,
@@ -801,8 +800,7 @@ export function runShipTradeSetStrings(entity: Entity,
         entity.components.set(OutfitsStateComponent,
             new Map(live.map(([id, count]) => [id, { count }])));
         // Re-derived from the new outfits (see spaceport.ts).
-        entity.components.delete(WeaponsStateComponent);
-        entity.components.delete(ShipPhysicsComponent);
+        forgetOutfitDerived(entity);
     }
 }
 

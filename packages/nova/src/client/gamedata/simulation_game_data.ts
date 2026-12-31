@@ -2,6 +2,7 @@ import { AsteroidData } from 'novadatainterface/asteroid_data';
 import { BaseData } from 'novadatainterface/base_data';
 import { GameDataInterface, PreloadData } from 'novadatainterface/game_data_interface';
 import { Gettable } from 'novadatainterface/gettable';
+import { isNovaIDNotFoundError } from 'novadatainterface/nova_id_not_found_error';
 import { NovaDataType } from 'novadatainterface/nova_data_interface';
 import { NovaIDs } from 'novadatainterface/nova_ids';
 import { CronData } from 'novadatainterface/cron_data';
@@ -30,17 +31,51 @@ import {
 } from 'novadatainterface/control_bit_namespaces';
 import { BatchDataFetcher } from './batch_data_fetcher.js';
 
+/**
+ * Weapons, each given only once every shot it releases, and what those
+ * release in turn, is cached too: the simulation reads them with getCached.
+ *
+ * A shot may release itself, or be in a ring of shots that release each
+ * other, so each id is visited once a walk. Whether an id is cached says
+ * nothing about its submunitions: a seed fills the cache without a load.
+ */
 class WeaponGettable extends Gettable<WeaponData> {
-    override async get(id: string, priority = 0) {
-        if (id in this.data) {
-            return await super.get(id);
-        }
+    /** The walk over what each weapon releases, by the weapon's id. */
+    private readonly released = new Map<string, Promise<void>>();
 
+    override async get(id: string, priority = 0) {
         const weapon = await super.get(id, priority);
-        if (weapon.type === 'ProjectileWeaponData') {
-            await Promise.all(weapon.submunitions.map(s => this.get(s.id, priority)));
+        let released = this.released.get(id);
+        if (!released) {
+            released = this.loadReleased(weapon, new Set([id]), priority);
+            this.released.set(id, released);
+            released.catch(error => {
+                // One that does not exist never will: said once, and the
+                // weapon does without it. Another failure is tried again.
+                if (isNovaIDNotFoundError(error)) {
+                    this.released.set(id, Promise.resolve());
+                } else {
+                    this.released.delete(id);
+                }
+            });
         }
+        await released;
         return weapon;
+    }
+
+    private async loadReleased(weapon: WeaponData, visited: Set<string>,
+        priority: number): Promise<void> {
+        if (weapon.type !== 'ProjectileWeaponData') {
+            return;
+        }
+        await Promise.all(weapon.submunitions.map(async ({ id }) => {
+            if (visited.has(id)) {
+                return;
+            }
+            visited.add(id);
+            await this.loadReleased(
+                await super.get(id, priority), visited, priority);
+        }));
     }
 }
 

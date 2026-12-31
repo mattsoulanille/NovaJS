@@ -322,10 +322,34 @@ export function grantedOutfitIds(effects: SetStringEffects): string[] {
 }
 
 /**
+ * Stages encoded entities a record carries: the game-data REFERENCES they
+ * hold (ShipData & co., core/game_data_ref.ts) first, since those resolve
+ * during the decode itself, then each decoded entity's closure, as genesis
+ * stages it. One that does not decode is left to the apply, which drops it
+ * on every world alike.
+ */
+async function loadEncodedEntitiesGameData(world: World,
+    entities: readonly EncodedEntity[]): Promise<void> {
+    const serializer = world.resources.get(SerializerResource);
+    if (!serializer || entities.length === 0) {
+        return;
+    }
+    const gameData = world.resources.get(SimulationGameDataResource);
+    if (gameData) {
+        await stageEncodedComponentsGameData(gameData,
+            entities.map(encoded => encoded.components));
+    }
+    const decoded = entities.map(encoded => serializer.decode(encoded));
+    await Promise.all(decoded.map(entity => isLeft(entity)
+        ? undefined : loadEntityGameData(world, entity.right)));
+}
+
+/**
  * The game data an in-flight set string's result needs on the tick it
  * applies: the outfits it grants (the providers rebuild weapons and physics
- * from them) and the shïp class it changes the player to (applyShipChange
- * reads it with getCached, and the new hull's providers derive from it).
+ * from them), the shïp class it changes the player to (applyShipChange
+ * reads it with getCached, and the new hull's providers derive from it) and
+ * the ships of the missions it starts, which enter on that very tick (#497).
  * Shared by every world applying the record — the originating host stages
  * through this before scheduling, every other world from the record.
  */
@@ -337,6 +361,8 @@ export async function loadSetStringEffectsGameData(world: World,
         effects.shipChange
             ? loadShipClassGameData(world, effects.shipChange.shipId)
             : undefined,
+        loadEncodedEntitiesGameData(world, (effects.startedMissionShips ?? [])
+            .map(ship => ship.entity as EncodedEntity)),
     ]);
 }
 
@@ -347,7 +373,8 @@ export function inputNeedsStaging(input: SimulationInput): boolean {
         || input.kind === 'refuseMission' || input.kind === 'abortMission'
         || input.kind === 'captureShip'
         || input.kind === 'stellarSetString'
-        || input.kind === 'missionSetString';
+        || input.kind === 'missionSetString'
+        || input.kind === 'refundFighter';
 }
 
 /**
@@ -359,8 +386,7 @@ export function inputNeedsStaging(input: SimulationInput): boolean {
  */
 export async function loadInputRecordsGameData(
     world: World, records: InputRecord[]) {
-    const serializer = world.resources.get(SerializerResource);
-    if (!serializer) {
+    if (!world.resources.get(SerializerResource)) {
         return;
     }
     // Every input stages independently of every other — staging only
@@ -368,7 +394,6 @@ export async function loadInputRecordsGameData(
     // log order, by the caller — so a whole log stages together (#368):
     // a late joiner replaying a room's history used to pay each input's
     // closure, one after another, in sequential round trips.
-    const gameData = world.resources.get(SimulationGameDataResource);
     await Promise.all(records.flatMap(record => record.inputs).map(async input => {
         // (An escortAction stages NOTHING. Queueing an upgrade records
         // the target class's id on the escort's ownership marker and
@@ -386,19 +411,6 @@ export async function loadInputRecordsGameData(
                     ? (input.accepted.ships ?? []).map(
                         ship => ship.entity as EncodedEntity)
                     : [];
-        // The entity's game-data REFERENCES (ShipData & co., see
-        // core/game_data_ref.ts) resolve during the decode itself,
-        // so they are staged before it; the decoded entity's
-        // closure follows, as genesis stages it.
-        const stageEntities = async () => {
-            if (gameData && entities.length > 0) {
-                await stageEncodedComponentsGameData(gameData,
-                    entities.map(encoded => encoded.components));
-            }
-            const decoded = entities.map(encoded => serializer.decode(encoded));
-            await Promise.all(decoded.map(entity => isLeft(entity)
-                ? undefined : loadEntityGameData(world, entity.right)));
-        };
         // Every input that carries a GAME-DATA ID the sim will derive
         // from must stage that too. An acceptance's OnAccept Gxxx
         // grants put NEW outfit ids into the player's OutfitsState,
@@ -420,7 +432,7 @@ export async function loadInputRecordsGameData(
         // read the ceiling as UNCAPPED and diverge — so the record
         // stages it itself, like every input that names an id.
         await Promise.all([
-            stageEntities(),
+            loadEncodedEntitiesGameData(world, entities),
             input.kind === 'acceptMission'
                 ? loadSetStringEffectsGameData(world, input.accepted)
                 : undefined,

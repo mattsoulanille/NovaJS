@@ -5571,8 +5571,10 @@ alone (`N/nova_plugin/combat/projectile_plugin.ts:164-169`); the wave-10
 proposed fix (a separate prox test of ProxRadius plus part of the target's
 radius) should use about 0.6 x the target's radius (half its sprite
 width). 2: **mismatch**, `N/nova_plugin/combat/beam_plugin.ts:192-194`
-subs every beam when it expires. **Proposed fix (not applied):** never
-fire a beam's subs (drop the expiry `fireSubs` for beams).
+subs every beam when it expires. **This stays: do not "fix" it.** Beam
+subs are a NovaJS extension Matthew wants (2026-11-23, and again
+2026-12-30: "Beams are allowed"); see `combat/submunition_rule.ts` and
+`docs/novajs_enhancements.md`.
 
 Confidence: medium-high for 1 (one shot per parent; the yes/no is clear,
 the distances ±4 px); high for 2 (two beams, every frame after the

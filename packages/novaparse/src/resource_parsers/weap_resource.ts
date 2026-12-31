@@ -445,10 +445,16 @@ class WeapResource extends BaseResource {
             this.proxRadius = 0;          // 24-27: beam FLNG Radius / bay F008 Impact
             this.blastRadius = 0;
             this.trailParticles = noParticles(); // 36-47: F00C (beam), F028 (bay)
-            this.submunition = null;      // 62-71: F00A (beam), F028 (bay)
-            this.proxSafety = 0;
+            this.proxSafety = 0;          // 70: F00A (beam), F028 (bay)
         }
+        // A beam KEEPS its SubCount..SubLimit (62-69), though the template
+        // calls them filler (F00A) and the original never fires a beam's
+        // submunitions: beams with submunitions are a NovaJS extension of
+        // Matthew's that must stay (nova_plugin/combat/submunition_rule.ts).
+        // 9a9ce37e of 2026-09-04 dropped them here. No stock or installed
+        // beam holds a count above 0 with a weapon id there (2026-12-30).
         if (isBay) {
+            this.submunition = null;      // 62-71: F028
             // 20-27 F008 Impact; 32-71 F028 Smoke Set; 74-85 F00C Ionization
             // Charge; 88 FWRD Exit Type; 110-117 F008 Lightning.
             this.impact = 0;

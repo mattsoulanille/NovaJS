@@ -780,10 +780,10 @@ export class Outfitter extends Menu<Entity> {
             bits: this.controlBits,
             contributeSources: this.contributeSources(),
             credits: this.credits.credits,
-            // Resolved against the outfits the player owns, because a
-            // deployed fighter names only its bay weapon and has to be
-            // attributed back to one of the player's ammo outfits.
-            deployedCounts: this.deployedOutfitCounts?.(owned.keys()),
+            // Zero counts included: a fighter from an older build names
+            // only its bay weapon, and with the whole wing out the ammo
+            // outfit it goes by is an entry at 0.
+            deployedCounts: this.deployedOutfitCounts?.(this.outfits.keys()),
             planet: this.stellar(),
             // The freight in the hold, for the cargo gate — the session's
             // working copy when there is one (an OnPurchase Sxxx may have

@@ -47,8 +47,8 @@ import { SourceComponent } from '../nova_plugin/ship/index.js';
  * on every trade-state refresh.
  *
  * The argument is the set of outfit ids the player owns, which is how a
- * fighter is attributed to a specific ammo outfit — see
- * `countDeployedFighters`.
+ * fighter that does not name its ammo outfit is attributed to one — see
+ * `chargedOutfit`.
  */
 export type DeployedOutfitCounts =
     (ownedOutfitIds: Iterable<string>) => ReadonlyMap<string, number>;
@@ -99,33 +99,37 @@ function ammoOutfitIndex(ownedOutfitIds: Iterable<string>,
  * must not hold a slot of the player's own bay either. RULING (Matthew,
  * 2026-11-27): "Another carrier escort's dart should not count against
  * your limit." The owner chain is therefore deliberately NOT walked.
+ *
+ * Which outfit: the one its launch spent, which the fighter names itself
+ * (BayFighter.ammoOutfit). That must not depend on what is aboard: with a
+ * whole wing out nothing of that outfit is, and the venues list only what
+ * is. The fighters then counted as nothing, and one more could be bought
+ * at every landing. Only a fighter from a build before that field goes by
+ * the lowest-sorted owned outfit that feeds its bay.
  */
 function chargedOutfit(entity: Entity, carrierUuid: string,
-    ammoOutfitFor: ReadonlyMap<string, string>): string | undefined {
+    ammoOutfitFor: ReadonlyMap<string, string>,
+    getOutfit: (id: string) => OutfitData | undefined): string | undefined {
     const fighter = entity.components.get(BayFighterComponent);
     if (!fighter
         || entity.components.get(SourceComponent) !== carrierUuid) {
         return undefined;
     }
-    return ammoOutfitFor.get(fighter.bayWeaponId);
+    const { ammoOutfit, bayWeaponId } = fighter;
+    if (ammoOutfit !== undefined
+        && getOutfit(ammoOutfit)?.ammoFor === bayWeaponId) {
+        return ammoOutfit;
+    }
+    return ammoOutfitFor.get(bayWeaponId);
 }
 
 /**
  * Counts the docked player's still-flying bay fighters, keyed by the
  * ammo outfit each one came out of.
  *
- * A fighter carries only the id of the bay weapon that launched it
- * (BayFighterComponent), so it is attributed to the LOWEST-sorted owned
- * outfit whose `ammoFor` is that bay weapon. That is exactly the outfit
- * weapon_plugin's consumeAmmo spent and bay_plugin's refundFighterToBay
- * credits back, so the outfitter's arithmetic lines up with the
- * simulation's even when two outfits supply one bay.
- *
- * A fighter whose bay weapon matches no owned outfit id goes uncounted
- * — the same blind spot as the refund path, and for the same reason:
- * nothing here can enumerate every outfit in the game data to invent an
- * id. In practice consumeAmmo leaves spent entries at zero rather than
- * deleting them, so the id is present.
+ * Attribution is chargedOutfit's: the outfit the launch spent, whether or
+ * not any of it is still aboard. A fighter that names none (an older
+ * build's) and whose bay matches no owned outfit id goes uncounted.
  *
  * Only fighters launched from the docked ship's OWN bays count; a
  * carrier escort's fighters do not, even on a bay the player also
@@ -145,7 +149,8 @@ export function countDeployedFighters(
         const ammoOutfitFor = ammoOutfitIndex(ownedOutfitIds, getOutfit);
         const counts = new Map<string, number>();
         for (const entity of entities.values()) {
-            const outfitId = chargedOutfit(entity, carrierUuid, ammoOutfitFor);
+            const outfitId = chargedOutfit(entity, carrierUuid,
+                ammoOutfitFor, getOutfit);
             if (outfitId !== undefined) {
                 counts.set(outfitId, (counts.get(outfitId) ?? 0) + 1);
             }
@@ -161,10 +166,7 @@ export function countDeployedFighters(
  * still occupies its magazine slot exactly like one that stayed in
  * flight.
  *
- * Attribution mirrors countDeployedFighters: the fighter names its bay
- * weapon (BayFighterComponent) and is charged to the lowest-sorted owned
- * outfit whose `ammoFor` is that bay — the same outfit consumeAmmo spent
- * and refundFighterToBay would credit.
+ * Attribution is the same as countDeployedFighters' (chargedOutfit).
  *
  * Only fighters launched from the PLAYER'S OWN bays count
  * (SourceComponent === the docked ship's uuid): a fighter from a carrier
@@ -187,7 +189,8 @@ export function countLandedFighters(
             if (player !== carrierUuid) {
                 continue;
             }
-            const outfitId = chargedOutfit(entity, carrierUuid, ammoOutfitFor);
+            const outfitId = chargedOutfit(entity, carrierUuid,
+                ammoOutfitFor, getOutfit);
             if (outfitId !== undefined) {
                 counts.set(outfitId, (counts.get(outfitId) ?? 0) + 1);
             }

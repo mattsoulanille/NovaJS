@@ -6,10 +6,11 @@ import { World } from "nova_ecs/world";
 import { SimulationGameDataInterface } from "../../client/gamedata/simulation_game_data.js";
 import { AsteroidComponent, loadAsteroidGameData } from "../combat/index.js";
 import { WeaponEntries } from "../combat/index.js";
-import { SimulationGameDataResource } from "../core/index.js";
+import { ProjectileDataComponent, SimulationGameDataResource } from "../core/index.js";
 import { GovtComponent } from "../core/index.js";
 import { stageEncodedComponentsGameData, StagedWeaponIds } from "../core/index.js";
 import { loadWithRetries } from "../core/index.js";
+import { BeamDataComponent } from "../combat/index.js";
 import { BayFighterComponent, OutfitsStateComponent } from "../ship/index.js";
 import { PlanetComponent } from "../travel/index.js";
 import { ShipComponent } from "../ship/index.js";
@@ -145,7 +146,13 @@ export async function loadEntityGameData(world: World, entity: Entity) {
     const ship = entity.components.get(ShipComponent);
     const planet = entity.components.get(PlanetComponent);
     const asteroid = entity.components.get(AsteroidComponent);
-    if (!ship && !planet && !asteroid) {
+    // A shot in flight (a joiner's baseline holds them) outlives whoever
+    // fired it: its own weapon's closure is staged from the shot, since no
+    // ship in the room need carry that weapon any more. Without it the
+    // joiner's shot ends without its submunitions (#496).
+    const shot = entity.components.get(ProjectileDataComponent)
+        ?? entity.components.get(BeamDataComponent);
+    if (!ship && !planet && !asteroid && !shot) {
         return;
     }
     const gameData = world.resources.get(SimulationGameDataResource);
@@ -174,10 +181,21 @@ export async function loadEntityGameData(world: World, entity: Entity) {
     // reads the outfit's ammoFor from the cache when its carrier no longer
     // holds an entry for it (bay_plugin's refundFighterToBay), so it is
     // staged with the fighter like the carrier's own outfits are.
-    const ammoOutfit = entity.components.get(BayFighterComponent)?.ammoOutfit;
+    // Its bay is staged too: docking reads the bay wëap's MaxAmmo, and takes a
+    // miss for a bay without a ceiling, when its carrier has lost the bay
+    // since and nobody else in the room mounts it (#497).
+    const bayFighter = entity.components.get(BayFighterComponent);
+    if (bayFighter) {
+        loads.push(loadWeaponGameData(gameData, bayFighter.bayWeaponId,
+            weaponIds));
+    }
+    const ammoOutfit = bayFighter?.ammoOutfit;
     if (ammoOutfit !== undefined) {
         loads.push(loadOutfitWeaponsGameData(gameData, [ammoOutfit],
             weaponIds));
+    }
+    if (shot) {
+        loads.push(loadWeaponGameData(gameData, shot.id, weaponIds));
     }
     if (planet) {
         // An armed stellar's weapon closure (combat/stellar_weapon.ts):

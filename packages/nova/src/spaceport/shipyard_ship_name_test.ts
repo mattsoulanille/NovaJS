@@ -25,6 +25,7 @@ import { Shipyard } from './shipyard.js';
  */
 describe('the shipyard\'s ship name prompt', () => {
     beforeAll(() => installHeadlessPixi());
+    afterEach(() => overrideEnhancements({}));
 
     const OLD = 'nova:128';
     const NEW = 'nova:129';
@@ -146,21 +147,28 @@ describe('the shipyard\'s ship name prompt', () => {
                 .toBe('Rocinante');
         });
 
-    it('an emptied field buys the ship with a blank name (wave 16, '
-        + 'finding 3)', async () => {
-            const { shipyard, shown, purchased } =
-                await openOnNewHull(player());
-            const buying = shipyard.buyShip();
-            await settle();
-            shipyard.namePrompt.alert.type('');
-            shipyard.namePrompt.alert.confirm();
-            await buying;
-            expect(purchased[0].components.get(ShipComponent)?.id).toBe(NEW);
-            expect(purchased[0].components.get(PlayerNamesComponent)?.ship)
-                .toBe('');
-            shipyard.dismiss();
-            await shown;
-        });
+    for (const on of [true, false]) {
+        it(`an emptied field buys the ship with ${on ? 'the prefilled name'
+            : 'a blank name (enhNoBlankShipName off; wave 16, finding 3)'}`,
+            async () => {
+                overrideEnhancements({ enhNoBlankShipName: on });
+                const { shipyard, shown, purchased } =
+                    await openOnNewHull(player());
+                const buying = shipyard.buyShip();
+                await settle();
+                const prefilled = shipyard.namePrompt.alert.value.text;
+                expect(prefilled).toMatch(/^Kit Mass Roomy 300 [1-9]\d\d$/);
+                shipyard.namePrompt.alert.type('');
+                shipyard.namePrompt.alert.confirm();
+                await buying;
+                expect(purchased[0].components.get(ShipComponent)?.id)
+                    .toBe(NEW);
+                expect(purchased[0].components.get(PlayerNamesComponent)?.ship)
+                    .toBe(on ? prefilled : '');
+                shipyard.dismiss();
+                await shown;
+            });
+    }
 
     it('Cancel buys nothing: same hull, same credits, same name',
         async () => {

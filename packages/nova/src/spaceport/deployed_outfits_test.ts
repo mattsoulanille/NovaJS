@@ -6,6 +6,9 @@ import { SourceComponent } from '../nova_plugin/combat/index.js';
 import {
     countDeployedFighters, countLandedFighters, mergeDeployedCounts,
 } from './deployed_outfits.js';
+import { getDefaultShipData } from 'novadatainterface/ship_data';
+import { getDefaultBayWeaponData, WeaponData } from 'novadatainterface/weapon_data';
+import { canBuyOutfit, canSellOutfit, OutfitterContext } from './outfitter_rules.js';
 
 const PLAYER = 'player-uuid';
 const BAY = 'nova:149';
@@ -133,5 +136,79 @@ describe('countDeployedFighters and countLandedFighters agree', () => {
         const expected = new Map([['nova:158', 1], ['nova:160', 1]]);
         expect(flying).toEqual(expected);
         expect(landed).toEqual(expected);
+    });
+});
+
+describe('a wing that is all out', () => {
+    const BAY_OUTFIT = 'nova:157';
+    const FIGHTER = 'nova:158';
+    const CAPACITY = 4;
+    const getOutfit = outfitLookup({
+        [BAY_OUTFIT]: { weapons: { [BAY]: 1 }, max: 1 },
+        [FIGHTER]: { ammoFor: BAY, max: 0 },
+    });
+    const bay = {
+        ...getDefaultBayWeaponData(), id: BAY, maxAmmo: CAPACITY,
+    } as WeaponData;
+
+    function wing(count: number) {
+        return Array.from({ length: count }, () => {
+            const { player, entity } = landedFighter(PLAYER, PLAYER);
+            entity.components.set(BayFighterComponent,
+                { bayWeaponId: BAY, ammoOutfit: FIGHTER });
+            return { player, entity };
+        });
+    }
+
+    /** What the outfitter hands its rules: only what is aboard. */
+    function context(aboard: [string, number][],
+        fighters: ReturnType<typeof wing>, inFlight: boolean):
+        OutfitterContext {
+        const outfits = new Map(aboard);
+        const counts = inFlight
+            ? countDeployedFighters(new Map(fighters.map(
+                ({ entity }, i) => [`fighter-${i}`, entity])),
+                PLAYER, getOutfit)
+            : countLandedFighters(() => fighters, PLAYER, getOutfit);
+        return {
+            shipData: getDefaultShipData(),
+            outfits,
+            getOutfit,
+            getWeapon: id => id === BAY ? bay : undefined,
+            bits: new Set(),
+            credits: 1e9,
+            deployedCounts: counts(outfits.keys()),
+        };
+    }
+
+    for (const inFlight of [true, false]) {
+        const where = inFlight ? 'in flight' : 'landed';
+
+        it(`still fills its bay with none aboard (${where})`, () => {
+            const full = context([[BAY_OUTFIT, 1]], wing(CAPACITY), inFlight);
+            expect(full.deployedCounts).toEqual(new Map([[FIGHTER, CAPACITY]]));
+            expect(canBuyOutfit(getOutfit(FIGHTER)!, full).allowed)
+                .toBeFalse();
+            // One lost: its place, and no more, can be bought again.
+            const oneLost = context(
+                [[BAY_OUTFIT, 1]], wing(CAPACITY - 1), inFlight);
+            expect(canBuyOutfit(getOutfit(FIGHTER)!, oneLost).allowed)
+                .toBeTrue();
+        });
+
+        it(`keeps its bay from being sold (${where})`, () => {
+            const check = canSellOutfit(getOutfit(BAY_OUTFIT)!,
+                context([[BAY_OUTFIT, 1]], wing(CAPACITY), inFlight));
+            expect(check.allowed === false && check.reason)
+                .toBe('fightersDeployed');
+        });
+    }
+
+    it('goes by the bay when the outfit it names does not feed it', () => {
+        const [{ player, entity }] = wing(1);
+        entity.components.set(BayFighterComponent,
+            { bayWeaponId: BAY, ammoOutfit: BAY_OUTFIT });
+        expect(countLandedFighters(() => [{ player, entity }], PLAYER,
+            getOutfit)([FIGHTER])).toEqual(new Map([[FIGHTER, 1]]));
     });
 });
