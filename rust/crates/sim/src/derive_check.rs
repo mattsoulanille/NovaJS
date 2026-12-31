@@ -386,8 +386,10 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
     // What TS's step has made of every wëap's clock: as a rule nothing has fired, and the engine's list is empty until it looks.
     // (Nor has TS made any for a ship whose triggers it does not look at. A point defense gun has gone on to its
     // next exit where a shot was refused.)
-    // (Or for one that came disabled, and whose repair was done later in that step.)
-    let idle = !raw["DisabledComponent"].is_null() || sent("DisabledComponent") || !raw["FoldState"].is_null();
+    // (Nor for one that came disabled and is so no more: its armor is above the threshold, and that step repaired it after its guns' turn.)
+    let disabled = !raw["DisabledComponent"].is_null();
+    let repaired = !disabled && sent("DisabledComponent");
+    let idle = disabled || repaired || !raw["FoldState"].is_null();
     let clocks = raw["WeaponsComponent"].as_array().map(|l| l.iter().map(|e| {
         let of = e[0].as_str().unwrap_or("?");
         let pd = data.weapon_index(of).is_some_and(|w| matches!(data.weapons[w as usize].guidance, GuidanceKind::PointDefense | GuidanceKind::PointDefenseBeam));
@@ -399,7 +401,8 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         let num = |k: &str| clock[k].as_f64().map(f64::to_bits);
         (of, (["lastFired", "burstCount", "exitIndex"].map(num), ["reloadingBurst", "wasFiring"].map(|k| clock[k].as_bool()), !clock["lastShot"].is_null()))
     }).collect::<Vec<_>>());
-    if !(idle && clocks.as_ref().is_some_and(|l| l.is_empty())) {
+    let none_made = idle && clocks.as_ref().is_some_and(|l| l.is_empty());
+    {
         let p = after.parts(&after.entities[0].c).expect("its parts");
         let local = p.local_in(after.spill());
         let clock = |k: usize| {
@@ -408,8 +411,15 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         };
         // (By wëap: in TS they lie as they were first asked for, and nothing goes by that.)
         let sorted = |mut l: Vec<(_, _)>| { l.sort_by_key(|c: &(&str, ([Option<u64>; 3], [Option<bool>; 2], bool))| c.0); l };
-        same!("WeaponsComponent", p.weapons_local.as_ref().map(|_| sorted(p.state_in(after.spill()).into_iter().flatten().enumerate()
-            .map(|(k, s)| (data.weapon_id(s), clock(k))).collect())), clocks.map(sorted));
+        if none_made {
+            // (Then none of the engine's has moved either.)
+            let slots = p.state_in(after.spill()).map_or(0, |l| l.len());
+            let unused = { let l = crate::components::WeaponLocal::default(); ([l.last_fired, l.burst_count, l.exit_index].map(|v| Some(v.to_bits())), [l.reloading_burst, l.was_firing].map(Some), false) };
+            same!("WeaponsComponent of an idle ship", (0..slots).filter(|&k| clock(k) != unused).count(), 0);
+        } else {
+            same!("WeaponsComponent", p.weapons_local.as_ref().map(|_| sorted(p.state_in(after.spill()).into_iter().flatten().enumerate()
+                .map(|(k, s)| (data.weapon_id(s), clock(k))).collect())), clocks.map(sorted));
+        }
     }
     let num = |v: &Value| v.as_f64().map(f64::to_bits);
     same!("VulnerableToPD", s.vulnerable_to_pd.is_some(), !raw["VulnerableToPD"].is_null());

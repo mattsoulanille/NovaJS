@@ -14,7 +14,8 @@
 #               trace, digest and lists with all flags on (sim::flags: a rule that is missing there shows as a difference);
 #               the rollback natively and in wasm, three ways (run_wasm.mjs), and names used again (nova_sim reuse;
 #               caps_visitors: also with its log read in pieces, and nothing may grow: pilots.sh does it with thousands);
-#               its records coming late, with what is unused freed meanwhile (late_log.mjs, twice), and its snapshots
+#               its records coming late, with what is unused freed meanwhile (late_log.mjs, twice), or in the order in which lines of
+#               different delay bring them, with rollbacks that overlap (overlap_log.mjs), and its snapshots
 #               against logs that change (stale_fuzz.mjs)
 #     rooms     the same of nine rooms that random_room.mjs makes from the seed, three of each slice (or of those named: random.<slice>.<seed>)
 #     hulls     the same of six scenes, drawn by the seed, and three made-up rooms whose pilots get new hulls at random (hull_changes.mjs; <scene>.hulls<seed>)
@@ -137,6 +138,8 @@ one() { # <scene> [where it is]: a line, with what failed
   for x in rollback rollback-many rollback-ring; do check "wasm-$x" node ts_harness/run_wasm.mjs "$w" "${b[@]}" - "--$x"; done
   check late node ts_harness/late_log.mjs "$w" "$r" --seed "$SEED"
   check late-trim node ts_harness/late_log.mjs "$w" "$r" --seed "$((SEED + 1))" --trim --late 0.5 --maxdelay 40
+  # (Each look plays the room anew from its start, and that of caps_visitors is long.)
+  check overlap node ts_harness/overlap_log.mjs "$w" "$r" --seed "$SEED" --looks "$([ "$n" = caps_visitors ] && echo 3 || echo 14)"
   check stale node ts_harness/stale_fuzz.mjs "$w" "$r" --seed "$SEED"
   if [ -z "$bad" ]; then echo "$n ok"; rm -f "$o"/*.trace "$o"/*.digest "$o"/*.states; else echo "$n FAILED:$bad ($o)"; fi
 }

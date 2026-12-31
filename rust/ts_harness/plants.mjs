@@ -43,6 +43,8 @@ const ROOM = ['room', 'small'];
 const MOVED = ['room', 'moved'], JOINS = scene => ['room', scene];
 // The scene's records coming late, and its snapshots against logs that change, in wasm (late_log.mjs, stale_fuzz.mjs).
 const LATE = scene => ['late', scene], STALE = scene => ['stale', scene];
+// Its records in the order in which lines of different delay bring them, with rollbacks that overlap (overlap_log.mjs).
+const OVERLAP = scene => ['overlap', scene];
 // Every ship of the scene as TS completed it, against the engine's own (nova_sim derive).
 const DERIVE = scene => ['derive', scene];
 // What such a scene has in it at its ticks in load_cover.json is loaded (load_coverage.mjs --of); every room's own thing of that kind as it is (component_sweep.mjs).
@@ -797,6 +799,8 @@ const PLANTS = [
     [663, `an escort's oütf that the data lack is refused without a word for the player`, 'sim/src/scene.rs', `if comps.get("PlayerEscort").is_some() { format!(`, `if comps.get("PlayerEscort").is_some() && !crate::plant(663) { format!(`, REFUSED('what_the_data_lack')],
     [664, `the game's tables name what a room says of a wëap`, 'sim/src/unused.rs', `        let theirs = m.of`, `        if crate::plant(664) { m.add(&StaticNo(60_000)); }\n        let theirs = m.of`, APART('after_a_refused_load')],
     [665, `an id that the data lack is freed while a ship has it`, 'sim/src/unused.rs', `    // (The uuids left keep`, `    if crate::plant(665) { crate::reused::Rows::keep(&mut data.lacking, &Marks::default()); }\n    // (The uuids left keep`, REUSE('missing_ids')],
+    [666, `records of one tick, peer and seq change places when the log is read again`, 'sim/src/systems/player/input.rs', `    rows.sort_by(|a, b| a.0.cmp(&b.0)`, `    static READ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n    if crate::plant(666) && READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 2 { rows.reverse(); }\n    rows.sort_by(|a, b| a.0.cmp(&b.0)`, OVERLAP('capture_misc')],
+    [667, `a ship that comes disabled fires before it is repaired`, 'sim/src/systems/weapons.rs', `        if c.disabled.is_some() {\n            continue;`, `        if c.disabled.is_some() && !crate::plant(667) {\n            continue;`, DERIVE('arrive_repaired')],
     [450, `a baseline beside a genesis is taken`, 'sim/src/scene.rs', `    if let Some(k) = twice {`, `    if let Some(k) = twice.filter(|_| !crate::plant(450)) {`, REFUSED('a_baseline_and_a_genesis')],
     [701, `a shot's collision is told before what comes of it`, 'sim/src/outbox.rs', `            o.push((UNSEALED, Out::Collision { other: *other, position, weapon }));`, `            o.push((UNSEALED, Out::Collision { other: *other, position, weapon }));\n            if crate::plant(701) { let n = o.len(); o.swap(n - 1, n - 2); }`, FRAMES('flying_taken')],
     [702, `an event is of the tick after its own`, 'sim/src/outbox.rs', `(tick, from) = (now.frame as u64,`, `(tick, from) = (now.frame as u64 + u64::from(crate::plant(702)),`, FRAMES('flying_taken')],
@@ -1053,7 +1057,7 @@ const near = async (seed, plant) => {
     fs.writeFileSync(file, r.said);
     return { ...r, file };
 };
-const OURS = { gap, frames, many, clients, near, systems, told, together, derive: derives, loads, sweep, wire_shapes: wire, room, rollback: rollbacks, scene: against, hulls, wasm: wasmRoom, late: changing('late_log.mjs'), stale: changing('stale_fuzz.mjs'), reuse: (scene, plant) => reuse('reuse', scene, plant), pilots: (scene, plant) => reuse('pilots', scene, plant) };
+const OURS = { gap, frames, many, clients, near, systems, told, together, derive: derives, loads, sweep, wire_shapes: wire, room, rollback: rollbacks, scene: against, hulls, wasm: wasmRoom, late: changing('late_log.mjs'), stale: changing('stale_fuzz.mjs'), overlap: changing('overlap_log.mjs'), reuse: (scene, plant) => reuse('reuse', scene, plant), pilots: (scene, plant) => reuse('pilots', scene, plant) };
 const run = ([test, filter], plant, build) => OURS[test] ? build ? { status: 0 }
     : OURS[test](filter, plant) : new Promise(done => {
     const file = path.join(OUT, build ? `build.${test.replace('--', '')}.txt` : plant ? `plant${plant}.txt` : `none.${test.replace('--', '')}.${filter}.txt`);
