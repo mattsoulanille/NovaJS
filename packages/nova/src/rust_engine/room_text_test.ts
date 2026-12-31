@@ -7,7 +7,7 @@ import { makeSystem } from '../nova_plugin/make_system.js';
 import { loadWireSnapshotGameData, reinforcementDelayMs } from '../nova_plugin/spawn/index.js';
 import { alteredGameData } from '../test_support/altered_game_data.js';
 import { misread } from '../test_support/engine_text.js';
-import { makeRoom, roomText } from './room_text.js';
+import { baselineRooms, makeRoom, roomText } from './room_text.js';
 
 interface Row { uuid: string; kind?: string; name?: string; components: Record<string, unknown> }
 
@@ -107,5 +107,24 @@ describe('a room for the Rust engine', () => {
         expect(room['genesis'] ?? room['statics'] ?? room['order']).toBeUndefined();
         const { planets } = await gameData.data.System.get(system!);
         expect(Object.keys(room['planets'] as object).sort()).toEqual([...planets].sort());
+    });
+
+    it('is the same for a snapshot that no world restored', async () => {
+        for (const system of (await gameData.ids).System) {
+            const rooms = await baselineRooms(await makeSystem(system, gameData, 'node'));
+            const server = await makeSystem(system, gameData, 'node');
+            for (const steps of [0, 40, 600]) {
+                for (let i = 0; i < steps; i++) {
+                    server.step();
+                }
+                const snapshot = wireSnapshotWorld(server);
+                const world = await makeSystem(system, gameData, 'node');
+                await loadWireSnapshotGameData(world, snapshot);
+                restoreWireWorldSnapshot(world, snapshot, deriveEntityComponents);
+                const baseline = { tick: steps, ...snapshot };
+                const restored = roomText('x', await makeRoom(world, { baseline }));
+                expect(JSON.parse(roomText('x', rooms(baseline)))).withContext(system).toEqual(JSON.parse(restored));
+            }
+        }
     });
 });
