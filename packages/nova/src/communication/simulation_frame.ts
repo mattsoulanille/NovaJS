@@ -80,11 +80,13 @@ export interface RoomSpeedStatus {
 /**
  * The simulation engine that the host started the system with could not go on
  * (simulation_core.ts SimulationCore.refusal): `reason` is for the player.
- * `back`: the room is joined again on the standard one, or was lost with it.
+ * `back`: the room is joined again on the standard one. Until then, `waitingFor`
+ * says what for, on every empty frame: without it the room is lost.
  */
 export interface EngineLeft {
     reason: string;
     back: boolean;
+    waitingFor?: 'connection' | 'room';
 }
 
 /**

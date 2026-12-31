@@ -395,6 +395,10 @@ export class TypeScriptStaging implements CoreStaging {
         return loadWeaponsGameData(this.world, ids);
     }
 
+    decodes(entity: EncodedEntity): boolean {
+        return !isLeft(serializerOf(this.world).decode(structuredClone(entity)));
+    }
+
     offOldClock(entity: EncodedEntity, leftAt: number | undefined): EncodedEntity {
         const serializer = serializerOf(this.world);
         const decoded = serializer.decode(structuredClone(entity));

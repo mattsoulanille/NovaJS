@@ -12,6 +12,8 @@
  *  2. BACK. A core that refuses at a tick of the seed: copied once before,
  *     told in words, the game goes on; a second session is on the standard
  *     engine; the copy is brought back in Open Pilot.
+ *     The same with the connection cut meanwhile: it says that it waits for
+ *     it, and goes on once it is back.
  *  3. BOTH. The same with the report, which the page saves as a file.
  *  4. NO RUST, each in its own words: none in the build, no tables, a worker
  *     that refuses at the start, a browser without the database, a debug
@@ -55,9 +57,9 @@ const textsOf = (values, key) => ['', ':history', ':discovery'].map(k => values[
 let browser, folder;
 try {
     if (OUT) { fs.mkdirSync(OUT, { recursive: true }); }
-    const [server, own, refusing, atStart] = await Promise.all([
+    const [server, own, refusing, atStart, soon] = await Promise.all([
         serve(work, PORT), serve(work, PORT + 1, { env: { NOVA_BYO_ONLY: '1' } }),
-        testWorker(TICKS), testWorker(0),
+        testWorker(TICKS), testWorker(0), testWorker(200),
     ]);
     check(/Rust engine: \S+\.wasm/.test(server.log()), 'the server says at its start that it has the Rust engine');
     browser = await launch(work);
@@ -250,6 +252,55 @@ try {
         errorsOf(page, 'own files');
     }
 
+    async function cut() {
+        const page = await openPage(await fresh(), { [WORKER]: js(soon) });
+        await page.evaluateOnNewDocument(() => {
+            const Real = WebSocket, open = new Set();
+            let down = false;
+            window.WebSocket = class extends Real {
+                constructor(url, ...rest) {
+                    super(down ? 'ws://127.0.0.1:1/' : url, ...rest);
+                    open.add(this);
+                }
+            };
+            window.connection = up => {
+                down = !up;
+                if (down) { open.forEach(socket => socket.close()); }
+            };
+            // Every notice there is, in its order.
+            window.notices = [];
+            const look = () => {
+                const text = document.querySelector('#nova-engine-notice > div')?.textContent;
+                if (text !== undefined && text !== window.notices.at(-1)) { window.notices.push(text); }
+                requestAnimationFrame(look);
+            };
+            look();
+        });
+        await page.goto(`${server.url}/?mute=1&nointro&enter&engine=rust`, { waitUntil: 'domcontentloaded' });
+        await inSpace(page);
+        await page.evaluate(() => window.connection(false));
+        const going = `${REFUSED}Going back to the standard engine... `;
+        const waits = `${going}The connection to the server is down: the game waits for it, and goes on when it is back.`;
+        await page.waitForSelector('#nova-engine-notice', { timeout: 40000 });
+        await wait(4000);
+        check((await words(page)).notice === waits, `cut: ${(await words(page)).notice}`);
+        await picture(page, 'cut');
+        await page.evaluate(() => window.connection(true));
+        await page.waitForFunction(text => window.notices.at(-1) === text, { timeout: 40000, polling: 50 }, BACK)
+            .catch(() => { });
+        const told = await page.evaluate(() => window.notices);
+        check(told.at(-1) === BACK, `cut: with the connection back: ${told.at(-1)}`);
+        check(told.slice(0, -1).every(text => text === waits
+            || text === `${going}The game waits for the server's state of this system.`),
+        `cut: in between, ${told.length - 2} more: ${told.slice(1, -1).map(text => text.slice(going.length)).join(' | ')}`);
+        const tick = () => page.evaluate(() => [...window.displayWorld.resources]
+            .find(([r]) => r.name === 'SimulationTime' || r.name === 'SimulationTimeResource')?.[1]?.frame);
+        const from = await tick();
+        await wait(700);
+        check(await tick() > from, `cut: and the game goes on (tick ${from} to ${await tick()})`);
+        errorsOf(page, 'cut');
+    }
+
     /** The start of a session itself can change the pilot. */
     async function wiped() {
         const context = await fresh();
@@ -365,7 +416,7 @@ try {
 
     const none = await readEngine(work.dir, {});
     const scenarios = [
-        off, () => back('rust'), () => back('both'), ownFiles, wiped, asFile, asBuilt,
+        off, () => back('rust'), () => back('both'), ownFiles, wiped, asFile, cut, asBuilt,
         () => without('no Rust in the build', none.reason, { answers: { '/rust/engine.json': json(none) } }),
         () => without('no tables', 'the server did not give the game\'s data for the Rust engine',
             { answers: { '/gameData/engineTables.json': { status: 404, body: '' } } }),

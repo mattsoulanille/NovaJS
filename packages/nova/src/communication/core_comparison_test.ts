@@ -20,6 +20,7 @@ import {
 import { unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
+import { SimulationStatus } from './simulation_bridge_api.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { CoreOptions, SimulationCore, SimulationCoreFactory } from './simulation_core.js';
 import { SimulationFrame } from './simulation_frame.js';
@@ -82,6 +83,8 @@ async function playRoom(makeCore?: SimulationCoreFactory,
     let archive: RoomArchive | undefined;
     const desyncs: number[] = [];
     const frames: SimulationFrame[] = [];
+    /** What a's page is told of the way back from another core, frame by frame. */
+    const recoveries: (SimulationStatus['recovery'] & { at: number } | undefined)[] = [];
     let relay: RollbackRelay | undefined;
     const openRoom = () => {
         relay = new RollbackRelay(server, {
@@ -194,6 +197,10 @@ async function playRoom(makeCore?: SimulationCoreFactory,
                 const { frame } = host.stepAndSnapshot(steps);
                 if (uuid === 'a') {
                     frames.push(structuredClone(frame));
+                    if (makeCore) {
+                        const { recovery } = host.status();
+                        recoveries.push(recovery && { ...recovery, at: clock.now });
+                    }
                 }
                 clock.at(clock.now + steps * SIMULATION_STEP_MS, onFrame);
             };
@@ -291,7 +298,7 @@ async function playRoom(makeCore?: SimulationCoreFactory,
         // (A debugging aid: the room has no part in it.)
         feed.entries.push({ at: clock.now, uuid: comm.uuid, kind: 'call',
             method: 'rewind', args: [10] });
-        return { feed, frames, desyncs, errors, status: host.status(),
+        return { feed, frames, recoveries, desyncs, errors, status: host.status(),
             entities: entities.map(([uuid]) => uuid).sort(),
             owned: { a: owned(host), b: owned(other) },
             state: { a: { tick, hash }, b: { tick: theirs.tick, hash: theirs.hash } } };
@@ -665,6 +672,14 @@ describe('Two simulation cores under one bridge host', () => {
             expect(coreRefusal).toBe(REASON);
             expect(events['coreRefused']).toBe(1);
             expect([closed, asked]).toEqual([1, 0]);
+            // The page is told while it lasts, and what it waits for.
+            const recoveries = back.recoveries.filter(recovery => recovery);
+            expect(back.status.recovery).toBeUndefined();
+            expect(recoveries.length > 0).toBe(!inJoin);
+            expect(new Set(recoveries.map(recovery => recovery!.since)).size)
+                .toBe(inJoin ? 0 : 1);
+            expect(recoveries.some(recovery => recovery!.waitingFor === 'connection'))
+                .toBe(at >= 7780 && at < 13800);
             // No failure of the room's, and not one too old to roll back to.
             expect(events['joinRetry']).toBeUndefined();
             // (But for who played on alone in the outage, as on any core.)
@@ -700,10 +715,43 @@ describe('Two simulation cores under one bridge host', () => {
             if (call === 'step') {
                 expect(told.length).toBeGreaterThan(1);
             }
+            // And what it waits for, on each of them.
+            expect(told.some(({ waitingFor }) => waitingFor === 'connection'))
+                .toBe(at >= 7780 && at < 13800);
+            expect(told.every(({ back, waitingFor }) => back === (waitingFor === undefined)))
+                .toBeTrue();
             expect([...shown].filter(uuid => !back.entities.includes(uuid)))
                 .toEqual([]);
         }, 60_000);
     }
+
+    it('ends, and says why, soon after its connection is back if its new id never comes', async () => {
+        const gameData = await getSyntheticGameData();
+        const other = await makeSystem(SYSTEM, gameData, 'worker');
+        other.resources.set(CommunicatorResource, new MockCommunicator('a'));
+        const connectedAt = 13800;
+        const { status, frames, recoveries } = await playRoom(options => {
+            const core = new TypeScriptCore(other, gameData, options);
+            let refused = false;
+            return withOverrides(core, {
+                refusal: { get: () => refused ? REASON : undefined },
+                step: () => {
+                    refused ||= performance.now() >= 8300;
+                    if (!refused) { core.step(); }
+                },
+                restoreGenesis: () => { },
+            });
+        }, { outage: 6000, idLate: 60_000 });
+        expect(status.resyncFailed).toBeTrue();
+        expect(status.identityRecoveryFailed).toBeTrue();
+        expect(status.recovery).toBeUndefined();
+        expect(status.rollbackEvents!['resyncRetry']).toBeUndefined();
+        expect(frames.filter(({ resyncFailed }) => resyncFailed).length).toBe(1);
+        const last = recoveries.filter(recovery => recovery).at(-1)!;
+        expect(last.waitingFor).toBe('room');
+        // (The grace is five seconds.)
+        expect(last.at).toBeLessThan(connectedAt + 5500);
+    }, 60_000);
 
     const RESYNCS: Record<string, RoomOptions> = {
         'its new id comes in a resync and nothing steps': { outage: 6000, idLate: 30,

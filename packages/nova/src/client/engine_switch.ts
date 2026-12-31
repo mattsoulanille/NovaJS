@@ -116,6 +116,12 @@ function within(reason: string): string {
 const LABELS: Record<EngineKind, string> = {
     rust: 'Rust engine', both: 'Rust engine, compared with the standard one',
 };
+/** What is said while there is no engine to play on. The picture stands still
+ * for as long, and without a connection that has no end. */
+const WAITING = {
+    connection: 'The connection to the server is down: the game waits for it, and goes on when it is back.',
+    room: 'The game waits for the server\'s state of this system.',
+};
 const STANDARD_LABEL = 'Standard engine (why?)';
 
 export class EngineSwitch {
@@ -129,6 +135,8 @@ export class EngineSwitch {
     private hasPlayed = false;
     /** Why, while the host is on its way back to the standard engine. */
     private leaving?: string;
+    /** What the player was told that it waits for. */
+    private waitingFor?: EngineLeft['waitingFor'];
     /** For the message line, once there is a world to show it in. */
     private line?: string;
     private lineTimer?: ReturnType<typeof setTimeout>;
@@ -228,17 +236,20 @@ export class EngineSwitch {
     }
 
     /** The host left Rust in the middle of a system (a frame says so). */
-    coreLeft({ reason, back }: EngineLeft, world: World): void {
+    coreLeft({ reason, back, waitingFor }: EngineLeft, world: World): void {
         if (back) {
             if (!this.standard || this.leaving !== undefined) {
                 this.back(reason);
                 this.showLine(world);
             }
-        } else if (!this.standard) {
+        } else if (!this.standard || (this.leaving !== undefined
+            && waitingFor !== undefined && waitingFor !== this.waitingFor)) {
             this.toStandard();
             this.leaving = reason;
+            this.waitingFor = waitingFor;
             this.show(`The Rust engine can't play this: ${within(reason)}. `
-                + 'Going back to the standard engine...');
+                + 'Going back to the standard engine...'
+                + (waitingFor ? ` ${WAITING[waitingFor]}` : ''));
         }
     }
 

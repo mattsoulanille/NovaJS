@@ -165,6 +165,24 @@ describe('the switch between the engines', () => {
         expect((await rustCopies(store, KEY)).length).toBe(1);
     });
 
+    it('says what the way back waits for, each time that changes', async () => {
+        const engine = make();
+        await engine.beginSession(KEY);
+        engine.entered(undefined);
+        for (const waitingFor of ['room', 'connection', 'connection', 'room', 'room'] as const) {
+            engine.coreLeft({ reason: 'There is x', back: false, waitingFor }, world);
+        }
+        const going = 'The Rust engine can\'t play this: there is x. Going back to the standard engine... ';
+        const room = `${going}The game waits for the server's state of this system.`;
+        expect(notices).toEqual([room, `${going}The connection to the server is down: `
+            + 'the game waits for it, and goes on when it is back.', room]);
+        engine.coreLeft({ reason: 'There is x', back: true }, world);
+        // (A frame that is late.)
+        engine.coreLeft({ reason: 'There is x', back: false, waitingFor: 'connection' }, world);
+        expect(notices.length).toBe(4);
+        expect(lines).toEqual([notices[3]]);
+    });
+
     it('tells it too when the next system refuses, or when the player is gone before it is back', async () => {
         for (const left of [false, true]) {
             [notices, lines] = [[], []];
