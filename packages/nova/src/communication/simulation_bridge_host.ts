@@ -2713,7 +2713,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * fresh uuid would leave a duplicate. One already back under the
      * current id is done. One the room holds for somebody else is not this
      * peer's to replace. The rest go in as ONE batch, staged first, so the
-     * whole fleet lands on one tick.
+     * whole fleet lands on one tick. All of it waits while the room has the
+     * old copy of the player's ship, or is still to have it: the departure of
+     * the old connection takes that ship's escorts, and knows them by the
+     * ship's uuid, which the new one has too (peer_departure.ts).
      *
      * The FLEET (player ships, escorts, their fighters) always comes back
      * — the room removed it with the old connection, and the maintainer's
@@ -2745,7 +2748,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         if (current === undefined) {
             return;
         }
+        if (this.oldConnectionStillToLeave(current)) {
+            return;
+        }
         const batch: ReinsertionBatch = [];
+        let oldShipThere = false;
         for (const [uuid, pending] of [...this.reinsertions]) {
             const existing = this.world.entities.get(uuid);
             // Unknown on either side counts as another timeline: a fresh id
@@ -2779,6 +2786,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                             + 'room still holds it under this peer\'s old '
                             + 'identity');
                         this.reinsertions.delete(uuid);
+                    } else {
+                        oldShipThere ||= existing.components.has(
+                            ControlledByComponent);
                     }
                     continue;
                 }
@@ -2806,13 +2816,28 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     : { restarted: { leftAt: pending.leftAt } },
             });
         }
-        if (batch.length === 0) {
+        // (Its removePeer would take the escorts of the ship of that name,
+        // whoever owns them.)
+        if (batch.length === 0 || oldShipThere) {
             return;
         }
         this.reinsertionInFlight = true;
         void this.reinsertBatch(batch).finally(() => {
             this.reinsertionInFlight = false;
         });
+    }
+
+    /**
+     * Whether the room's log has anything of this peer's old connections on
+     * ticks still to come: a lift-off it had stamped ahead, and the
+     * removePeer after it. A fleet put back before those is refused for the
+     * ships they bring, and loses the rest to the removal.
+     */
+    private oldConnectionStillToLeave(current: string): boolean {
+        return this.rollback.futureInputs().flat().some(({ peerId, inputs }) =>
+            (peerId !== undefined && this.isStaleOwnId(peerId, current))
+            || inputs.some(input => input.kind === 'removePeer'
+                && this.isStaleOwnId(input.peerId, current)));
     }
 
     /** The id that replaces `uuid` in a room that started over; undefined

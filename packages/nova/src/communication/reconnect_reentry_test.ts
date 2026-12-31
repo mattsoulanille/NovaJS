@@ -2498,6 +2498,67 @@ describe('a socket reconnect mid-game (#354)', () => {
             expectInLockstep(a, from + 60);
         }, SPEC_MS);
 
+        for (const [docks, before] of [
+            [false, 1], [false, 2], [true, 1], [true, 2]] as const) {
+            it('puts the fleet back after the old connection has gone, when its '
+                + `last lift-off was still to come, ${before} on`
+                + (docks ? ', the ship docked again' : ''), async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                const b = await makePeer('b', -100);
+                await step(120);
+                a.client.removeEntity(a.shipUuid);
+                await step(60);
+                // This page runs ahead of the room: the lift-off is for a
+                // tick to come there, and the old connection's removePeer
+                // for the one after it.
+                a.host.step(8);
+                await a.client.addEntity(a.shipUuid,
+                    await makePlayerShip(a.world, a.communicator.uuid!, 100));
+                a.host.step(1);
+                const kinds = () => relay.inputLog.filter(({ tick }) => tick > relay.tick)
+                    .flatMap(({ inputs }) => inputs.map(({ kind }) => kind));
+                await until(() => kinds().length > 0, 'the lift-off');
+                const liftOff = relay.inputLog.at(-1)!.tick;
+                // (The room loses the escort, which returns all the same.)
+                serverInputs([{ kind: 'removeEntity', uuid: 'escort a' }]);
+                relay.advanceTicks(liftOff - before - relay.tick);
+                await reconnect(a);
+                expect(kinds()).withContext('to come').toEqual(['addEntity', 'removePeer']);
+                a.host.step();
+                await until(() => !resyncing(a), 'the room');
+                // (Time to load what it would put in, on its next tick.)
+                spyOn(a.host as unknown as { earliestStamp(): number },
+                    'earliestStamp').and.returnValue(-Infinity);
+                for (let i = 0; i < 20; i++) { a.host.step(0); await sleep(2); }
+                if (docks) { a.client.removeEntity(a.shipUuid); }
+                await settle();
+                const fleet = docks ? ['escort a'] : ['escort a', 'ship a'];
+                for (const world of [archive.archiveWorld, a.world, b.world]) {
+                    expect(mineIn(world, a.communicator.uuid)).toEqual(fleet);
+                }
+                expect(desyncs).toEqual([]);
+            }, SPEC_MS);
+        }
+
+        it('puts back no escort while the room still has the old ship, which '
+            + 'would take it along', async () => {
+            const a = await makePeer('a', 100);
+            await addEscort(a, 'escort a', 150);
+            await step(120);
+            const close = halfOpen(a);
+            // The room loses the escort, which returns all the same.
+            serverInputs([{ kind: 'removeEntity', uuid: 'escort a' }]);
+            a.communicator['reconnectToken'] = undefined;
+            const { before } = await reconnect(a);
+            await step(60);
+            expect(relay['roomPeers']().has(before)).withContext('half open').toBeTrue();
+            close();
+            await until(() => !relay['roomPeers']().has(before), 'gone');
+            await settle();
+            expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
+        }, SPEC_MS);
+
         it('keeps the fleet when its re-insertion is not applied yet', async () => {
             const a = await makePeer('a', 100, { hostOptions: lead });
             await addEscort(a, 'escort a', 150);
