@@ -294,8 +294,6 @@ struct Row {
     owned_by: Option<dc::OwnedBy>,
     /// (Of the mission's group, for the entity's name.)
     mission_name: Option<MissionText>,
-    /// (Of the player's group: 'PlanetTargetComponent' beside the travel group's mark.)
-    stellar: Option<sim::systems::player::nav::StellarTarget>,
     ship: Option<u32>,
     physics: Option<sim::components::MovementPhysics>,
     create_time: Option<f64>,
@@ -317,7 +315,7 @@ impl Row {
     #[inline]
     fn of(v: &View) -> Row {
         let c = v.c.expect("a live entity");
-        Row { owned_by: dc::owned_by(v), mission_name: mission_name(v), stellar: v.player.and_then(|p| p.stellar), ship: c.ship, physics: c.physics, create_time: c.create_time, animation: c.animation,
+        Row { owned_by: dc::owned_by(v), mission_name: mission_name(v), ship: c.ship, physics: c.physics, create_time: c.create_time, animation: c.animation,
             animated: c.anim_frames.is_some(), target: c.target, projectile: c.projectile, source: c.source,
             owner: c.owner, firing_group: c.firing_group, jam_decision: c.jam_decision, disabled: c.disabled,
             death_ai: c.death_ai, govt: c.govt, firing_group_govt: c.firing_group_govt }
@@ -326,9 +324,10 @@ impl Row {
 
 /// Which components a group's fields are encoded in. A component two groups
 /// feed is in both. `every_component_has_a_group` checks that none is missing, `whatever_is_read_is_followed`
-/// that each is in all of those that its encoder reads (bench/bridge/check.mjs compares the whole with the TS encoder).
+/// that each is in all of those that its encoder reads, and that it would notice each entry's lack: a new one needs a
+/// change there that it alone tells of (bench/bridge/check.mjs compares the whole with the TS encoder).
 const FROM_ROW: &[&str] = &["AnimationComponent", "DeathAIComponent", "DisabledComponent", "FiringGroup",
-    "GovtComponent", "JamDecisionComponent", "MovementPhysics", "MultiplayerData", "Owner", "PlanetTargetComponent", "Projectile", "ProjectileData",
+    "GovtComponent", "JamDecisionComponent", "MovementPhysics", "MultiplayerData", "Owner", "Projectile", "ProjectileData",
     "ProjectileFireTime", "Ship", "ShipData", "Source", "TargetComponent", "VulnerableToPD"];
 const FROM_WEAPONS: &[&str] = &["WeaponsStateComponent"];
 const FROM_OUTFITS: &[&str] = &["OutfitsStateComponent"];
@@ -968,9 +967,7 @@ mod tests {
     #[test]
     fn whatever_is_read_is_followed() {
         use sim::components::Components;
-        // (What the groups named here say, some component must have been seen to need.)
-        let (mut seen, mut wrong) = (0u128, std::collections::BTreeMap::<(String, &str), String>::new());
-        let mut needed = std::collections::BTreeMap::<&str, usize>::new();
+        let mut all = Changes::default();
         for g in fixture::everything() {
             let mut s = sim::scene::load_bundle(&g.bundle.to_string()).unwrap();
             let log = g.inputs["records"].is_array().then(|| sim::inputs::InputLog::from_json(&g.inputs.to_string(), &mut s.data).unwrap());
@@ -994,13 +991,13 @@ mod tests {
                     let fresh = follower.alloc(u, &v);
                     follower.entity(&v, room, fresh, true, false);
                     for what in unlike(&follower, told, fresh) {
-                        wrong.entry((what.into(), "the room itself")).or_insert_with(|| g.name.clone());
+                        all.wrong.entry((what.into(), "the room itself")).or_insert_with(|| g.name.clone());
                     }
                     follower.free.push(fresh);
                 }
                 let views: Vec<View> = w.entities.iter().filter(|e| e.c.kind != Kind::Removed).map(|e| View { uuid: Some(e.uuid), ..View::entity(w, &s.data, &e.c) }).collect();
                 let blank: Vec<Components> = views.iter().map(|v| only_row(v.c.unwrap())).collect();
-                let mut e = Encoder::new();
+                let mut e = [Encoder::new(), probe()];
                 for (i, v) in views.iter().enumerate() {
                     let kind = v.c.unwrap().kind;
                     let other = |has: &dyn Fn(&View) -> bool| views.iter().enumerate().filter(|(k, o)| *k != i && o.c.unwrap().kind == kind && has(o)).map(|(_, o)| *o).last();
@@ -1018,41 +1015,163 @@ mod tests {
                     }
                     group!(parts, status, extra, travel, world_entity, npc_extra, escort, player, fleet, mission);
                     if let Some(o) = other(&|_| true) {
+                        others.push(("row", View { c: o.c, ..*v }));
                         others.push(("world's lists", View { aggression: &[], haggles: &[], pilots: &[], uuid: o.uuid, ..*v }));
                     }
                     for (group, o) in others {
                         for (from, to) in [(v, &o), (&o, v)] {
-                            let told = e.alloc(w.entities[0].uuid, from);
-                            e.entity(from, room, told, true, false);
-                            e.entity(to, room, told, false, false);
-                            let fresh = e.alloc(w.entities[0].uuid, to);
-                            e.entity(to, room, fresh, true, false);
-                            seen |= e.shadows[fresh as usize].present;
-                            for what in unlike(&e, told, fresh) {
-                                wrong.entry((what.into(), group)).or_insert_with(|| g.name.clone());
-                            }
-                            // (That a group made a difference at all.)
-                            let first = e.alloc(w.entities[0].uuid, from);
-                            e.entity(from, room, first, true, false);
-                            if !unlike(&e, first, fresh).is_empty() {
-                                *needed.entry(group).or_default() += 1;
-                            }
-                            e.free.extend([told, fresh, first]);
+                            all.one(&mut e, from, to, room, (group, &g.name));
                         }
                     }
                 }
             }
         }
-        println!("{needed:?}");
-        assert!(wrong.is_empty(), "what an encoder reads and no mask follows (component, group, scene): {wrong:?}");
-        let unseen: Vec<_> = dc::COMPONENTS.iter().enumerate().filter(|(k, _)| !seen >> k & 1 != 0).map(|(_, c)| *c).collect();
+        let unseen: Vec<_> = dc::COMPONENTS.iter().enumerate().filter(|(k, _)| !all.seen >> k & 1 != 0).map(|(_, c)| *c).collect();
         // (These are in scenes alone, which check.mjs plays against TS's own encoder with a display that follows: none may be here that a room has.)
         let elsewhere = ["AssistingComponent", "CarriedClock", "CollectableEscort", "CronStates", "Debris", "EscortOrders", "GateArrival", "HyperspaceArrival", "MercyHaggle",
             "PendingAutoAbortShips", "ReturnComponent", "RoomSpeed", "ShipPaint", "StoredShips", "WormholeWindow"];
         assert_eq!(unseen, elsewhere, "in no room of the fixture");
-        for group in ["parts", "status", "extra", "travel", "world_entity", "npc_extra", "escort", "player", "fleet", "mission"] {
-            assert!(needed.contains_key(group), "nothing here is encoded from {group}");
+        by_hand(&mut all);
+        assert!(all.wrong.is_empty(), "what an encoder reads and no mask follows (component, group, scene): {:?}", all.wrong);
+        // (Each entry is the only one that tells of some change here. So the test above would fail without it.)
+        let idle: Vec<_> = LISTS.iter().flat_map(|(n, _, l)| l.iter().map(move |c| (*n, *c))).chain(NAMED.map(|n| (n, "its name"))).filter(|x| !all.needed.contains(x)).collect();
+        assert!(idle.is_empty(), "nothing here would notice the lack of these (list, component): {idle:?}");
+    }
+
+    /// What the changes that were tried have shown.
+    #[derive(Default)]
+    struct Changes {
+        /// The components that anything had.
+        seen: u128,
+        /// (component, group) -> the scene in which the display was not told.
+        wrong: std::collections::BTreeMap<(String, &'static str), String>,
+        /// (list, component): the change was told by that list alone.
+        needed: std::collections::BTreeSet<(&'static str, &'static str)>,
+    }
+    impl Changes {
+        /// `from` is told, then becomes `to`: does the display have what one that starts then has? `e`: an encoder and a `probe`.
+        fn one<'d>(&mut self, e: &mut [Encoder; 2], from: &View<'_, 'd>, to: &View<'_, 'd>, room: Room<'d>, (group, scene): (&'static str, &str)) {
+            let [e, p] = e;
+            let told = e.alloc(Uuid::Genesis(0), from);
+            e.entity(from, room, told, true, false);
+            e.entity(to, room, told, false, false);
+            let fresh = e.alloc(Uuid::Genesis(0), to);
+            e.entity(to, room, fresh, true, false);
+            self.seen |= e.shadows[fresh as usize].present;
+            for what in unlike(e, told, fresh) {
+                self.wrong.entry((what.into(), group)).or_insert_with(|| scene.into());
+            }
+            let first = e.alloc(Uuid::Genesis(0), from);
+            e.entity(from, room, first, true, false);
+            let changed = unlike(e, first, fresh);
+            if !changed.is_empty() {
+                let raised = raised(p, from, to, room);
+                for what in changed {
+                    let by: Vec<_> = LISTS.iter().enumerate().filter(|(k, (n, _, l))| raised >> k & 1 != 0 && (l.contains(&what) || what == "its name" && NAMED.contains(n))).collect();
+                    if let [(_, (list, ..))] = by[..] {
+                        self.needed.insert((list, what));
+                    }
+                }
+            }
+            e.free.extend([told, fresh, first]);
         }
+    }
+
+    /// Changes that no room of the fixture has, or none that a list tells of alone: made up, on a pilot's ship.
+    fn by_hand(all: &mut Changes) {
+        use sim::groups::{FleetState, NpcExtra, PlayerState, ProjectileExtra, TravelState, WorldEntityState};
+        use sim::systems::{ai2::Assisting, asteroids::Debris, escorts::EscortState, player::{hail::Haggle, nav}, travel::{Jump, JumpStage}};
+        let g = fixture::everything().into_iter().find(|g| g.name == "pilot_records").unwrap();
+        let mut s = sim::scene::load_bundle(&g.bundle.to_string()).unwrap();
+        let carried = sim::systems::reputation::CARRIED.iter().map(|n| s.data.law.carried.number((*n, serde_json::json!({"any": 1})))).collect::<Vec<_>>();
+        // (A rock with something in it.)
+        let food = s.data.cargo_keys.number("food".into());
+        let box_of = s.data.encounters.asteroids.len() as u16;
+        s.data.encounters.asteroids.push(sim::systems::asteroids::AsteroidInfo { yield_key: Some(food), ..Default::default() });
+        let (w, room, mut e) = (&s.world, Room::of(&s.data), [Encoder::new(), probe()]);
+        let ship = w.entities.iter().find(|e| e.c.kind == Kind::Ship && w.group::<PlayerState>(&e.c).is_some()).expect("a pilot's ship");
+        let v = View { uuid: Some(ship.uuid), ..View::entity(w, &s.data, &ship.c) };
+        macro_rules! one {
+            ($group:literal, $from:expr, $to:expr) => {
+                all.one(&mut e, &$from, &$to, room, ($group, "by hand"));
+                all.one(&mut e, &$to, &$from, room, ($group, "by hand"));
+            };
+        }
+        let (extra, travel, world, npc, escort) = (ProjectileExtra::EMPTY, TravelState::EMPTY, WorldEntityState::EMPTY, NpcExtra::EMPTY, EscortState::EMPTY);
+        one!("extra", View { extra: Some(&extra), ..v }, View { extra: Some(&ProjectileExtra { tractor_pulls: Some(true), ..extra }), ..v });
+        let arrives = TravelState { gate_arrival: Some(nav::GateArrival { destination: None, emergence_angle: None, draw: 0.5 }), hyperspace_arrival: Some(5.0), ..travel };
+        one!("travel", View { travel: Some(&travel), ..v }, View { travel: Some(&arrives), ..v });
+        // A person who is asked for mercy; and who is asked again.
+        let begged = TravelState { mercy_haggle: Some(true), ..travel };
+        let ask = Haggle { ship: ship.uuid, player: ship.uuid, channel: Some(1.0), asks: 1.0, countered: false };
+        let (once, twice) = ([ask], [Haggle { asks: 2.0, ..ask }]);
+        let of = View { travel: Some(&begged), haggles: &once, ..v };
+        one!("travel", View { travel: Some(&travel), ..of }, of);
+        one!("haggles", of, View { haggles: &twice, ..of });
+        // The way of a jump is in the player's group, the jump in another.
+        let jumps = TravelState { jump: Some(Jump { stage: JumpStage::Spinup, direction: 0.0, stage_start: None, brake: None, to: Some(0), follows: None, depart_at: None, double_speed: false }), ..travel };
+        let (mut there, mut via) = (PlayerState::EMPTY, PlayerState::EMPTY);
+        (there.peer, via.peer) = (v.player.unwrap().peer, v.player.unwrap().peer);
+        via.jump_via = Some(nav::Via::from_slice(&[0], &mut Default::default()));
+        one!("player", View { travel: Some(&jumps), player: Some(&there), ..v }, View { travel: Some(&jumps), player: Some(&via), ..v });
+        // What a pilot has aimed at is in the player's, that there is an aim at all in the other.
+        let aims = TravelState { planet_target: Some(sim::systems::travel::PlanetTarget), ..travel };
+        let mut stellar = PlayerState::EMPTY;
+        (stellar.peer, stellar.stellar) = (there.peer, Some(nav::StellarTarget { target: Some(ship.uuid), ..Default::default() }));
+        one!("player", View { travel: Some(&aims), player: Some(&there), ..v }, View { travel: Some(&aims), player: Some(&stellar), ..v });
+        // Boxes, the room's speed and a wormhole's window are of other things than ships, but the encoders of these ask no kind.
+        let of_world = WorldEntityState { debris: Some(Debris { kind: box_of, expires: 1.0 }), room_speed: Some(2.0), wormhole_window: Some(nav::WormholeWindow { destination: None, draw: 0.5, until: 1.0 }), ..WorldEntityState::EMPTY };
+        one!("world_entity", View { world_entity: Some(&world), ..v }, View { world_entity: Some(&of_world), ..v });
+        one!("npc_extra", View { npc_extra: Some(&npc), ..v }, View { npc_extra: Some(&NpcExtra { assisting: Some(Assisting { client: ship.uuid, fuel_to: None }), ..npc }), ..v });
+        let look = (ship.c.ship.unwrap() + 1) % s.data.ship_ids.len() as u32;
+        one!("escort", View { escort: Some(&escort), ..v }, View { escort: Some(&EscortState { returning: true, look: Some(look), ..escort }), ..v });
+        let mut orders = FleetState::EMPTY;
+        orders.restrict_turrets = Some(true);
+        one!("fleet", View { fleet: Some(&FleetState::EMPTY), ..v }, View { fleet: Some(&orders), ..v });
+        let mut clock = MissionState::EMPTY;
+        clock.clock = Some(Some(1.0));
+        one!("mission", View { mission: Some(&MissionState::EMPTY), ..v }, View { mission: Some(&clock), ..v });
+        let without = Pilot::new(ship.uuid);
+        let mut with = Pilot::new(ship.uuid);
+        with.carried = Some(carried);
+        let (without, with) = ([without], [with]);
+        one!("pilots", View { pilots: &without, ..v }, View { pilots: &with, ..v });
+    }
+
+    /// The lists by name, and the mask that each becomes.
+    #[allow(clippy::type_complexity)]
+    const LISTS: [(&str, fn(&mut Masks) -> &mut u128, &[&str]); 17] = [
+        ("ROW", |m| &mut m.row, FROM_ROW), ("WEAPONS", |m| &mut m.weapons, FROM_WEAPONS), ("OUTFITS", |m| &mut m.outfits, FROM_OUTFITS), ("NPC", |m| &mut m.npc, FROM_NPC),
+        ("HOLD", |m| &mut m.hold, FROM_HOLD), ("STATUS", |m| &mut m.status, FROM_STATUS), ("EXTRA", |m| &mut m.extra, FROM_EXTRA), ("TRAVEL", |m| &mut m.travel, FROM_TRAVEL),
+        ("WORLD", |m| &mut m.world, FROM_WORLD), ("NPC_EXTRA", |m| &mut m.npc_extra, FROM_NPC_EXTRA), ("ESCORT", |m| &mut m.escort, FROM_ESCORT), ("PLAYER", |m| &mut m.player, FROM_PLAYER),
+        ("PILOT", |m| &mut m.pilot, FROM_PILOT), ("FLEET", |m| &mut m.fleet, FROM_FLEET), ("MISSION", |m| &mut m.mission, FROM_MISSION), ("AGGRESSION", |m| &mut m.aggression, FROM_AGGRESSION),
+        ("HAGGLES", |m| &mut m.haggles, FROM_HAGGLES)];
+
+    /// Those whose change makes `entity` look at the name again.
+    const NAMED: [&str; 5] = ["ROW", "TRAVEL", "ESCORT", "WORLD", "EXTRA"];
+
+    /// An encoder in which the nth of `LISTS` has the nth component alone, and every component is there whatever is read: what
+    /// it holds after a change says which masks the change raises.
+    fn probe() -> Encoder {
+        let mut e = Encoder::new();
+        for (k, (_, mask, _)) in LISTS.iter().enumerate() {
+            *mask(&mut e.masks) = 1 << probed(k);
+        }
+        e.encoders.iter_mut().for_each(|f| *f = |_, _| true);
+        e
+    }
+    fn probed(k: usize) -> usize {
+        (0..dc::COMPONENTS.len()).filter(|&c| !TYPED.contains(&dc::COMPONENTS[c])).nth(k).unwrap()
+    }
+    /// Which of `LISTS` are looked through when `from` has become `to`.
+    fn raised<'d>(p: &mut Encoder, from: &View<'_, 'd>, to: &View<'_, 'd>, room: Room<'d>) -> u32 {
+        let slot = p.alloc(Uuid::Genesis(0), from);
+        p.entity(from, room, slot, true, false);
+        p.shadows[slot as usize].present = 0;
+        p.entity(to, room, slot, false, false);
+        p.free.push(slot);
+        let there = p.shadows[slot as usize].present;
+        (0..LISTS.len()).filter(|&k| there >> probed(k) & 1 != 0).fold(0, |m, k| m | 1 << k)
     }
 
     /// Which components, or the name, the display has otherwise in two slots of one encoder.
