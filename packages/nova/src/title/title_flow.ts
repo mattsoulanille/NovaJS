@@ -69,7 +69,8 @@ import {
 import { makeGameExit } from './game_exit.js';
 import { runPilotFork } from './pilot_fork.js';
 import {
-    LOAD_ANYWAY_BUTTON, pilotQuarantineNote, quarantineOnEntryFailure,
+    LOAD_ANYWAY_BUTTON, LOAD_ANYWAY_NOT_RECORDED_NOTICE,
+    LoadAnywayNotRecordedError, pilotQuarantineNote, quarantineOnEntryFailure,
     releaseActivePilotQuarantine,
 } from './pilot_quarantine.js';
 import { ROLLBACK_PANEL, RollbackScreen } from './rollback_screen.js';
@@ -668,6 +669,13 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                 // and that trying again is all it takes.
                 await withDialog('notice', async () => {
                     await showNotice(LEGAL_RECORDS_UNAVAILABLE_NOTICE);
+                    return false;
+                });
+            } else if (e instanceof LoadAnywayNotRecordedError) {
+                // Refused the same way: without the history entry, what a
+                // Load Anyway leaves off would be lost for good (#511).
+                await withDialog('notice', async () => {
+                    await showNotice(LOAD_ANYWAY_NOT_RECORDED_NOTICE);
                     return false;
                 });
             }

@@ -13,6 +13,7 @@ import {
     BackendContents, formatBytes, isPilotDataKey, JOURNAL_KEY_PREFIX,
     LocalStorageLike, PERSIST_RECORD_KEY, PERSIST_RETRY_MS, PilotStore,
     isSideKey, MAX_BACKUPS_PER_KEY, PilotStoreBackend, RESIDENT_MARKS_KEY,
+    setCurrentPilotStore,
     StorageFullError,
     storageFullReason, StoreWrite,
 } from './pilot_store.js';
@@ -21,6 +22,9 @@ import {
     STORE_IN_USE_KEY,
 } from './pilot_store_browser.js';
 import { clientStorage, installClientStorage } from './client_storage.js';
+import {
+    LoadAnywayNotRecordedError, recordLoadAnyway,
+} from '../title/pilot_quarantine.js';
 import { pilotKeyKind, resolveConflict } from './pilot_store_conflict.js';
 
 function quotaError(): Error {
@@ -1202,6 +1206,49 @@ describe('the pilot store, when nothing will take a write', () => {
             expect([...local.map.keys()]
                 .filter(k => k.startsWith(JOURNAL_KEY_PREFIX))).toEqual([]);
         });
+});
+
+describe('a Load Anyway through the pilot store (issue #511)', () => {
+    const KEY = `${PILOT_SAVE_KEY_PREFIX}d`, HISTORY = historyKeyFor(KEY);
+    const MISSING = [{ kind: 'escortOutfit', id: 'gone:300' }] as const;
+    const data = (): SaveData => ({
+        ...saveDefaults(), ship: 'nova:128', outfits: [], system: 'nova:130',
+    });
+    afterEach(() => {
+        setCurrentPilotStore(undefined);
+        installClientStorage(undefined);
+    });
+
+    it('waits until the history entry is on disk, and refuses when nothing '
+        + 'takes it, although the store holds it in memory', async () => {
+            const local = new MemoryLocalStorage();
+            const backend = new MemoryBackend();
+            const store = await openStore(local, backend);
+            setCurrentPilotStore(store);
+            installClientStorage(store);
+            backend.failKeys.add(HISTORY);
+            local.refuse.add(HISTORY);
+            await expectAsync(recordLoadAnyway(KEY, data(), MISSING))
+                .toBeRejectedWithError(LoadAnywayNotRecordedError);
+            expect(loadHistory(KEY, store)).toBeDefined();
+            expect(backend.value(HISTORY)).toBeNull();
+            // Tried again with room: written now, and still one entry.
+            backend.failKeys.clear();
+            await recordLoadAnyway(KEY, data(), MISSING);
+            expect(backend.value(HISTORY)).not.toBeNull();
+            expect(loadHistory(KEY, store)!.checkpoints.length).toBe(1);
+        });
+
+    it('accepts an entry that fell back to localStorage', async () => {
+        const local = new MemoryLocalStorage();
+        const backend = new MemoryBackend();
+        const store = await openStore(local, backend);
+        setCurrentPilotStore(store);
+        installClientStorage(store);
+        backend.failKeys.add(HISTORY);
+        await recordLoadAnyway(KEY, data(), MISSING);
+        expect(local.getItem(HISTORY)).not.toBeNull();
+    });
 });
 
 describe('the pilot store after a timed-out open', () => {

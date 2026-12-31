@@ -452,6 +452,16 @@ export class PilotStore implements KeyValueStorage {
         return new Promise(resolve => this.flushWaiters.push(resolve));
     }
 
+    /**
+     * Whether the last write of `key` is on disk, once every write made so
+     * far has had its turn: committed, or fallen back to localStorage.
+     * False when neither took it and it is held in memory only.
+     */
+    async stored(key: string): Promise<boolean> {
+        await this.flush();
+        return !this.stranded.has(key);
+    }
+
     status(): PilotStoreStatus {
         let keys = 0;
         for (const entry of this.known.values()) {
