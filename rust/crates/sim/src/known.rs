@@ -171,14 +171,13 @@ pub const STEPPED: &[(&str, &str, &str)] = &[
     ("BayFighterComponent.launchCoast", "a fighter's launch runs down (bays.rs)", "bay_launch_dock"),
     ("CloakActiveComponent", "an NPC's captain cloaks (ai2/cloak.rs)", "ai2_spawn_cloak"),
     ("FormationComponent.rcs", "a fighter's thrusters nudge it to its slot (formation.rs)", "bay_launch_dock"),
-    ("JumpSequence", "an NPC with nowhere to go leaves (npc.rs)", "fleet_spawner"),
     ("MovementState", "it flies", "fleet_spawner"),
     ("NpcComponent", "its captain decides (npc.rs)", "fleet_spawner"),
     ("ProjectileFireTime", "when it came, by the room's clock (providers.rs)", "fleet_spawner"),
     ("WeaponsStateComponent[][].firing", "its captain fires, or a point defense gun does by itself (weapons.rs)", "fleet_spawner"),
 ];
 /// Of a first step, what derive_check itself compares, value for value.
-const COMPARED: &[&str] = &["MovementPhysics", "TargetComponent", "WeaponsComponent", "WeaponsStateComponent[][].target"];
+const COMPARED: &[&str] = &["JumpSequence", "MovementPhysics", "TargetComponent", "WeaponsComponent", "WeaponsStateComponent[][].target"];
 
 /// What a provider gives a ship without it in its first step, and `derive::complete` does not.
 fn first(name: &str) -> Option<Value> {
