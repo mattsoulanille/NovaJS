@@ -2,13 +2,16 @@
 // The line is cut while the page loads things, at times: such a load fails, and is
 // told of as CUT, not as an error. Only one that was under way at a cut, and failed
 // at once; a longer RTT (in ms, default 80) makes them many.
-//   CHROME_PATH=... [RTT=800] [OUT=<dir for screenshots>] node scripts/dock_reconnect_browser.mjs   (from packages/nova, built)
+//   CHROME_PATH=... [RTT=800] [ENGINE=rust|both] [OUT=<dir for screenshots>] node scripts/dock_reconnect_browser.mjs   (from packages/nova, built)
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { delayProxy } from './lib/delay_proxy.mjs';
 import { editPilotSave } from './lib/pilot_save.mjs';
 const OUT = process.env.OUT ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dock-reconnect-')), SYSTEM = 'nova:185', PLANET = 'nova:139';
+// The engine of both players, which must be on it to the end.
+const ENGINE = process.env.ENGINE || undefined, QUERY = ENGINE ? `&engine=${ENGINE}` : '';
+const LABELS = { rust: 'Rust engine', both: 'Rust engine, compared with the standard one' };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const PORT = await new Promise(r => { const p = net.createServer().listen(0, () => { const { port } = p.address(); p.close(() => r(port)); }); });
 const log = [], errors = [], bad = [], cuts = [];
@@ -52,10 +55,12 @@ const leave = async p => { await wait(600); await clearOffers(p); for (let i = 0
 let a, b;
 try {
     a = await open('a'); b = await open('b');
-    await Promise.all([boot(a, `/?reset=1&mute=1&system=${SYSTEM}&enter=1`), boot(b, `/?reset=1&mute=1&system=${SYSTEM}&enter=1`)]);
+    await Promise.all([boot(a, `/?reset=1&mute=1&system=${SYSTEM}&enter=1${QUERY}`), boot(b, `/?reset=1&mute=1&system=${SYSTEM}&enter=1${QUERY}`)]);
     const check = async (what, want) => { await wait(3000); const id = await uuidOf(a);
         const mine = await fleet(a, id), other = await fleet(b, id); const st = await a.page.evaluate(() => window.novaSim.status());
         const ok = mine.length === want && other.length === want && !st.resyncFailed && !st.desyncCount;
+        const engines = await Promise.all([a, b].map(p => p.page.evaluate(() => document.getElementById('nova-engine-label')?.textContent)));
+        if (engines.some(engine => engine !== (ENGINE && LABELS[ENGINE]))) { bad.push('engine'); console.log(`FAIL ${what}: played on ${engines.map(engine => engine ?? 'the standard engine')}, not on ${ENGINE ?? 'that'}`); }
         console.log(`${ok ? 'PASS' : 'FAIL'} ${what}: a sees ${mine.length}, b sees ${other.length}, want ${want}, state ${await kind(a)}, refused ${st.rollbackEvents.inputRefused ?? 0}, reenter ${st.rollbackEvents.reenter ?? 0}, desyncs ${st.desyncCount}`);
         if (!ok) bad.push(what); await a.page.screenshot({ path: path.join(OUT, `${what.replace(/\W+/g, '_')}.png`) }); };
     await check('start', 1);

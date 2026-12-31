@@ -227,7 +227,7 @@ describe('the fleet among a peer\'s captured entities', () => {
             const npc = await ship(1);
             npc.components.delete(MultiplayerData);
             world.entities.set('old', npc);
-            host['queuedReinsertions'].set('fresh', { captured: 'old' } as never);
+            host['renamed'].set('old', 'fresh');
             host.removeEntity('old');
             expect(host['pendingInputs']).toEqual([remove('fresh')]);
         });

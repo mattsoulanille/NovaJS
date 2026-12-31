@@ -186,7 +186,7 @@ const OPEN_READING_SLACK_TICKS = 2;
  * socket_channel_server.ts) for a connection that died half-open. 90 s
  * covers that with margin; past it the entity is given up, loudly.
  */
-const REINSERTION_HOLD_TICKS = 90 * 60;
+const REINSERTION_HOLD_MS = 90_000;
 /** Staging attempts for one re-insertion batch before it is given up. */
 const REINSERTION_MAX_ATTEMPTS = 5;
 /**
@@ -225,8 +225,22 @@ interface CapturedEntity {
 }
 /** A captured entity waiting to be put back (scheduleReinsertions). */
 interface Reinsertion extends CapturedEntity {
-    heldSince?: number;
     attempts: number;
+}
+/** The player's own ship that an input is an order to: an escort released,
+ * sold or upgraded, or the carrier a lost fighter's round goes back to. No
+ * world has the ship while it waits to go back into the room, so the order
+ * would be lost. */
+function orderedShip(input: SimulationInput): string | undefined {
+    return input.kind === 'escortAction' ? input.action.target
+        : input.kind === 'refundFighter' ? input.refund.carrier : undefined;
+}
+/** `order`, to `ship`. */
+function orderTo(order: SimulationInput, ship: string): SimulationInput {
+    return order.kind === 'escortAction'
+        ? { ...order, action: { ...order.action, target: ship } }
+        : order.kind === 'refundFighter'
+            ? { ...order, refund: { ...order.refund, carrier: ship } } : order;
 }
 /** What goes in together: each under `uuid`, captured under `captured`;
  * `restarted` when the room is not the one it was captured in. */
@@ -582,6 +596,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * Kept until the whole fleet is in, so a retry, or a member that goes
      * in later, uses the same ones. */
     private freshIds = new Map<string, string>();
+    /** For each id a ship was captured under, the one it was put into the
+     * input queue under instead: what the client means by the old one until
+     * it is shown the new one. Forgotten then, or once the player has another
+     * ship of the old number (forgetReused): an order given to the wrong ship
+     * can't be undone, so one that comes too late for this is lost. */
+    private readonly renamed = new Map<string, string>();
+    /** What the client asked of ships that wait in `reinsertions`: it goes
+     * into the input queue behind them (freedOrders). */
+    private heldOrders: SimulationInput[] = [];
     /** The timeline (rollback_relay.ts) of the room last joined. */
     private roomTimeline?: string;
     /** Uuids of insertions the room told this peer it refused
@@ -625,6 +648,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     /** Keeps joinRequests apart while a connection comes and goes. */
     private readonly joinPace = new JoinRequestPace();
     private reinsertionInFlight = false;
+    /** How long this re-entry has waited for the room to let go of the old
+     * connection's ships, as of `tick`: in the room's ticks at the speed they
+     * ran at, so that neither 2x nor a page that stood still for a while (and
+     * has yet to hear what the room did meanwhile) cuts it short. */
+    private oldConnectionHeld = { ms: 0, tick: -Infinity };
     /** The identity changed while a resync was running: run another once
      * it ends, so the rejoin happens under the new id. */
     private resyncAgain = false;
@@ -864,7 +892,17 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         // What the room receives, which is what it applies (stripped of
         // anything the strict codecs drop): the same input here.
-        this.pendingInputs.push(received.right);
+        const ship = orderedShip(received.right);
+        if (ship === undefined) {
+            this.pendingInputs.push(received.right);
+            return;
+        }
+        // Here and not when a tick takes it: the client means the ship it
+        // sees now. The queue has every ship by the id this host has it under,
+        // and is kept right when that changes (reinsertBatch, reenter).
+        const own = this.renamed.get(ship) ?? ship;
+        (this.reinsertions.has(own) ? this.heldOrders : this.pendingInputs)
+            .push(orderTo(received.right, own));
     }
 
     step(count = 1) {
@@ -918,6 +956,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // queue waits for the rebuilt timeline, as during any resync.
             return;
         }
+        // (Of ships that no longer wait, but were not put back.)
+        this.pendingInputs.unshift(...this.freedOrders());
         const batchEnd = this.rollback.tick + count;
         for (let i = 0; i < count; i++) {
             // Never step into ticks a record still on its way could not
@@ -991,6 +1031,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             }
         }
         this.pruneRelayed();
+        this.forgetReused();
         this.publishStateHashes();
         const settled = this.settledThrough();
         if (settled !== undefined) {
@@ -2505,6 +2546,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * connection that goes down first, makes this a failed attempt. (While it
      * recovers, the player has nothing to look at but a still picture, and
      * another attempt would wait for the same id: past the grace it ends.)
+     *
+     * The page's own channel can't bring an id after the answer: the server's
+     * first frame on a connection names it, and client/system_entry.ts
+     * forwards everything in order. So this waits for no one there.
      */
     private async identityLearned(): Promise<boolean> {
         const since = Date.now();
@@ -2559,15 +2604,20 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // A batch of the last re-entry that no tick has taken yet is in no
         // world, and was made for the room of that re-entry: it waits again,
         // as it was captured.
+        const undone = new Map<string, string>();
         this.pendingInputs = this.pendingInputs.filter(input => {
             const queued = input.kind === 'addEntity'
                 ? this.queuedReinsertions.get(input.uuid) : undefined;
             if (queued) {
                 this.reinsertions.set(queued.captured, queued.pending);
+                undone.set((input as { uuid: string }).uuid, queued.captured);
+                this.renamed.delete(queued.captured);
             }
             return !queued;
         });
         this.queuedReinsertions.clear();
+        // (The connection just lost has as long to go as any.)
+        this.oldConnectionHeld = { ms: 0, tick: -Infinity };
         for (const [uuid, entry] of fleet) {
             // Only what is stamped with a STALE own id: whatever already
             // carries the current one is the room's business, and its log
@@ -2579,6 +2629,16 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 this.reinsertions.set(uuid, { ...entry, attempts: 0 });
             }
         }
+        // The orders still in the queue wait with the ships they are for.
+        this.pendingInputs = this.pendingInputs.flatMap(input => {
+            const ship = orderedShip(input);
+            const own = ship && (undone.get(ship) ?? ship);
+            if (own === undefined || !this.reinsertions.has(own)) {
+                return [input];
+            }
+            this.heldOrders.push(orderTo(input, own));
+            return [];
+        });
         this.logRollbackEvent('reenter', { entities: this.reinsertions.size });
         if (this.resyncing) {
             this.resyncAgain = this.answeredAs !== current;
@@ -2773,7 +2833,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         const batch: ReinsertionBatch = [];
-        let oldShipThere = false;
+        const waitedMs = this.waitedForOldConnection();
         for (const [uuid, pending] of [...this.reinsertions]) {
             const stamps = this.core.stampsOf(uuid);
             // Unknown on either side counts as another timeline: a fresh id
@@ -2799,17 +2859,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     continue;
                 }
                 if (stamps.some(id => this.isStaleOwnId(id, current))) {
-                    pending.heldSince ??= this.rollback.tick;
-                    if (this.rollback.tick - pending.heldSince
-                        > REINSERTION_HOLD_TICKS) {
+                    if (waitedMs > REINSERTION_HOLD_MS) {
                         console.error(`Giving up re-inserting ${uuid}: the `
                             + 'room still holds it under this peer\'s old '
                             + 'identity');
                         this.reinsertions.delete(uuid);
-                    } else {
-                        oldShipThere ||= this.core.encodedEntity(uuid)
-                            ?.components.some(([name]) =>
-                                name === ControlledByComponent.name) ?? false;
                     }
                     continue;
                 }
@@ -2838,14 +2892,38 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             });
         }
         // (Its removePeer would take the escorts of the ship of that name,
-        // whoever owns them.)
-        if (batch.length === 0 || oldShipThere) {
+        // whoever owns them. That ship may not be one that waits here: its
+        // player has docked with it, and the room never heard.)
+        if (batch.length === 0 || (waitedMs <= REINSERTION_HOLD_MS
+            && this.oldShipThere(current))) {
             return;
         }
         this.reinsertionInFlight = true;
         void this.reinsertBatch(batch).finally(() => {
             this.reinsertionInFlight = false;
         });
+    }
+
+    /** Whether the room still has a player ship of this peer's old
+     * connections. */
+    private oldShipThere(current: string): boolean {
+        const stale = new Set([...this.ownPeerIds].filter(id => id !== current));
+        return this.core.stampedWith(stale).some(uuid =>
+            this.core.encodedEntity(uuid)?.components.some(([name, data]) =>
+                name === ControlledByComponent.name
+                && stale.has((data as { peerId: string }).peerId)));
+    }
+
+    /** Counts the ticks since it last did into `oldConnectionHeld`. */
+    private waitedForOldConnection(): number {
+        const { tick } = this.rollback;
+        const held = this.oldConnectionHeld;
+        // (A rebuild may have put the clock back.)
+        const ticks = Number.isFinite(held.tick)
+            ? Math.max(0, tick - held.tick) : 0;
+        held.ms += ticks * SIMULATION_STEP_MS / this.roomClock.speedAt(tick);
+        held.tick = tick;
+        return held.ms;
     }
 
     /**
@@ -2945,9 +3023,17 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.reinsertions.delete(captured);
             this.refusedInsertions.delete(captured);
             this.queuedReinsertions.set(uuid, { captured, pending });
+            if (uuid !== captured) {
+                this.renamed.set(captured, uuid);
+                this.heldOrders = this.heldOrders.map(order =>
+                    orderedShip(order) === captured
+                        ? orderTo(order, uuid) : order);
+            }
             this.schedule({ kind: 'addEntity', uuid, entity: restarted
                 ? this.core.staging.offOldClock(entity, restarted.leftAt) : entity });
         }
+        // Behind the ships, and before whatever is asked of them next.
+        this.pendingInputs.push(...this.freedOrders());
         this.logRollbackEvent('reinserted', { entities: batch.length });
     }
 
@@ -3052,6 +3138,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         this.pendingInputs = [];
         this.queuedEvents = [];
         this.reinsertions.clear();
+        this.heldOrders = [];
         this.logRollbackEvent('resyncFailed', detail);
         // Terminal (#333 / #371): this peer is frozen until reload and must
         // stop counting in the room's speed vote so a frozen "no" cannot pin
@@ -3368,6 +3455,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // re-execution of these ticks (rollback resimulation) must not
         // queue its events again.
         this.eventsForwardedThrough = this.rollback.tick;
+        for (const [old, uuid] of this.renamed) {
+            if (this.core.stampsOf(uuid) !== undefined) {
+                this.renamed.delete(old);
+            }
+        }
         if (this.leftOnDisplay) {
             const kept = new Set(added.map(([uuid]) => uuid));
             removed.push(...this.leftOnDisplay.filter(uuid => !kept.has(uuid)));
@@ -3433,22 +3525,33 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             entity = this.fromOldRoom(entity);
         }
         this.takenOut.delete(uuid);
+        this.renamed.delete(uuid);
         this.schedule({ kind: 'addEntity', uuid, entity });
+    }
+
+    /** Forgets the old ids that are another ship of the player's by now. */
+    private forgetReused() {
+        for (const old of this.renamed.keys()) {
+            if (this.core.stampsOf(old)?.some(id => this.ownPeerIds.has(id))) {
+                this.renamed.delete(old);
+            }
+        }
+    }
+
+    /** Takes out of `heldOrders` those whose ship no longer waits. */
+    private freedOrders(): SimulationInput[] {
+        const waits = (order: SimulationInput) =>
+            this.reinsertions.has(orderedShip(order)!);
+        const freed = this.heldOrders.filter(order => !waits(order));
+        this.heldOrders = this.heldOrders.filter(waits);
+        return freed;
     }
 
     /** Takes a ship out of the world for the client to hold (a docking, a
      * gate's carried escorts). A re-entry that captured it must not put it
-     * back: it would be in space and in the client's hands. The client may
-     * still know it by its id of the old room (freshIds). */
+     * back: it would be in space and in the client's hands. */
     removeEntity(uuid: string) {
-        if (!this.core.stampsOf(uuid)?.some(id => this.ownPeerIds.has(id))) {
-            for (const [fresh, { captured }] of this.queuedReinsertions) {
-                if (captured === uuid) {
-                    uuid = fresh;
-                    break;
-                }
-            }
-        }
+        uuid = this.renamed.get(uuid) ?? uuid;
         this.takenOut.add(uuid);
         for (const captured of [this.reinsertions, this.queuedReinsertions,
             this.preResyncFleet, this.disconnectFleet]) {
