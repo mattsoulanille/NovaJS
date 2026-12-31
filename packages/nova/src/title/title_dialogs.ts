@@ -673,8 +673,15 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                     console.warn('Copies not read:', e);
                     if (copiesOf === mine) {
                         copies.style.display = 'none';
-                        status.textContent = `The copies of ${entry.name} from `
+                        // Beside what is said there already: a rewind that a
+                        // full disk refused closes the database, and this
+                        // read then fails too.
+                        const said = `The copies of ${entry.name} from `
                             + 'before the Rust engine could not be read.';
+                        const before = status.textContent ?? '';
+                        if (!before.includes(said)) {
+                            status.textContent = `${before} ${said}`.trim();
+                        }
                     }
                 });
             }
