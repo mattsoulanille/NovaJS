@@ -15,7 +15,7 @@ import { systemOrderHash } from '../communication/system_order.js';
 import { TypeScriptStaging } from '../communication/typescript_core.js';
 import { SimulationGameDataResource, SystemIdResource } from '../nova_plugin/core/index.js';
 import { EngineCalls, EngineSaysNo } from './engine_calls.js';
-import { engineJson } from './engine_json.js';
+import { recordsJson } from './engine_json.js';
 import { engineLoader } from './engine_loader.js';
 import { FrameDecoder } from './frame_decoder.js';
 import { componentNames, copyMessage } from './frame_message.js';
@@ -147,7 +147,7 @@ export async function startRustEngine(module: WebAssembly.Module, tables: Uint8A
  * core with, once. `world` is the host's own: what makeSystem made, with its
  * communicator, and never stepped. The engine reads it and leaves it as it is.
  */
-export async function rustCoreFactory(engine: RustEngine, world: World): Promise<SimulationCoreFactory> {
+export async function rustCoreFactory(engine: RustEngine, world: World): Promise<(options: CoreOptions) => RustCore> {
     const started = engine as StartedEngine;
     const genesis = await makeRoom(world), ofBaseline = await baselineRooms(world);
     let calls: EngineCalls;
@@ -278,6 +278,11 @@ export class RustCore implements SimulationCore {
         this.decoder = new FrameDecoder(componentNames(calls.exports),
             id => room.gameData.data.Weapon.getCached(id));
         this.begin(true);
+    }
+
+    /** The room as the engine was given it. */
+    get genesisText() {
+        return this.room.genesis;
     }
 
     // --------------------------------------------------------------- refusals
@@ -532,8 +537,13 @@ export class RustCore implements SimulationCore {
             return;
         }
         if ((records?.length ?? 0) + (had?.length ?? 0) > 0) {
-            const text = engineJson((records ?? []).map(record =>
-                ({ ...record, tick: tick - this.began - 1 })));
+            let text: string;
+            try {
+                text = recordsJson((records ?? []).map(record =>
+                    ({ ...record, tick: tick - this.began - 1 })));
+            } catch (e) {
+                throw new EngineSaysNo(String(e));
+            }
             this.calls.check(this.calls.given(text, (at, length) =>
                 this.calls.exports.set_records(at, length)));
         }
