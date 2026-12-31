@@ -38,10 +38,13 @@
 use sim::components::{Kind, MovementState, ShipParts, Stat, TurnTo};
 use sim::data::Data;
 use sim::digest::{components as dc, mission_name, name_parts, Sink, View};
-use sim::groups::{Group, NpcExtra, ShipStatus, TravelState, WorldEntityState};
+use sim::groups::{FleetState, Group, NpcExtra, PlayerState, ShipStatus, TravelState, WorldEntityState};
 use sim::outbox::Out;
 use sim::reused::{MissionText, NameNo, Number};
 use sim::systems::escorts::EscortState;
+use sim::systems::missions::MissionState;
+use sim::systems::player::{aggression::Entry, hail::Haggle};
+use sim::systems::reputation::Pilot;
 use sim::world::{IdKind, Uuid, World};
 
 pub const ADDED: u32 = 1;
@@ -327,17 +330,27 @@ const FROM_WEAPONS: &[&str] = &["WeaponsStateComponent"];
 const FROM_OUTFITS: &[&str] = &["OutfitsStateComponent"];
 const FROM_NPC: &[&str] = &["NpcComponent"];
 const FROM_HOLD: &[&str] = &["Cargo", "Fuel", "JammingComponent"];
-const FROM_STATUS: &[&str] = &["CloakActiveComponent", "DamageAttribution", "Ionization", "IonizationColorComponent",
+const FROM_STATUS: &[&str] = &["CloakActiveComponent", "DamageAttribution", "FoldState", "Ionization", "IonizationColorComponent",
     "IsIonizedComponent", "ShieldFlash", "VulnerableToPD"];
-const FROM_EXTRA: &[&str] = &["BeamData", "BeamState", "ShotFamilyBudget"];
-const FROM_TRAVEL: &[&str] = &["ArrivalBrake", "Booty", "ImmuneToPlayer", "JumpSequence", "PersComponent",
+const FROM_EXTRA: &[&str] = &["BeamData", "BeamState", "ShotFamilyBudget", "TractorShot"];
+const FROM_TRAVEL: &[&str] = &["ArrivalBrake", "Booty", "GateArrival", "HyperspaceArrival", "ImmuneToPlayer", "JumpSequence", "MercyHaggle", "PersComponent",
     "PlanetTargetComponent", "StellarDefender"];
 const FROM_WORLD: &[&str] = &["AnimationComponent", "Asteroid", "AsteroidField", "Debris", "DefenseFleet",
-    "NpcSpawner", "Planet", "PlanetData", "ReinforcementCall", "RoomRules", "TumbleAnimation"];
+    "NpcSpawner", "Planet", "PlanetData", "ReinforcementCall", "RoomRules", "RoomSpeed", "TumbleAnimation", "WormholeWindow"];
 const FROM_NPC_EXTRA: &[&str] = &["AssistingComponent", "Boarded", "ChooseRandomTargetComponent",
     "DisabledComponent", "FollowComponent", "NpcComponent", "ShootAllWeaponsComponent", "SystemHoldComponent"];
 const FROM_ESCORT: &[&str] = &["AnimationComponent", "BayFighterComponent", "CollectableEscort", "EscortCommand", "FormationComponent",
     "ReturnComponent", "ReturnWhenTargetRemoved"];
+/// (Who has none of these is nobody's: `Shadow::flown`.)
+const FROM_PLAYER: &[&str] = &["ActiveSecondaryWeapon", "AggressionComponent", "Autopilot", "Boarding", "BombFuses", "ControlledBy", "Credits",
+    "DominatedStellars", "GameDate", "JumpRouteComponent", "JumpSequence", "NoRespawn", "PendingStellarSetStrings", "PlanetTargetComponent", "ReinforcementCalls",
+    "SentHail", "StellarBribes", "StellarHaggle", "StrictPlay", "SystemVisit", "TurretAim"];
+const FROM_PILOT: &[&str] = &["ActiveRanksComponent", "AggressionSuppressGovtsComponent", "CombatRating", "ContrabandScanned", "ControlBitsComponent",
+    "CronStates", "PendingAutoAbortShips", "PendingMissionNotices", "PlayerNames", "ShipPaint", "StoredShips", "SystemLegalRecords"];
+const FROM_FLEET: &[&str] = &["EscortIdentity", "EscortLanding", "EscortOrders", "EscortPayroll", "PlayerEscort"];
+const FROM_MISSION: &[&str] = &["CarriedClock", "Credits", "MissionShipComponent", "Missions", "PendingMissionJump", "ShipOfferSpentComponent"];
+const FROM_AGGRESSION: &[&str] = &["AggressionComponent"];
+const FROM_HAGGLES: &[&str] = &["FuelHaggle", "MercyHaggle"];
 #[cfg(test)]
 const TYPED: &[&str] = &["Armor", "MovementState", "Shield"];
 
@@ -350,7 +363,7 @@ fn component(name: &str) -> usize {
 
 struct Masks {
     row: u128, weapons: u128, outfits: u128, npc: u128, hold: u128, status: u128, extra: u128, travel: u128,
-    world: u128, npc_extra: u128, escort: u128,
+    world: u128, npc_extra: u128, escort: u128, player: u128, pilot: u128, fleet: u128, mission: u128, aggression: u128, haggles: u128,
     movement: u32, shield: u32, armor: u32,
 }
 
@@ -358,8 +371,9 @@ impl Masks {
     /// Every component that is encoded from a group.
     fn encoded(&self) -> u128 {
         let Masks { row, weapons, outfits, npc, hold, status, extra, travel, world, npc_extra, escort,
-            movement: _, shield: _, armor: _ } = self;
+            player, pilot, fleet, mission, aggression, haggles, movement: _, shield: _, armor: _ } = self;
         row | weapons | outfits | npc | hold | status | extra | travel | world | npc_extra | escort
+            | player | pilot | fleet | mission | aggression | haggles
     }
 }
 
@@ -376,7 +390,7 @@ struct Shadow {
     present: u128,
     name: [u32; 2],
     /// Which of the groups below the entity had (one bit each).
-    held: u8,
+    held: u16,
     movement: Option<MovementState>,
     shield: Option<Stat>,
     armor: Option<Stat>,
@@ -393,12 +407,44 @@ struct Shadow {
     world_lists: sim::spill::WorldEntitySpill,
     npc_extra: NpcExtra,
     escort: EscortState,
+    /// What `haggles` has of it.
+    haggles: Vec<Haggle>,
+    flown: Option<Box<Flown>>,
     sent: Vec<(u8, Sent)>,
+}
+
+/// Of a shadow what only the ships of players, their fleets and missions have, once it had any.
+struct Flown {
+    player: PlayerState,
+    player_lists: sim::spill::PlayerSpill,
+    fleet: FleetState,
+    fleet_lists: sim::spill::FleetSpill,
+    mission: MissionState,
+    mission_lists: sim::spill::MissionSpill,
+    pilot: Option<Pilot>,
+    aggression: Vec<Entry>,
+}
+
+impl Flown {
+    fn new() -> Flown {
+        Flown { player: PlayerState::EMPTY, player_lists: sim::spill::PlayerSpill::default(), fleet: FleetState::EMPTY, fleet_lists: sim::spill::FleetSpill::default(),
+            mission: MissionState::EMPTY, mission_lists: sim::spill::MissionSpill::default(), pilot: None, aggression: Vec::new() }
+    }
+}
+
+/// Makes `shown` those of `now`; whether anything changed.
+fn follow_list<'a, T: Copy + PartialEq + 'a>(now: impl Iterator<Item = &'a T> + Clone, shown: &mut Vec<T>) -> bool {
+    if now.clone().eq(shown.iter()) {
+        return false;
+    }
+    shown.clear();
+    shown.extend(now);
+    true
 }
 
 /// Makes `shown` what the entity's group is now, if it has it (`held`: whether it had). Whether
 /// anything changed.
-fn follow<G: Group>(v: &View, now: Option<&G>, bit: u8, held: &mut u8, shown: &mut G, lists: &mut G::Pool) -> bool {
+fn follow<G: Group>(v: &View, now: Option<&G>, bit: u16, held: &mut u16, shown: &mut G, lists: &mut G::Pool) -> bool {
     match now {
         Some(g) => {
             *held |= bit;
@@ -450,7 +496,8 @@ impl Encoder {
             masks: Masks { row: mask(FROM_ROW), weapons: mask(FROM_WEAPONS), outfits: mask(FROM_OUTFITS),
                 npc: mask(FROM_NPC), hold: mask(FROM_HOLD), status: mask(FROM_STATUS), extra: mask(FROM_EXTRA),
                 travel: mask(FROM_TRAVEL), world: mask(FROM_WORLD), npc_extra: mask(FROM_NPC_EXTRA),
-                escort: mask(FROM_ESCORT), movement: component("MovementState") as u32,
+                escort: mask(FROM_ESCORT), player: mask(FROM_PLAYER), pilot: mask(FROM_PILOT), fleet: mask(FROM_FLEET),
+                mission: mask(FROM_MISSION), aggression: mask(FROM_AGGRESSION), haggles: mask(FROM_HAGGLES), movement: component("MovementState") as u32,
                 shield: component("Shield") as u32, armor: component("Armor") as u32 },
             shadows: Vec::new(), free: Vec::new(), order: Vec::new(), next_order: Vec::new(), skipped: Vec::new(),
             weapon_index: Vec::new(), weapons: Vec::new(), freed: 0,
@@ -538,7 +585,7 @@ impl Encoder {
                 untold += (e.c.kind != Kind::Removed) as usize;
                 continue;
             }
-            let v = View::entity(w, room.0, &e.c);
+            let v = View { uuid: Some(e.uuid), ..View::entity(w, room.0, &e.c) };
             // (A mission's ship that has not arrived has no MovementState: a display would draw it at the origin, list it and beep for it. So the TS too.)
             if v.mission.is_some_and(|m| m.jump.is_some()) {
                 untold += 1;
@@ -593,7 +640,8 @@ impl Encoder {
     fn alloc(&mut self, uuid: Uuid, v: &View) -> u32 {
         let s = Shadow { uuid, present: 0, name: [NONE; 2], held: 0, movement: None, shield: None, armor: None, row: Row::of(v),
             parts: ShipParts::EMPTY, weapons: Vec::new(), outfits: Vec::new(), cargo: Vec::new(), status: ShipStatus::EMPTY, extra: Group::EMPTY, travel: TravelState::EMPTY,
-            world: WorldEntityState::EMPTY, world_lists: Default::default(), npc_extra: NpcExtra::EMPTY, escort: EscortState::EMPTY, sent: Vec::new() };
+            world: WorldEntityState::EMPTY, world_lists: Default::default(), npc_extra: NpcExtra::EMPTY, escort: EscortState::EMPTY,
+            haggles: Vec::new(), flown: None, sent: Vec::new() };
         match self.free.pop() {
             Some(k) => { *self.shadows[k as usize] = s; k }
             None => { self.shadows.push(Box::new(s)); self.shadows.len() as u32 - 1 }
@@ -665,6 +713,30 @@ impl Encoder {
         group!(8, world_entity, world, world, &mut sh.world_lists);
         group!(16, npc_extra, npc_extra, npc_extra, &mut ());
         group!(32, escort, escort, escort, &mut ());
+        if follow_list(v.haggles.iter().filter(|h| Some(h.ship) == v.uuid), &mut sh.haggles) {
+            dirty |= masks.haggles;
+        }
+        if v.player.is_some() || v.fleet.is_some() || v.mission.is_some() || sh.flown.is_some() {
+            let f = sh.flown.get_or_insert_with(|| Box::new(Flown::new()));
+            if follow(v, v.player, 64, &mut sh.held, &mut f.player, &mut f.player_lists) {
+                dirty |= masks.player;
+            }
+            if follow(v, v.fleet, 128, &mut sh.held, &mut f.fleet, &mut f.fleet_lists) {
+                dirty |= masks.fleet;
+            }
+            if follow(v, v.mission, 256, &mut sh.held, &mut f.mission, &mut f.mission_lists) {
+                dirty |= masks.mission;
+            }
+            // (Only who flies a ship has these.)
+            let pilot = v.player.and_then(|_| v.pilots.iter().find(|p| Some(p.uuid) == v.uuid));
+            if pilot != f.pilot.as_ref() {
+                f.pilot = pilot.cloned();
+                dirty |= masks.pilot;
+            }
+            if follow_list(v.aggression.iter().filter(|a| v.player.is_some() && Some(a.victim) == v.uuid), &mut f.aggression) {
+                dirty |= masks.aggression;
+            }
+        }
 
         let mut n_changed = 0u32;
         let mut gone = 0u128;
@@ -829,24 +901,10 @@ mod tests {
     use super::*;
     use crate::fixture;
 
-    /// What the display is not told yet: components that came after the prototype. Who reads each of them there, and what is lost without it, is in PROGRESS.md,
-    /// "What the bridge does not send yet". The harness has the same list (`LEFT_OUT`, ts_harness/display.mjs), which fails for one that is told after all.
-    const NOT_BRIDGED_YET: &[&str] = &[
-        "ActiveSecondaryWeapon", "AggressionComponent", "Autopilot", "Boarding", "BombFuses", "ControlledBy",
-        "Credits", "DominatedStellars", "FoldState", "GateArrival", "HyperspaceArrival",
-        "JumpRouteComponent", "NoRespawn", "ReinforcementCalls", "RoomSpeed", "StellarBribes",
-        "StrictPlay", "TractorShot", "TurretAim", "WormholeWindow", "SentHail", "StellarHaggle",
-        "PendingStellarSetStrings", "SystemVisit", "GameDate", "FuelHaggle", "MercyHaggle",
-        "MissionShipComponent", "Missions", "PendingMissionJump", "CarriedClock", // missions track
-        "ActiveRanksComponent", "AggressionSuppressGovtsComponent", "CombatRating", "ContrabandScanned",
-        "ControlBitsComponent", "CronStates", "PendingAutoAbortShips", "PendingMissionNotices", "PlayerNames",
-        "ShipOfferSpentComponent", "ShipPaint", "StoredShips", "SystemLegalRecords", // (missions track)
-        "EscortIdentity", "EscortLanding", "EscortOrders", "EscortPayroll", "PlayerEscort"];
-
     #[test]
     fn every_component_has_a_group() {
         let all = [FROM_ROW, FROM_WEAPONS, FROM_OUTFITS, FROM_NPC, FROM_HOLD, FROM_STATUS, FROM_EXTRA, FROM_TRAVEL,
-            FROM_WORLD, FROM_NPC_EXTRA, FROM_ESCORT, TYPED, NOT_BRIDGED_YET].iter().fold(0, |m, g| m | mask(g));
+            FROM_WORLD, FROM_NPC_EXTRA, FROM_ESCORT, FROM_PLAYER, FROM_PILOT, FROM_FLEET, FROM_MISSION, FROM_AGGRESSION, FROM_HAGGLES, TYPED].iter().fold(0, |m, g| m | mask(g));
         for (i, c) in dc::COMPONENTS.iter().enumerate() {
             assert!(all >> i & 1 != 0, "{c} is in no bridge group: say which state it is encoded from");
         }
@@ -891,8 +949,7 @@ mod tests {
     #[test]
     fn whatever_is_read_is_followed() {
         use sim::components::Components;
-        let bridged = dc::COMPONENTS.iter().filter(|c| !NOT_BRIDGED_YET.contains(c)).fold(0u128, |m, c| m | mask(&[c]));
-        // (What the groups named here say, some bridged component must have been seen to need.)
+        // (What the groups named here say, some component must have been seen to need.)
         let (mut seen, mut wrong) = (0u128, std::collections::BTreeMap::<(String, &str), String>::new());
         let mut needed = std::collections::BTreeMap::<&str, usize>::new();
         for g in fixture::everything() {
@@ -914,7 +971,7 @@ mod tests {
                 let (w, room) = (&s.world, Room::of(&s.data));
                 for told in follower.order.clone() {
                     let u = follower.shadows[told as usize].uuid;
-                    let v = View::entity(w, &s.data, &w.entities[w.index_of(u).expect("in the room")].c);
+                    let v = View { uuid: Some(u), ..View::entity(w, &s.data, &w.entities[w.index_of(u).expect("in the room")].c) };
                     let fresh = follower.alloc(u, &v);
                     follower.entity(&v, room, fresh, true, false);
                     for what in unlike(&follower, told, fresh) {
@@ -922,7 +979,7 @@ mod tests {
                     }
                     follower.free.push(fresh);
                 }
-                let views: Vec<View> = w.entities.iter().filter(|e| e.c.kind != Kind::Removed).map(|e| View::entity(w, &s.data, &e.c)).collect();
+                let views: Vec<View> = w.entities.iter().filter(|e| e.c.kind != Kind::Removed).map(|e| View { uuid: Some(e.uuid), ..View::entity(w, &s.data, &e.c) }).collect();
                 let blank: Vec<Components> = views.iter().map(|v| only_row(v.c.unwrap())).collect();
                 let mut e = Encoder::new();
                 for (i, v) in views.iter().enumerate() {
@@ -969,8 +1026,11 @@ mod tests {
         }
         println!("{needed:?}");
         assert!(wrong.is_empty(), "what an encoder reads and no mask follows (component, group, scene): {wrong:?}");
-        let unseen: Vec<_> = dc::COMPONENTS.iter().enumerate().filter(|(k, _)| bridged & !seen >> k & 1 != 0).map(|(_, c)| *c).collect();
-        assert_eq!(unseen, Vec::<&str>::new(), "bridged, and in no room of the fixture");
+        let unseen: Vec<_> = dc::COMPONENTS.iter().enumerate().filter(|(k, _)| !seen >> k & 1 != 0).map(|(_, c)| *c).collect();
+        // (These are in scenes alone, which check.mjs plays against TS's own encoder with a display that follows: none may be here that a room has.)
+        let elsewhere = ["AssistingComponent", "CarriedClock", "CollectableEscort", "CronStates", "Debris", "EscortOrders", "GateArrival", "HyperspaceArrival", "MercyHaggle",
+            "PendingAutoAbortShips", "ReturnComponent", "RoomSpeed", "ShipPaint", "StoredShips", "WormholeWindow"];
+        assert_eq!(unseen, elsewhere, "in no room of the fixture");
         for group in ["parts", "status", "extra", "travel", "world_entity", "npc_extra", "escort", "player", "fleet", "mission"] {
             assert!(needed.contains_key(group), "nothing here is encoded from {group}");
         }

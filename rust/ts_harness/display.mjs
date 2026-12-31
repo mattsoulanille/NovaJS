@@ -14,16 +14,7 @@ export function overwrite(x, pieces = 40_000, some = undefined) {
     for (const [p, n] of held) x.dealloc(p, n);
 }
 
-/** What the display is not told yet (crates/bridge/src/lib.rs, NOT_BRIDGED_YET; a component is in both or in none. Who reads it: PROGRESS.md, "What the bridge does not send yet"). */
-export const LEFT_OUT = new Set([
-    'ActiveSecondaryWeapon', 'AggressionComponent', 'Autopilot', 'Boarding', 'BombFuses', 'ControlledBy', 'Credits', 'DominatedStellars', 'FoldState',
-    'GateArrival', 'HyperspaceArrival', 'JumpRouteComponent', 'NoRespawn', 'ReinforcementCalls', 'RoomSpeed', 'StellarBribes', 'StrictPlay',
-    'TractorShot', 'TurretAim', 'WormholeWindow', 'SentHail', 'StellarHaggle', 'PendingStellarSetStrings', 'SystemVisit', 'GameDate', 'FuelHaggle',
-    'MercyHaggle', 'MissionShipComponent', 'Missions', 'PendingMissionJump', 'CarriedClock', 'ActiveRanksComponent', 'AggressionSuppressGovtsComponent',
-    'CombatRating', 'ContrabandScanned', 'ControlBitsComponent', 'CronStates', 'PendingAutoAbortShips', 'PendingMissionNotices', 'PlayerNames',
-    'ShipOfferSpentComponent', 'ShipPaint', 'StoredShips', 'SystemLegalRecords', 'EscortIdentity', 'EscortLanding', 'EscortOrders', 'EscortPayroll',
-    'PlayerEscort',
-]);
+export const LEFT_OUT = new Set();
 
 /** The events that nobody taps in the engine yet (crates/sim/src/outbox.rs has the others). An event that TS registers is here or in `EVENT_NAMES` (decode.mjs), never in both. */
 export const NOT_TAPPED = new Set([
