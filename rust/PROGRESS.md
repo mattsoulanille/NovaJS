@@ -55,12 +55,12 @@ of the simulation, and I'll read the report when I get back." Phase 1 measured
 
 ## Oracle
 
-The TS oracle is pinned at `3d226d0c` (forgejo/main on 2026-12-25: a ship's top speed, acceleration and turn rate are at least 0; was `636ebbb2`, the end of wave 4: #482-#484, the multi-jump fix, TS speedups; `6ea1ade8`, `743cb475`, `2113c173`). **Speedups measured before the move are against 6ea1ade8**, those after it against 636ebbb2, which is faster in crowded fights (hub: about 20% at 110 ships).
+The TS oracle is pinned at `19926c6b` (forgejo/main on 2026-12-30; before it `3d226d0c`, 2026-12-25, against which everything until the port's merge was checked, and `636ebbb2`, the end of wave 4: #482-#484, the multi-jump fix, TS speedups; `6ea1ade8`, `743cb475`, `2113c173`). **Speedups measured before the move are against 6ea1ade8**, those after it against 636ebbb2, which is faster in crowded fights (hub: about 20% at 110 ships).
 
 **`packages/` is not identical to main's.** The engine's source is the same, so the oracle holds, but three files
 of the synthetic scenario differ, with records the scenes here need (eef8f0c7, 76d15495, 99969927):
 `novaparse/src/synthetic/resources.ts`, `universe.ts` and the `Synthetic Data.ndat` made from them. They would come
-along in any merge. Check with `git diff --stat 3d226d0c -- packages`.
+along in any merge. Check with `git diff --stat 19926c6b -- packages`.
 
 Main is merged only at milestones. Merge log, with what each merge made us
 re-port:
@@ -72,8 +72,7 @@ re-port:
 | 2026-12-24 | 636ebbb2 (from 6ea1ade8; #482 6ca6f255, #483 f4ac984c, #484 d25a2e88 and 84080057, the cancelled multi-jump, TS speed changes: npc_sides.ts, PD missiles by target, reused lists, INERTIALESS velocity) | at the end of wave 4 (106c1331). 12 of the 141 scenes needed the ports. #482: only the weapon selected now can fire (mission_protect, pilot_records, pilot_spawn_bits, player_controls, player_landing). #484: a hull needs a MovementState; a mission ship, from genesis or brought in flight, gets its hull, posed, as it arrives (six mission scenes failed at load; `mission_jump_in` now shows no hit at the origin, `mission_accept_jump_in` the same for ships accepted in flight, which soak seeds 627 and 631 found); 84080057's defenders and witnesses already matched (`mission_hyperspace`). 636ebbb2: a cancelled jump gives back all its hops (`player_jump`, whose digest at tick 60 caught it, and the new `player_jump_cancel`). #483 needed nothing: the outbox stamps an event with its own tick's time. The speed changes changed no result. |
 | 2026-12-25 | fd10df99 (from 636ebbb2; outfits that slow a ship stop it at worst: `applyOutfitPhysics` ends with `speed = Math.max(0, speed)`) | merged on experiment/rust-core-nopanic-clean. The same clamp ends `derive_ship_physics`; scene `slowed_below_0`. The other 157 scenes needed nothing |
 | 2026-12-25 | 3d226d0c (from fd10df99; acceleration and turn rate stop at 0 as well) | merged on experiment/rust-core-nopanic-clean. The same two clamps in `derive_ship_physics`; `slowed_below_0` extended. The other scenes needed nothing |
-
-Main is at `23503254` on 2026-12-29; what is new there since the last look is in the client only, nothing for Rust.
+| 2026-12-30 | 19926c6b (from 3d226d0c; a20703bc) | on `rust-oracle`. **The bound of a chain of submunitions** (8b0a4bc8): `submunition_chain_ends`, `weapons.rs`. **#500**, what a prize is known by: `Identity`, `Stamp`, `is_original_of`, `player_escorts/mod.rs`. **#505**: the reader keeps a beam's submunition, `novaparse/src/resources.rs`. Nothing in the engine for the rest: **#490** (the landed screens; the engine derives what an arriving ship lacks), **#496, #497, 0b6bd919** (staging: Rust has every wëap from the load on), **#499, #501** (host and client; the records carry the fresh ids and the stamped clocks). The harness: `docked` ships are staged after an upgrade, `BY_HAND` for `bombs_spawned` and `joiner_lacks.mjs --stage` are gone. Scenes `loops_limits`, `loops_ring`, `loops_beam`, `loops_file`, `escort_identity` (was `ts_bug_escort_identity`), `escort_identity_copies`; plants 511 and 620 to 635. The other scenes needed nothing |
 
 Known-wrong TS, ported as-is and kept isolated: `assistWillingness`
 (reputation/hail.ts, Forgejo #478).
@@ -211,41 +210,22 @@ to 49%); interleaving keeps the comparison fair, but absolute figures there are 
 ## TS bugs that Rust copies until TS is fixed
 
 Filed by the hub as one issue, to be fixed on both sides after the port. **The scenes must change with that fix:** they pass today because
-Rust does the same. The third has an issue of its own, #500. (Rules that change on both sides after the port, without a scene of this kind: #485, #494, #495.)
-
-**Two more wait for the same move of the oracle.** The rule on submunitions (main 8b0a4bc8, `combat/submunition_rule.ts`): a chain releases each weapon at most as often as that weapon's own `SubLimit` says, and at least once, so a loop always ends; beams with submunitions stay for good. And #505: the file reader is to read a beam's submunition, which it sets to none today, in TS (`weap_resource.ts`) as in Rust (`crates/novaparse/src/resources.rs`). Neither is in Rust yet; the engine plays both a loop and a beam's submunitions as the oracle does.
+Rust does the same. (Rules that change on both sides after the port, without a scene of this kind: #485, #494, #495.)
 
 | Scene | What |
 |---|---|
 | `ts_bug_capture_self_destruct` | a pilot who has begun to self-destruct and then moves over into a prize (`captureShip`) lives; the hull left behind stays as an escort without armor, disabled, and never goes up |
 | `ts_bug_capture_old_hull` | the hull that a pilot leaves behind takes the prize's uuid, so a second pilot who has a session on that prize moves into the first one's old hull, which the first one loses as an escort |
-| `ts_bug_escort_identity` | #500. An escort is known by the uuid it had when it was captured (`EscortIdentity`), and that number comes again in a later room of the same system: TS takes two prizes for one ship and deletes the older one. Fixed on main (2284da9c); the rule to bring over is below |
 
-**#500, for after the port** (main 2284da9c; the oracle stays at 3d226d0c until then):
-
-- `EscortIdentitySystem`: a uuid that contains `:` gets the identity `<uuid>@<TimeResource.frame, decimal>.<a><b><c><d>`: the four sfc32 state words of `RandomResource`, 8 lowercase zero-padded hex digits each, read when
-  the system runs, without drawing. Any other uuid is its own identity.
-- An identity already there is never rewritten.
-- Of live copies (same owner and identity) the one stays whose uuid equals the identity, or for which the identity starts with uuid + `@`; if there is none, the lowest uuid.
-- The identity is then a string that is no uuid: `Uuid` and its interning, the snapshot and the baseline must be able to hold it.
-
-#499 and #501 (7f1a88d0, 0bf08b19) are of the host and the client only: nothing to bring over.
+**Two extensions of NovaJS's stay, whatever the original does** (Matthew, 2026-12-30; undone once by mistake): beams with submunitions, and wëaps that release each other in a loop. A chain releases each wëap at most as often as
+that wëap's own `SubLimit` says, and once at least, unless a wëap releases itself; so every loop ends (`combat/submunition_rule.ts`).
 
 Another bug of TS is **not** copied (the hub's ruling): a ship with an oütf or a wëap that the data do not have. TS flies it without ShipPhysics or WeaponsState; Rust refuses the room at load, by
 name ("... is not in the data"), and an input that brings such a ship falls. This too changes on both sides together: the id then counts as nothing, and the ship gets the rest. In Rust the refusal is in one
 place, `Data::named_outfit` and `named_weapon` (`crates/sim/src/data.rs`).
 
-One more is **not** copied either, for the server does not have it: **a late joiner's shots may end without their submunitions.** `loadEntityGameData` (`spawn/entity_data_loader.ts`) stages the wëaps of ships, stellars and rocks,
-and of a shot nothing. If its firer is gone by the time a pilot joins, and nobody else has that wëap, `WeaponEntries` of the joiner lacks it, `fireSubs` finds nothing to fire, and the room differs from there on: fewer
-entities, other ids. Repro: the scene `bombs_spawned`, a joiner at tick 783; the shot `nova:128:projectile:69` (wëap nova:162) of the dead `split` ends at 869, and three bombs are missing. With that wëap staged by hand
-(`loadWeaponsGameData`) all is alike. `replay_rooms.mjs` does so for this scene and this wëap alone (`BY_HAND`), and the report says so each time; anywhere else the bug shows as it is. Fixed on main since (#496, 7587bc68; not in the oracle). Rust has every wëap from the load on, so nothing is to be brought over.
-
-`ts_harness/joiner_lacks.mjs` asks TS itself what else a late joiner lacks: it makes one with cold caches from each baseline of a room, and tells every read of a cache that missed. Three more gaps, each gone once the thing is staged
-by hand (`--stage`), all reported to the hub, none copied: the picture and hull of a shot whose wëap nobody has any more (`shots`), the bay of a fighter whose carrier is gone or has sold it (`bays`), and the ships
-of a mission that a set string starts (`started`). The last two are fixed on main (#497, 4295c2af); for the first, #496 stages the shot's own wëap. Nothing of it is to be brought over; once the oracle has both, `BY_HAND` and `--stage` can go.
-
-**#490** (main 3d3b6168; not in the oracle): changes the landed screens alone. A ship refitted or upgraded at a spaceport now takes off without what was worked out from its
-old outfits and class (`WeaponsState`, `ShipPhysics`, jamming, picture, name). Nothing is to be brought over: Rust derives what an arriving ship lacks (DESIGN_DERIVE.md 6.4), and the harness has the case (`docked … afresh`; `escort_returns`, `prize_names`).
+A late joiner of TS lacked what nothing staged: the wëap of a shot whose firer is gone, the bay of a fighter whose carrier has sold it, the ships of a mission that a set string starts. Repaired on main (#496, #497), and in the oracle
+since 19926c6b. `ts_harness/joiner_lacks.mjs` asks TS itself what a late joiner lacks: it makes one with cold caches from each baseline of a room, and tells every read of a cache that missed.
 
 **#503** stays open for what a negative blast radius should mean. TS bounds such a blast as if it were 0 and hits with it all the same; Rust does as TS does (scene `blast_radius_negative`), and both parsers change together after the port.
 
@@ -362,11 +342,11 @@ Not bugs: a pilot who dies after such a move comes back in the class they moved 
   BeamSystem's first visit, and has had its place under the cap and its part of the family's budget until then. These beams stop at the lower cap of the room's beams (`limits` `beams.soft`, which nothing read before), a ship's own at the higher. A child that the cap refuses spends
   nothing, and the angles of its burst are drawn all the same. Its Count clock is the usual one, also for a turret beam from an NPC's shot. Found on the way: BeamDamageSystem stamps the beam's `ProjectileFireTime` before it asks for a hit, which shows on beams that a fuse sets
   free. Scenes `sub_beams` (all of that, with the beams lying over their own firer and its fleet) and `sub_beams_cap` (both `limits` rules); plants 553 to 557.
-- **Item 3, E2: a beam with submunitions.** No game file gives one (novaparse gives none to beams and bays), only made data. A beam whose time is up splits as an expired shot does, from the far end of its ray, whatever it lies on; one that loses its target ends without. It counts itself
+- **Item 3, E2: a beam with submunitions.** No file of the game gives one; the readers take it from a file since #505 (the synthetic Seed Lance). A beam whose time is up splits as an expired shot does, from the far end of its ray, whatever it lies on; one that loses its target ends without. It counts itself
   under the cap while its children are born, and has no speed to give to a rocket. The children come behind the beams that this BeamSystem goes over, so a beam among them has its first visit in the next tick, but it hits in this one. So does a shot: it is posed after BeamSystem
   (`hulls_of_new_shots`), as our hull updates of shots are fused with MovementSystem, before it. Scenes `beam_subs` and `beam_subs_cap` (both `limits` rules); plants 558 to 561.
 - **The order of `SubCounts`** (found by review 13, a fault of ours in the state alone, no result differed). TS's map gets a 0 for a wëap that is merely asked for its count (a DefaultMap), and that decides its order. Ours holds no zeros, so a joiner, who took TS's order, had another
-  state than whoever was there. Both now keep the entries by the wëap's index. Scenes `sub_counts` and `sub_counts_beam`; plants 562 and 563. The other maps that a joiner takes over were looked at for the same. The digest hashes a map in its own order, so for each registered
+  state than whoever was there. Both now keep the entries by the wëap's index. (Since 8b0a4bc8 TS asks with `has`, and its map has no zeros either; the order is still its own.) Scenes `sub_counts` and `sub_counts_beam`; plants 562 and 563. The other maps that a joiner takes over were looked at for the same. The digest hashes a map in its own order, so for each registered
   component ours is TypeScript's at every tick; what can hide is what no digest sees, the components with a codec for the wire alone (`setWire` in snapshot_policies.ts). Of those with a map or a set, `WeaponsComponent`, the other DefaultMap that a read lets grow, is held slot by
   slot beside `WeaponsState`, a missing entry as `absent`; `ShipControlState`, `CollisionHitter` and `CollisionVulnurability` are bits; `BlastIgnoreComponent` has one entry at most. Our own lists that TS has no map for are in the table of DESIGN_BASELINE.md 6.6.
 - **What of a wëap is still refused after item 3**, by name, and what TS does with it. Nothing in the local data has any of it (`derive_hulls.mjs`, `real_rooms.mjs`).
@@ -515,7 +495,7 @@ gates' owner (without one they let nobody through); a bad legal record in one sy
 ## Switch-over work in `packages/`
 
 What the client and the server need before Rust may run a room. **Nothing of it is done here:** this branch does not touch
-`packages/`. Lines are of main `3d226d0c`, under `packages/nova/src/`. Why: `DESIGN_CAPS.md` 5.3 to 5.5.
+`packages/`. Lines are of the older main `3d226d0c`, under `packages/nova/src/`. Why: `DESIGN_CAPS.md` 5.3 to 5.5.
 
 | What | Where |
 |---|---|

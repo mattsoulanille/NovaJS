@@ -70,7 +70,6 @@ Real fights gain about as much.
 
 - Moving into a captured ship escapes your own self-destruction; a second pilot can get your old hull (#494).
 - An outfit gained in flight stops held fire (#485).
-- Two captured ships can be taken for one, and the older vanishes. Repaired on main only (#500).
 - Disabled players are always refused repairs, probably wrongly (#478).
 
 **Refused weapons:** one that releases a fighter where its shot ends, and a chain of more than 8 kinds of weapon. A system that can contain one can't be entered; a pilot who has one is turned away (appendix C).
@@ -82,7 +81,7 @@ Any other refused input costs only itself and what depends on it. Two kinds that
 - **Engine.** Send the screen the rest: 49 kinds of state and 37 of 41 kinds of event are missing. The client acts on 15 of the 49, or missions and escorts go wrong. Without eight events nobody lands or changes systems (appendix D).
 - **Client.** Tell the player about a refused input and give back the ship or money. Load data and system separately.
 - **Server.** Run or check rooms with Rust, report every refused input, and say which moments are settled.
-- **TypeScript's changes since.** Rust equals the TypeScript of 25 December. Of five later engine changes, one must be brought over (#500). So must your new rule on submunitions, now on main, and the repairs of #485, #494, #495 and #505 (appendix F). #505: beams that release weapons stay, but the file readers don't read that yet; being checked for main.
+- **TypeScript's changes since.** Rust now equals the TypeScript of 30 December (`19926c6b`): your rule on submunitions, the repair for captured ships (#500) and beams that release weapons, read from the game files (#505), are in. #485, #494 and #495 are not repaired on main yet; each is then changed in both (appendix F).
 
 ## 5. What is yours to decide
 
@@ -116,7 +115,7 @@ Here names of commits, scenes and files are used. Details are in `PROGRESS.md`, 
 | Rust of 27 December | `0042cd53` |
 | before and after the change to how saved states get their memory | `ac3e1b26`, `5dcd516f` |
 | the repair of the rock lookup | `83902855`, after `4f9c59a84`; in all figures of section 2 |
-| the TypeScript it equals | `3d226d0c` |
+| the TypeScript it equals | `19926c6b`, since the oracle move after this report. All tests and figures of sections 1 and 2 were made against `3d226d0c` |
 
 **The fight's own tables and the whole game's.** Until 29 December every bench loaded only the game data that a fight itself needs. A client has the whole game's. With those, rollbacks of the two large real fights were clearly longer, with the same results to the last bit. The cause: to find the rocks near a shot with a proximity fuse, Rust went by the longest fuse in all the data, not in the room, and so asked about far more rocks than needed. It is repaired: Rust now goes by the longest fuse of the shots in the room. A count over all 310 made-up scenes, four real fights and 600 random rooms made for it found the same rocks as a plain search through all of them. What else was found to grow with the game's data costs little. TypeScript has no such bound: it asks with each shot's own reach, so nothing is to be done on main. **All figures of real fights from before, among them those of 25 December, are with the fight's own tables**, and so are those of 24 to 29 December below unless they say otherwise. Those of section 2 have the whole game's.
 
@@ -235,7 +234,8 @@ From `PROGRESS.md`, "Switch-over work in `packages/`", which names the places in
 |---|---|---|
 | #494, first part: a pilot who self-destructs and moves into a prize lives (`ts_bug_capture_self_destruct`) | copied | open |
 | #494, second part: a second pilot gets the first one's old hull (`ts_bug_capture_old_hull`) | copied | open |
-| #500: two prizes taken for one ship (`ts_bug_escort_identity`) | copied | repaired on main; the rule to bring over is in `PROGRESS.md` |
+| #500: two prizes taken for one ship | repaired, as on main (`escort_identity`, `escort_identity_copies`) | repaired |
+| #505: the file reader dropped what a beam releases | repaired, as on main (`loops_file`) | repaired |
 | #485: an outfit change in flight drops held fire and resets reloads | copied | open |
 | #478: a disabled player is always refused a repair | copied | open; "probable", by its own text |
 | a pilot is refused and their escorts are let in, without a leader | copied | reported |
@@ -248,11 +248,11 @@ From `PROGRESS.md`, "Switch-over work in `packages/`", which names the places in
 | a ship that comes out of a jump with a brake of -1 has no number for its place and speed; no client sends one | copied | open |
 | a record whose ship is a text makes the host fetch everything anew | the input is dropped | open |
 
-The scenes named above pass because Rust does the same. They must change with the repair.
+The scenes named with a copied fault pass because Rust does the same. They must change with the repair.
 
-**To bring over in one move**, when Rust is set against a newer TypeScript: #485, #494, #495, #500, #505, and the new rule on submunitions: loops of weapons that release each other are bounded by each weapon's own `SubLimit`, and beams with submunitions stay for good (both engines can play them). The rule is on main (`8b0a4bc8`). #505 is the file reader's part: it sets a beam's submunition to none (`weap_resource.ts`) and is to read it; that is being checked for main, and Rust's own reader needs the same. Nothing of either goes into Rust now.
+**Still to change in both together:** #485, #494, #495, once they are repaired on main.
 
-**Such loops today:** Rust loads a room with one (A into B into A) and equals the TypeScript it was ported from in it. The scenes `sub_counts` and `sub_counts_beam` have such pairs. The coordinator also ran three that multiply (A-B-A with two children each, limit 0 and limit 3; A-B-C-A): 900 steps each, up to about 139 shots and blasts, native and wasm equal to TypeScript, with rollbacks. A chain of more than 8 kinds of weapon is still refused.
+**Weapons that release each other, and beams that release weapons, stay for good.** Each weapon's own `SubLimit` bounds how often a chain releases it, at least once unless it releases itself; so every loop ends. Scenes `loops_limits`, `loops_ring`, `loops_beam` and `loops_file`. A chain of more than 8 kinds of weapon is still refused.
 
 ## G. Before this goes to main
 

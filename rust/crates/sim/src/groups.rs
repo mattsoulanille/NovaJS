@@ -875,10 +875,8 @@ pub struct ExitPointData {
 }
 
 /// TS `SubCounts` (a DefaultMap wëap id -> count, default 0): (index into
-/// `Data::weapons`, count) in the order of the indices, not the Map's, which
-/// tells who was asked for a count of 0 before. Entries a DefaultMap `get` would
-/// create with 0 are not held (no reader can tell them apart: the map is
-/// neither hashed nor traced). A wëap whose chain can need more than
+/// `Data::weapons`, count) in the order of the indices, not the Map's (nobody can tell: the map is
+/// neither hashed nor traced, and TS asks with `has`, so it holds no count of 0). A wëap whose chain can need more than
 /// `MAX_SUB_KINDS` distinct ones is refused at load (crate::limits).
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct SubCounts {
@@ -1155,6 +1153,7 @@ unsafe impl Raw for PlayerState {}
 
 // ---- player-escorts track ----------------------------------------------------
 impl Same for crate::systems::player_escorts::Marker {}
+impl Same for crate::systems::player_escorts::Identity {}
 
 opt_group! {
     /// A player's fleet: what an escort carries, and what the player's ship
@@ -1165,7 +1164,7 @@ opt_group! {
         /// `PlayerEscort.ammoStock`.
         ammo_stock: crate::systems::player_escorts::AmmoStock,
         /// TS `EscortIdentity` `.id`.
-        identity: crate::world::Uuid,
+        identity: crate::systems::player_escorts::Identity,
         /// TS `EscortLanding` `.planet`.
         landing: crate::world::Uuid,
         /// TS `MultiplayerData` `.owner` of a ship nobody flies: index into

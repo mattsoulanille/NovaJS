@@ -34,8 +34,8 @@ fn every_type_parses() {
     let o = parsed();
     let expected = [
         ("Ship", 6),
-        ("Weapon", 21),
-        ("Outfit", 40),
+        ("Weapon", 23),
+        ("Outfit", 41),
         ("Asteroid", 1),
         ("Planet", 13),
         ("System", 5),
@@ -60,6 +60,22 @@ fn every_type_parses() {
         }
     }
     assert!(o.get("controlBitNamespaces").is_some());
+}
+
+/// #505: the readers took a beam's away.
+#[test]
+fn a_beam_has_the_submunitions_of_its_file() {
+    let o = parsed();
+    let sub = |weapon: &str| match rec(&o, "Weapon", weapon).get("submunitions") {
+        Some(Json::Arr(a)) => match &a[..] {
+            [Json::Obj(s)] => ["id", "count", "theta", "limit", "fireAtNearest", "subIfExpire"].map(|k| s.get(k).cloned()),
+            _ => panic!("{weapon}: {a:?}"),
+        },
+        other => panic!("{weapon}: {other:?}"),
+    };
+    assert_eq!(rec(&o, "Weapon", "nova:164").get("type"), Some(&Json::from("BeamWeaponData")));
+    assert_eq!(sub("nova:164"), [Json::from("nova:165"), 2.into(), 40f64.to_radians().into(), 2.into(), Json::Bool(false), Json::Bool(true)].map(Some));
+    assert_eq!(sub("nova:165"), [Json::from("nova:164"), 1.into(), 0.into(), 3.into(), Json::Bool(true), Json::Bool(false)].map(Some));
 }
 
 #[test]

@@ -277,13 +277,85 @@ fn escort_payroll(w: &mut World, data: &Data) {
     }
 }
 
-/// TS `EscortIdentitySystem`: every escort keeps the uuid it was first seen
-/// under, and one of two with the same identity (a rejoined one's old copy)
-/// goes.
+/// TS `EscortIdentity.id` (player/player_escort.ts, `newEscortIdentity`): the uuid that the escort was first seen under and,
+/// if that has a ':' (a room gave it, and a later room of the system gives it again), the frame and the generator's
+/// state of then. A text, and no uuid. It stays with the escort for good, through other rooms and saves.
+///
+/// Two are equal if and only if their texts are: `of` is always that text's one `Uuid`, and `parse` splits what `new` joins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Identity {
+    pub of: Uuid,
+    pub stamp: Option<Stamp>,
+}
+
+/// `@<frame>.<a><b><c><d>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    pub frame: u64,
+    pub rng: [u32; 4],
+}
+
+impl Stamp {
+    /// '@', as many digits as a u64 has, '.' and four words of 8.
+    pub const LEN: usize = 54;
+
+    pub fn text<'a>(&self, buf: &'a mut [u8; Stamp::LEN]) -> &'a str {
+        use std::io::Write;
+        let [a, b, c, d] = self.rng;
+        let mut rest = &mut buf[..];
+        write!(rest, "@{}.{a:08x}{b:08x}{c:08x}{d:08x}", self.frame).expect("LEN holds it");
+        let n = Stamp::LEN - rest.len();
+        std::str::from_utf8(&buf[..n]).expect("ascii")
+    }
+
+    /// Only of a text that `text` writes: another one is no stamp, but part of the uuid.
+    fn parse(s: &str) -> Option<Stamp> {
+        let (frame, rng) = s.split_once('.')?;
+        if rng.len() != 32 || !rng.is_ascii() {
+            return None;
+        }
+        let word = |k: usize| u32::from_str_radix(&rng[8 * k..8 * k + 8], 16).ok();
+        let stamp = Stamp { frame: frame.parse().ok()?, rng: [word(0)?, word(1)?, word(2)?, word(3)?] };
+        (&stamp.text(&mut [0; Stamp::LEN])[1..] == s).then_some(stamp)
+    }
+}
+
+impl Identity {
+    /// `newEscortIdentity(uuid, frame, random)`.
+    fn new(data: &Data, uuid: Uuid, frame: f64, rng: &detmath::Random) -> Identity {
+        let mut digits = [0u8; 10];
+        let minted = crate::digest::uuid_parts(data, uuid, &mut digits).iter().any(|p| p.contains(':'));
+        Identity { of: uuid, stamp: minted.then(|| Stamp { frame: frame as u64, rng: [rng.a, rng.b, rng.c, rng.d] }) }
+    }
+
+    /// What a record or a bundle says. (`of` may be in no room: it is a name then.)
+    fn parse(s: &str, data: &mut Data) -> Identity {
+        match s.rsplit_once('@').filter(|(of, _)| of.contains(':')).and_then(|(of, stamp)| Some((of, Stamp::parse(stamp)?))) {
+            Some((of, stamp)) => Identity { of: any_uuid(of, data), stamp: Some(stamp) },
+            None => Identity { of: any_uuid(s, data), stamp: None },
+        }
+    }
+
+    pub fn text(&self, data: &Data) -> String {
+        let mut s = data.format_uuid(self.of);
+        if let Some(stamp) = &self.stamp {
+            s.push_str(stamp.text(&mut [0; Stamp::LEN]));
+        }
+        s
+    }
+}
+
+/// `isOriginalOf(identity, uuid)`: a bare one is of before the rule, or of a uuid that no room gives.
+fn is_original_of(identity: &str, uuid: &str) -> bool {
+    identity.strip_prefix(uuid).is_some_and(|rest| rest.is_empty() || rest.starts_with('@'))
+}
+
+/// TS `EscortIdentitySystem`: every escort without one gets its identity as it is first seen,
+/// and one of two with the same (a rejoined one's old copy) goes.
 fn escort_identity(w: &mut World, data: &Data) {
     struct Row {
         uuid: Uuid,
-        id: Uuid,
+        id: Identity,
         owner: Option<u32>,
     }
     thread_local! {
@@ -309,7 +381,15 @@ fn escort_identity(w: &mut World, data: &Data) {
                 Some(o) => Some(o.0 as u32 + 1),
                 None => sims(w, c).then_some(0),
             };
-            let id = *fleet_mut(w, i).identity.get_or_insert(uuid);
+            let id = match fleet_of(w, &w.entities[i].c).and_then(|f| f.identity) {
+                Some(id) => id,
+                None => {
+                    // (`random.getState()`: read, not drawn from.)
+                    let id = Identity::new(data, uuid, w.time.frame, &w.rng);
+                    fleet_mut(w, i).identity = Some(id);
+                    id
+                }
+            };
             copies |= rows.iter().any(|r| r.id == id && r.owner == owner);
             rows.push(Row { uuid, id, owner });
         }
@@ -323,9 +403,10 @@ fn escort_identity(w: &mut World, data: &Data) {
                 continue;
             }
             let uuids: Vec<Uuid> = rows[k..].iter().filter(|r| same(r)).map(|r| r.uuid).collect();
-            let keep = if uuids.contains(&rows[k].id) { rows[k].id } else {
-                *uuids.iter().min_by(|a, b| data.uuid_cmp(**a, **b)).unwrap()
-            };
+            let id = rows[k].id.text(data);
+            let keep = uuids.iter().find(|&&u| is_original_of(&id, &data.format_uuid(u)))
+                .unwrap_or_else(|| uuids.iter().min_by(|a, b| data.uuid_cmp(**a, **b)).unwrap());
+            let keep = *keep;
             for u in uuids.into_iter().filter(|&u| u != keep) {
                 combat::delete_entity(w, data, u);
             }
@@ -573,7 +654,7 @@ pub(crate) fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, 
     }
     if let Some(v) = comps.get("EscortIdentity") {
         there = true;
-        f.identity = Some(any_uuid(v["id"].as_str().ok_or("EscortIdentity.id")?, data));
+        f.identity = Some(Identity::parse(v["id"].as_str().ok_or("EscortIdentity.id")?, data));
     }
     if let Some(v) = comps.get("EscortLanding") {
         there = true;

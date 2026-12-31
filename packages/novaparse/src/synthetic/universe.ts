@@ -47,6 +47,8 @@ export const WEAP = {
     sparkCaster: 160, anchorTorpedo: 161,
     // The volley weapons (rust-core, #479): every mount fires at once.
     hailRack: 162, fanLance: 163,
+    // Two that release each other, the first of them a beam (#505).
+    seedLance: 164, seedPod: 165,
 } as const;
 export const OUTF = {
     blaster: 128, launcher: 129, missileAmmo: 130, beam: 131, turret: 132,
@@ -62,6 +64,8 @@ export const OUTF = {
     surveySuite: 174, sparkCaster: 175, anchorLauncher: 176, anchorTorpedo: 177,
     // The volley weapons' mounts, and the Hail Rack's rounds.
     hailRack: 178, hailShell: 179, fanLance: 180,
+    // The mount of the beam that releases pods.
+    seedLance: 181,
 } as const;
 export const DUDE = { traders: 128, patrol: 129, raiders: 130, variants: 131, gatedOnly: 132 } as const;
 export const FLET = { raiderWing: 128 } as const;
@@ -644,6 +648,8 @@ export interface WeapDef {
     blastRadius: number;
     flags: number;
     beam?: { length: number, width: number, falloff: number, color: number, coronaColor: number };
+    /** What it releases when it ends. `flags2`: 0x10 at the nearest, 0x20 not when it expires. */
+    submunition?: { count: number, id: number, theta: number, limit: number, flags2?: number };
     /** Exit type: 0 gun, 1 turret, 2 guided, 3 beam, -1 centre. */
     exitType: number;
     turnRate: number;
@@ -865,6 +871,28 @@ export const WEAPS: WeapDef[] = [
         flags: WEAP_FLAGS.firesSimultaneously | WEAP_FLAGS.missesFiringShip,
         beam: { length: 160, width: 1, falloff: 4, color: 0x00ffb040, coronaColor: 0x00ffd090 },
         exitType: 3, turnRate: 0, maxAmmo: -1, durability: 0,
+    },
+    {
+        // A beam with submunitions, which the original's have not (#505): it leaves two
+        // pods, and a pod another beam. Their limits end it.
+        id: WEAP.seedLance, name: "Seed Lance", reload: 45, duration: 12,
+        armorDamage: 1, shieldDamage: 2, guidance: GUIDANCE.beam, speed: 0,
+        ammoType: -1, graphic: -1, accuracy: 0, impact: 0, explosion: -1,
+        proxRadius: 0, blastRadius: 0,
+        flags: WEAP_FLAGS.missesFiringShip,
+        beam: { length: 120, width: 1, falloff: 4, color: 0x0060ff80, coronaColor: 0x00a0ffc0 },
+        submunition: { count: 2, id: WEAP.seedPod, theta: 40, limit: 2 },
+        exitType: 3, turnRate: 0, maxAmmo: -1, durability: 0,
+    },
+    {
+        // Fires at the nearest, and ends without a beam when nothing is hit.
+        id: WEAP.seedPod, name: "Seed Pod", reload: 60, duration: 40,
+        armorDamage: 2, shieldDamage: 2, guidance: GUIDANCE.unguided, speed: 400,
+        ammoType: -1, graphic: 1, accuracy: 3, impact: 0, explosion: 0,
+        proxRadius: 0, blastRadius: 0,
+        flags: WEAP_FLAGS.missesFiringShip,
+        submunition: { count: 1, id: WEAP.seedLance, theta: 0, limit: 3, flags2: 0x30 },
+        exitType: 0, turnRate: 0, maxAmmo: -1, durability: 0,
     },
 ];
 
@@ -1218,6 +1246,13 @@ export const OUTFS: OutfDef[] = [
         flags: OUTF_FLAGS.fixedGun, cost: 18000, availableRandom: 0,
         lcName: "fan lance", lcPlural: "fan lances",
         desc: "A spread of long-burning beams, five units of fuel apiece.",
+    },
+    {
+        id: OUTF.seedLance, name: "Seed Lance", displayWeight: 75, mass: 8,
+        techLevel: 5, mods: [[MOD.weapon, WEAP.seedLance]], max: 4,
+        flags: OUTF_FLAGS.fixedGun, cost: 18000, availableRandom: 0,
+        lcName: "seed lance", lcPlural: "seed lances",
+        desc: "Its beam sheds two pods, and a pod that strikes sheds a beam.",
     },
 ];
 

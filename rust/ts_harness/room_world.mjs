@@ -6,7 +6,7 @@ import { makeSystem } from 'nova/dist/src/nova_plugin/make_system.js';
 import { deriveEntityComponents } from 'nova/dist/src/nova_plugin/core/entity_factory.js';
 import { loadWireSnapshotGameData } from 'nova/dist/src/nova_plugin/spawn/index.js';
 import { loadOutfitsGameData, loadShipGameData, loadWeaponsGameData } from 'nova/dist/src/nova_plugin/spawn/entity_data_loader.js';
-import { SimulationGameDataResource, StagedWeaponIds } from 'nova/dist/src/nova_plugin/core/game_data_resource.js';
+import { SimulationGameDataResource } from 'nova/dist/src/nova_plugin/core/game_data_resource.js';
 import { loadInputRecordsGameData } from 'nova/dist/src/communication/simulation_input.js';
 import { restoreWireWorldSnapshot } from 'nova_ecs/plugins/snapshot_plugin';
 import { sceneGameData } from './scene_world.mjs';
@@ -38,8 +38,6 @@ export function readRoom(file) {
 
 /** What a joiner of a scene lacks and its server has, for these scenes alone and each with its reason, so that no other gap goes unseen. The report says each time what was staged so. */
 const BY_HAND = {
-    // A bug of TS, not copied (PROGRESS.md; to be fixed on main): nothing stages the wëap of a shot whose firer is gone, so for the joiner it ends without its submunitions.
-    bombs_spawned: { weapons: ['nova:162'], why: "a bug of TS: the wëap of a shot whose firer is gone" },
     // No bug: a joiner stages what the persons of the system's cast grant, and the scene's are not of it.
     player_boarding: { outfits: ['nova:130', 'nova:134', 'nova:143'], why: 'the gift of a person whom only the scene has' },
 };
@@ -52,10 +50,9 @@ async function stageByHand(world, snapshot, room) {
         await loadWeaponsGameData(world, wëaps);
         byHand.add(`shïp ${room.tables.join(', ')} (the tables of the scene's spawner)`);
     }
-    const { weapons = [], outfits = [], why } = BY_HAND[room.scene] ?? {}, of = name => snapshot.entities.flatMap(e => e.components.filter(c => c[0] === name).map(c => c[1]));
-    const staged = world.resources.get(StagedWeaponIds), shots = new Set(of('ProjectileData').map(p => p.id)), gifts = new Set(of('Booty').flatMap(b => b.grant?.outfits ?? []));
-    const lack = weapons.filter(id => shots.has(id) && !staged.has(id)), given = outfits.filter(id => gifts.has(id));
-    if (lack.length) { await loadWeaponsGameData(world, lack); byHand.add(`${lack.map(id => `wëap ${id}`).join(', ')} (${why})`); }
+    const { outfits = [], why } = BY_HAND[room.scene] ?? {}, of = name => snapshot.entities.flatMap(e => e.components.filter(c => c[0] === name).map(c => c[1]));
+    const gifts = new Set(of('Booty').flatMap(b => b.grant?.outfits ?? []));
+    const given = outfits.filter(id => gifts.has(id));
     if (given.length) { await loadOutfitsGameData(world, given); byHand.add(`${given.map(id => `oütf ${id}`).join(', ')} (${why})`); }
 }
 

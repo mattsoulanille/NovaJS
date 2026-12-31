@@ -294,7 +294,7 @@ pub fn player_escorts_fields(e: &Entity, w: &crate::world::World, data: &Data, f
     f.opt_string("PlayerEscort.player", name(x.marker.map(|m| m.player)).as_deref());
     f.opt_string("PlayerEscort.parent", name(x.marker.and_then(|m| m.parent)).as_deref());
     f.opt_bool("PlayerEscort.detached", x.marker.and_then(|m| m.detached));
-    f.opt_string("EscortIdentity.id", name(x.identity).as_deref());
+    f.opt_string("EscortIdentity.id", x.identity.map(|id| id.text(data)).as_deref());
     f.opt_string("EscortLanding.planet", name(x.landing).as_deref());
     f.opt_bool("EscortOrders.restrictTurretsToTarget", x.restrict_turrets);
     f.opt_num("EscortPayroll.length", x.payroll.as_ref().map(|p| p.len() as f64));

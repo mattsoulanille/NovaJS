@@ -512,8 +512,8 @@ read by the same functions, so the middle rows but `AggressionComponent` and the
 First-step additions seen in these runs: the providers' and `HyperspaceArrival`, nothing else. (A pilot out of a
 saved game, and one whose hull was swapped in a hangar, are in the script since step 5.)
 
-**A ship that was changed on the ground brings what it was** (issue #490, found by the review of step 5). No system runs on a docked ship. Until
-that issue is fixed in TS, a client that changes its class or its outfits clears `WeaponsState` and `ShipPhysics` and leaves the rest as it was, and TS derives only
+**A ship that was changed on the ground brings what it was** (issue #490, found by the review of step 5). No system runs on a docked ship. Before
+that issue was fixed in TS (3d3b6168), a client that changed its class or its outfits cleared `WeaponsState` and `ShipPhysics` and left the rest as it was, and TS derives only
 what is absent. So all of this is taken as it is sent, and is the ship's own from then on:
 
 | Part | Whose | In the state |

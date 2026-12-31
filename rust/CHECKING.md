@@ -18,7 +18,7 @@ cargo build --release -p sim_wasm --features bridge --target wasm32-unknown-unkn
 
 ## One scene in both engines
 
-A scene is a JSON file (`scenes/`, 321 of them, on the synthetic game data of `packages/nova/test_fixtures/synthetic`): ships, their outfits, inputs, what of the data is patched, how many ticks.
+A scene is a JSON file (`scenes/`, 326 of them, on the synthetic game data of `packages/nova/test_fixtures/synthetic`): ships, their outfits, inputs, what of the data is patched, how many ticks.
 
 ```
 DIGEST_EVERY=1 ./parity.sh scenes/<name>.json <out dir>

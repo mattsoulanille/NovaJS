@@ -55,7 +55,7 @@ const SAMPLES = {
     CronStates: [['nova:128', { phase: 'idle', phaseStart: 1, nextEligible: 2 }]],
     DamageAttribution: { root: 'npc', disabledAtHit: true, disableCredited: true, disableChargedTo: 'npc', killCredited: false }, DeathAIComponent: MARK,
     Debris: { commodity: 'cargo:1', expires: 9000 }, DefenseFleet: { demanders: ['other'], launched: 1, nextLaunch: 5 }, DisabledComponent: [{ repairAt: 900 }, { repairAt: 900, hulk: true }],
-    DominatedStellars: ['nova:128'], EscortCommand: { command: 'attack', target: 'npc', untargeted: true, named: 'npc' }, EscortIdentity: { id: 'first' },
+    DominatedStellars: ['nova:128'], EscortCommand: { command: 'attack', target: 'npc', untargeted: true, named: 'npc' }, EscortIdentity: { id: 'nova:128:npc:900@92.0000000000000001deadbeefffffffff' },
     EscortLanding: { planet: 'planet nova:128' }, EscortOrders: { restrictTurretsToTarget: true }, EscortPayroll: ['nova:129'], FiringGroup: { group: 'npc', govt: 'nova:129' },
     FoldState: { progress: 0.5 }, FollowComponent: MARK, FormationComponent: { leader: 'npc', slot: 0, rcs: true, joining: true }, Fuel: stat,
     FuelHaggle: [['other', { asks: 1, countered: true }]], GameDate: { day: 2, month: 3, year: 1177 }, GateArrival: { emergenceAngle: 1, destinationSpob: 'nova:130', randomDraw: 0.5 },

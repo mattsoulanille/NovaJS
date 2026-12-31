@@ -649,10 +649,12 @@ impl Construct for WeapRes {
             prox_radius = 0;
             blast_radius = 0;
             trail_particles = no_particles;
-            submunition = None;
             prox_safety = 0;
         }
+        // A beam keeps its SubCount to SubLimit, though the template calls them filler: beams with
+        // submunitions are an extension of NovaJS's that stays (`weap_resource.ts`, Matthew 2026-12-30).
         if is_bay {
+            submunition = None;
             impact = 0;
             explosion = None;
             explosion128sparks = false;

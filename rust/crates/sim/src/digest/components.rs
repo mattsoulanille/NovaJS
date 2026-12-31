@@ -1890,7 +1890,9 @@ fn escort_identity<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
     let Some(id) = v.fleet.and_then(|f| f.identity) else { return false };
     s.obj();
     s.key("id");
-    uuid(s, v, id);
+    let (mut digits, mut stamp) = ([0u8; 10], [0u8; crate::systems::player_escorts::Stamp::LEN]);
+    let [a, b, c, d, e] = super::uuid_parts(v.data, id.of, &mut digits);
+    s.str_parts(&[a, b, c, d, e, id.stamp.as_ref().map_or("", |t| t.text(&mut stamp))]);
     s.end();
     true
 }

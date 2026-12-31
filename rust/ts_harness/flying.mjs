@@ -12,7 +12,7 @@ export const MOMENTS = [
     "a beam's firer is about to go", "a beam's firer has just gone", "a beam's firer is about to explode", "a beam's firer was taken", "a shot's firer is disabled", "a beam's firer is disabled",
     // What the values can be, besides what happens.
     'a beam on a ship', 'a beam on a rock', 'a beam on a shot', "an NPC's turret beam", 'a shot jammed: flyStraight', 'a shot jammed: veerAway', 'a shot jammed: circleClockwise', 'a shot jammed: circleCounterclockwise',
-    'a shot at another shot', 'a shot at a rock', 'a shot whose shield is below zero', 'a SubCount of 0', 'nothing left of the family budget', 'as many shots as a room lets in',
+    'a shot at another shot', 'a shot at a rock', 'a shot whose shield is below zero', 'nothing left of the family budget', 'as many shots as a room lets in',
     "a pilot's shot", "an NPC's shot", "a stellar's shot", 'a blast in its second tick that hit nobody', 'a blast that passes over nobody', 'a blast that passes over a rock', 'a blast of no firing group',
     'a beam that pulls', 'a beam that brakes', 'a shot hit in its shield alone', 'a shot hit in its armor alone', 'a shot at its own firer',
 ];
@@ -78,7 +78,6 @@ export class Moments {
             if (target === 'shot') say(t, 'a shot at another shot');
             if (target === 'rock') say(t, 'a shot at a rock');
             if (c.Shield?.current < 0) say(t, 'a shot whose shield is below zero');
-            if (c.SubCount && [...c.SubCount.values()].includes(0)) say(t, 'a SubCount of 0');
             if (c.ShotFamilyBudget === 0) say(t, 'nothing left of the family budget');
             if (firer) say(t, 'PlanetData' in firer.c ? "a stellar's shot" : 'ControlledBy' in firer.c ? "a pilot's shot" : "an NPC's shot");
             if (!was.firer) continue;

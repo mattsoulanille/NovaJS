@@ -971,6 +971,17 @@ fn nearest_valid_sub_target(w: &World, data: &Data, origin: Position, owner: Uui
     }))
 }
 
+/// submunition_rule.ts `submunitionChainEnds`: whether a shot of `weapon` does not release `next` any more, which
+/// `released` of its ancestors, itself included, were released as. The NEXT wëap's own SubLimit counts (its first entry's:
+/// every entry of a wëap carries the same), and at least 1 unless a wëap releases itself: the first release repeats nothing.
+///
+/// Loops of wëaps that release each other, and beams with submunitions, are extensions of NovaJS's that stay (Matthew,
+/// 2026-12-30), whatever the original does.
+fn submunition_chain_ends(weapon: u16, next: u16, next_info: &WeaponInfo, released: u32) -> bool {
+    let limit = next_info.submunitions.first().map_or(0.0, |s| s.limit);
+    f64::from(released) >= m::js_max(limit, if next == weapon { 0.0 } else { 1.0 })
+}
+
 /// `WeaponEntry.fireSubs(source, end, position)` (fire_weapon_plugin.ts) for the
 /// wëap `weapon_idx` of the live shot or beam `source`: its submunitions
 /// for this end, from `position` or where it is, then the family budget
@@ -1016,11 +1027,11 @@ pub fn fire_subs(w: &mut World, data: &Data, weapon_idx: u16, source: Uuid, end:
         angles.clear();
         subs.clear();
         for sub in &wd.submunitions {
-            if sub.weapon == weapon_idx && parent_counts.get(sub.weapon) as f64 >= m::js_max(sub.limit, 0.0) {
-                continue;
+            let sub_weapon = &data.weapons[sub.weapon as usize];
+            if submunition_chain_ends(weapon_idx, sub.weapon, sub_weapon, parent_counts.get(sub.weapon)) {
+                continue; // (Before anything is drawn.)
             }
             sub_angles(sub, &mut w.rng, angles);
-            let sub_weapon = &data.weapons[sub.weapon as usize];
             if !submunition_fires(wd, sub, end) {
                 continue;
             }
@@ -1120,6 +1131,19 @@ pub(crate) mod tests {
         // against a one-frame reload of 33.333333333333336.
         assert!(interval_elapsed(33.33333333333334, ORIGINAL_FRAME_MS, 1000.0 / 60.0));
         assert!(!interval_elapsed(16.0, ORIGINAL_FRAME_MS, 1000.0 / 60.0));
+    }
+
+    #[test]
+    fn a_chain_ends_at_the_limit_of_what_it_would_release() {
+        let next = |limits: &[f64]| WeaponInfo {
+            submunitions: limits.iter().map(|&limit| Submunition { weapon: 7, count: 1.0, theta: 0.0, limit, fire_at_nearest: false, sub_if_expire: true }).collect(),
+            ..weapon("next")
+        };
+        // How often `weapon` may release wëap 1.
+        let times = |weapon: u16, limits: &[f64]| (0..99).find(|&n| submunition_chain_ends(weapon, 1, &next(limits), n)).unwrap();
+        for (limits, another, itself) in [(&[][..], 1, 0), (&[-1.0], 1, 0), (&[0.0], 1, 0), (&[1.0], 1, 1), (&[3.0], 3, 3), (&[2.0, 9.0], 2, 2), (&[0.0, 9.0], 1, 0)] {
+            assert_eq!((times(0, limits), times(1, limits)), (another, itself), "{limits:?}");
+        }
     }
 
     #[test]

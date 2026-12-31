@@ -2,9 +2,12 @@
 // rust/README.md "Player scenes and inputs"). Harness code only: a player is
 // built and fed through the engine's own modules.
 import './own_checkout.mjs';
-import { ArmorComponent, makeShip, OutfitsStateComponent, ShieldComponent, ShipPhysicsComponent, WeaponsStateComponent } from 'nova/dist/src/nova_plugin/ship/index.js';
+import { ArmorComponent, makeShip, OutfitsStateComponent, ShieldComponent } from 'nova/dist/src/nova_plugin/ship/index.js';
 import { replaceEscortShipClass } from 'nova/dist/src/nova_plugin/escorts/index.js';
-import { completeEntity, loadOutfitsGameData } from 'nova/dist/src/nova_plugin/spawn/index.js';
+import { forgetOutfitDerived } from 'nova/dist/src/nova_plugin/combat/index.js';
+import { JammingComponent } from 'nova/dist/src/nova_plugin/combat/jamming_plugin.js';
+import { AnimationComponent } from 'nova/dist/src/nova_plugin/core/index.js';
+import { completeEntity, loadEntityGameData, loadOutfitsGameData } from 'nova/dist/src/nova_plugin/spawn/index.js';
 import { DefenseFleetsResource, stageDefenseFleets, planetEntityUuid } from 'nova/dist/src/nova_plugin/spawn/defense_fleet_system.js';
 import { stageDudeSpawn } from 'nova/dist/src/nova_plugin/spawn/npc_spawn_plugin.js';
 import { ControlledByComponent } from 'nova/dist/src/nova_plugin/player/ship_control.js';
@@ -141,9 +144,9 @@ export async function playerBundle(world, gameData) {
  *           or at a `tick` of their own (then `from` and `with` are as above). Each is an NPC spec (`npcs`' keys: `hiredBy`,
  *           `owner`, `mission`, `components`), which flies `steps` in the scratch world as well, with the others of this list;
  *           `launched`: out of a bay, so without a name; `named`: its entity's name
- *   docked: {upgrade: shipId} or {outfits: [[id, count]]}, `afresh`?: before those steps it was on the ground, as the client has it
- *           there (of a fleet's ship too): made another class (escort_deals.ts), or its outfits changed (spaceport.ts). `afresh`:
- *           without what was derived of the old ones, as since #490.
+ *   docked: {upgrade: shipId} or {outfits: [[id, count]]}, `stale`?: before those steps it was on the ground, as the client has it
+ *           there (of a fleet's ship too): made another class (escort_deals.ts), or its outfits changed (spaceport.ts). `stale`:
+ *           with the jamming (and of a class: the name and the picture) of what it was, as a client before #490 sent it.
  *   wounded: it comes with one point of armor and no shield, whatever it had after the steps
  * Returns the addEntity inputs, encoded as the client does. `build` is
  * scene_world.mjs's buildSceneWorld. */
@@ -164,7 +167,7 @@ export async function encodeArrivals(scene, build, applyShipState, buildNpc) {
         if (all.some(f => f.docked)) {
             ships.forEach((s, k) => { deriveEntityComponents(world, s); world.entities.set(all[k].uuid, s); });
             world.step();
-            all.forEach((f, k) => { world.entities.delete(f.uuid); if (f.docked) ships[k] = dock(world, gameData, ships[k], f.docked); });
+            for (const [k, f] of all.entries()) { world.entities.delete(f.uuid); if (f.docked) ships[k] = await dock(world, gameData, ships[k], f.docked); }
             if (a.steps) world.entities.set(a.uuid, ships[0]);
         }
         if (a.steps) ships.slice(1).forEach((s, k) => { deriveEntityComponents(world, s); world.entities.set(a.fleet[k].uuid, s); });
@@ -187,18 +190,22 @@ export async function encodeArrivals(scene, build, applyShipState, buildNpc) {
 }
 
 /** The copy of `ship` that its client has while it is docked (as it left the room), once `how` is done to it. */
-function dock(world, gameData, ship, how) {
+async function dock(world, gameData, ship, how) {
     const serializer = world.resources.get(SerializerResource), docked = serializer.decode(structuredClone(serializer.encode(ship))).right, c = docked.components;
     if (how.upgrade) {
-        const to = gameData.data.Ship.getCached(how.upgrade);
-        replaceEscortShipClass(docked, how.upgrade, to);
-        if (how.afresh) docked.name = to.name;
+        const before = [docked.name, [JammingComponent, AnimationComponent].map(k => [k, c.get(k)])];
+        replaceEscortShipClass(docked, how.upgrade, gameData.data.Ship.getCached(how.upgrade));
+        if (how.stale) {
+            docked.name = before[0];
+            for (const [k, v] of before[1]) if (v) c.set(k, v);
+        }
     } else {
         c.set(OutfitsStateComponent, new Map(how.outfits.map(([id, count]) => [id, { count }])));
-        c.delete(WeaponsStateComponent);
-        c.delete(ShipPhysicsComponent);
+        const jamming = c.get(JammingComponent);
+        forgetOutfitDerived(docked);
+        if (how.stale && jamming) c.set(JammingComponent, jamming);
     }
-    if (how.afresh) for (const [k] of [...c]) if (k.name === 'JammingComponent' || how.upgrade && k.name === 'AnimationComponent') c.delete(k);
+    await loadEntityGameData(world, docked); // (the new class's picture, before the scratch world steps it)
     return docked;
 }
 

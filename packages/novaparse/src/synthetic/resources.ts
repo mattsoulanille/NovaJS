@@ -90,6 +90,7 @@ function spob(def: SpobDef): number[] {
 }
 
 function weap(def: WeapDef): number[] {
+    const sub = def.submunition;
     const beam = def.beam;
     return new ByteWriter()
         .int16(def.reload).int16(def.duration)
@@ -107,9 +108,10 @@ function weap(def: WeapDef): number[] {
         .int16(beam?.length ?? 0).int16(beam?.width ?? 0)
         .int16(beam?.falloff ?? 0)
         .uint32(beam?.color ?? 0).uint32(beam?.coronaColor ?? 0)
-        .int16(0).int16(NONE).int16(0).int16(0) // Submunition.
+        .int16(sub?.count ?? 0).int16(sub?.id ?? NONE)
+        .int16(sub?.theta ?? 0).int16(sub?.limit ?? 0)
         .int16(0) // ProxSafety.
-        .uint16(0) // Flags2.
+        .uint16(sub?.flags2 ?? 0) // Flags2.
         .int16(0) // Ionization.
         .int16(0).int16(0).int16(0).uint32(0) // Hit particles.
         .int16(0) // Recoil.

@@ -1556,7 +1556,7 @@ mod tests {
                 marker: Some(Marker { player: Uuid::Genesis(0), parent: None, detached: Some(false),
                     provenance: Some(Provenance::Captured), deal: Deal::Upgrade(3) }),
                 ammo_stock: Some(stock),
-                identity: Some(Uuid::Genesis(1)), landing: None, owner: Some(PeerNo(1)), disowned: Some(true),
+                identity: Some(Identity { of: Uuid::Genesis(1), stamp: Some(Stamp { frame: 1 << 40, rng: [0, 1, 2, u32::MAX] }) }), landing: None, owner: Some(PeerNo(1)), disowned: Some(true),
                 payroll: Some(payroll), restrict_turrets: Some(false),
             };
         }

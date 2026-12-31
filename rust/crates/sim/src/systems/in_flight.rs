@@ -183,7 +183,7 @@ fn beam_state(v: &Value, weapon: u16, data: &Data) -> Result<BeamState, String> 
     })
 }
 
-/// fire_weapon_plugin.ts `SubCounts`. (Whoever has none of a wëap may say 0: a DefaultMap that was asked for it.)
+/// fire_weapon_plugin.ts `SubCounts`. (TypeScript asks with `has` since 19926c6b, so it says no 0 any more; one of an older room is taken for what it says.)
 fn sub_counts(v: &Value, data: &Data) -> Result<SubCounts, String> {
     let mut counts = SubCounts::default();
     for (id, n) in v.as_array().into_iter().flatten().map(|e| (&e[0], &e[1])) {

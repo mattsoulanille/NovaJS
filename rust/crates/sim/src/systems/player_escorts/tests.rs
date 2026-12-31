@@ -249,7 +249,7 @@ fn of_two_copies_one_stays() {
         for k in 1..=3 {
             let j = i(&w, k);
             let f = fleet_mut(&mut w, j);
-            f.identity = ids[k as usize - 1].map(Uuid::Genesis);
+            f.identity = ids[k as usize - 1].map(|k| Identity { of: Uuid::Genesis(k), stamp: None });
             f.owner = Some(PeerNo(owners[k as usize - 1] as u32)).filter(|_| owners[k as usize - 1] != NONE && owners[k as usize - 1] != LAUNCHED);
             escort_mut(&mut w, j).launched = owners[k as usize - 1] == LAUNCHED;
         }
@@ -266,6 +266,34 @@ fn of_two_copies_one_stays() {
     // The key is the owner's name: peers may be called 'sim', or nothing at all.
     assert_eq!(run([Some(3), None, None], [2, 0, LAUNCHED]), [2, 3]);
     assert_eq!(run([Some(3), None, None], [3, 0, NONE]), [2, 3]);
+}
+
+/// `newEscortIdentity`, `isOriginalOf` (player_escort_test.ts has the same cases).
+#[test]
+fn an_identity_is_the_uuid_and_when_a_room_gave_it() {
+    let mut d = data();
+    let rng = detmath::Random { a: 0, b: 1, c: 0xdead_beef, d: u32::MAX };
+    let stamp = "@92.0000000000000001deadbeefffffffff";
+    // (`any_uuid` gives each kind of uuid: of the genesis, a fighter's, one that is not here.)
+    for (uuid, minted) in [("ship3", false), ("5f0c-v4", false), ("nova:128:npc:900", true), ("nova:128:bay:ship1:4", true), ("nova:130:npc:7", true)] {
+        let of = any_uuid(uuid, &mut d);
+        let id = Identity::new(&d, of, 92.0, &rng);
+        assert_eq!(id.text(&d), if minted { format!("{uuid}{stamp}") } else { uuid.into() });
+        assert_eq!(Identity::parse(&id.text(&d), &mut d), id);
+        assert!(is_original_of(&id.text(&d), uuid) && is_original_of(uuid, uuid));
+    }
+    // Texts that no room writes stay what they are, and are no stamp.
+    for text in ["ship3@92.0000000000000001deadbeefffffffff", "nova:128:npc:900@092.0000000000000001deadbeefffffffff", "nova:128:npc:900@92.0000000000000001DEADBEEFffffffff",
+        "nova:128:npc:900@92.0000000000000001deadbeefffffff", "nova:128:npc:900@.0000000000000001deadbeefffffffff", "nova:128:npc:900@+92.0000000000000001deadbeefffffffff", "nova:128:npc:900@", "@", ""] {
+        let id = Identity::parse(text, &mut d);
+        assert_eq!((id.stamp, id.text(&d).as_str()), (None, text));
+    }
+    let long = format!("nova:128:npc:900@{}.ffffffffffffffffffffffffffffffff", u64::MAX);
+    let id = Identity::parse(&long, &mut d);
+    assert_eq!((id.stamp.map(|s| s.frame), id.text(&d)), (Some(u64::MAX), long));
+    // A uuid that only begins like it is another's.
+    let id = format!("nova:128:npc:900{stamp}");
+    assert!(!is_original_of(&id, "nova:128:npc:90") && !is_original_of(&id, "nova:128:npc:9001") && !is_original_of(&id, "up1"));
 }
 
 /// peer_departure.ts deletes the `MultiplayerData` of a fighter that is in no
@@ -292,7 +320,7 @@ fn a_disowned_fighter_is_nobodys() {
     assert_eq!(owner_of(&w, &w.entities[j].c), None);
     assert!(!sims(&w, &w.entities[j].c) && !hailed(&w, 1));
     // escortCopyKey: {owner: 'sim'} and none are two owners, so both stay.
-    fleet_mut(&mut w, j).identity = Some(Uuid::Genesis(2));
+    fleet_mut(&mut w, j).identity = Some(Identity { of: Uuid::Genesis(2), stamp: None });
     escort_identity(&mut w, &d);
     assert!(w.index_of(Uuid::Genesis(1)).is_some() && w.index_of(Uuid::Genesis(2)).is_some());
 }
