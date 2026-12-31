@@ -236,8 +236,8 @@ of its own: it leaves that room behind.
 The engine names only the first thing that it refuses. So that a part that is
 missing hides nothing, the function asks about the tables without the names
 that lead nowhere, and gives the outfits to bare hulls where no ship is sound.
-A refusal of another kind is told as "This game's data has something that
-the Rust engine does not take".
+A refusal of another kind is told as "Something in this game's data is new to
+the Rust engine".
 
 Two things to know of the answer:
 
@@ -300,7 +300,12 @@ played again too.
   never answers from the way that is left. The next room gets a new instance.
 - **It throws all the same** (a fault of the wrapper). `communication/guarded_core.ts` stands
   between the host and every such core: whatever it throws is a refusal as in a
-  breakdown, and it is played no more.
+  breakdown, and it is played no more. Every 15 ticks, and whenever one comes, goes or
+  dies, it captures this peer's own ships, and answers from there after a throw: the
+  connection may go before the room is back, and the ships must be put in again. That
+  costs about 0.03 ms a tick with eight ships.
+- **On `?engine=both` TypeScript throws** beside Rust: that is a refusal with a sentence of its
+  own, so that nobody looks for it in Rust.
 
 ### What the player reads
 
@@ -312,12 +317,12 @@ nothing there. If the engine should say something more exact to the player, its 
 
 | What is refused | The player reads |
 | --- | --- |
-| an input (every kind has its words) | A ship came into this system that the Rust engine does not play |
-| anything else in a tick | Something happened in this system that the Rust engine does not play |
-| a system, as it is entered or taken over | This system has something in it that the Rust engine does not take |
-| the game's data | This game's data has something that the Rust engine does not take |
-| in any of these, too many of something | This system has more of something in it than the Rust engine takes |
-| in any of these, what is not in the data | Something in this system needs something that this game's data does not have |
+| an input (every kind has its words) | Something about a ship that came into this system is new to the Rust engine |
+| anything else in a tick | Something that happened in this system is new to the Rust engine |
+| a system, as it is entered or taken over | Something in this system is new to the Rust engine |
+| the game's data | Something in this game's data is new to the Rust engine |
+| in any of these, too many of something | This system has more of something than the Rust engine can hold |
+| in any of these, what is not in the data | Something in this system needs something that is missing from this game's data |
 | what the engine itself has a sentence for, its own words in brackets after it | An escort carries an outfit that isn't in this game's data |
 | a weapon whose shot ends in a fighter | This game's data has the weapon "Heron Gun", which releases a fighter where its shot ends |
 | a long chain of submunitions | This game's data has the weapon "Heron Gun", which releases weapons that release others, more than 8 kinds in a chain |
@@ -339,7 +344,9 @@ The history does not grow with the room. After 1,800 ticks a new part of it begi
 checkpoint of TypeScript's that both had agreed on, and the last two parts are kept. So a
 report may begin at a baseline and not at the room's start. With four pilots who
 steer all the time it is 2 to 3 MB, however long they stay. A new part costs some 4 ms (13 at most
-in 40,000 ticks), once in about 1,600 ticks: 0.003 ms a tick. Which orders are not
+in 40,000 ticks), once in about 1,600 ticks: 0.003 ms a tick. A room that goes back again and
+again without getting on begins a new part after 20,000 entries. If a report then does
+not reach 1,800 ticks back, it says so (`shortened`). Which orders are not
 compared, and why, is at `canonical` in `communication/core_comparison.ts`.
 
 To play a report again:
@@ -365,6 +372,7 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * A breakdown at any moment: `rust_engine/breakdown_test.ts` puts a trap into every
   export of the wasm (it asks the wasm which there are) at every moment of a room, at the core and
   at the host: each must end on TypeScript with the same ships and pilots.
+* The guard of a core that throws: `communication/guarded_core_test.ts`.
 * What the worker makes of `?engine=`: `communication/browser_worker_entry_test.ts`.
 * Rooms at random, with late records: `node scripts/late_inputs_fuzz.mjs <from> <to>
   --cores=scripts/lib/rust_cores.mjs` (or `both_cores.mjs`).

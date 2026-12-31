@@ -784,7 +784,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.onStandardCore = !makeCore;
         this.checkOwnWorld = () => assertUnplayed(world);
-        this.core = makeCore ? new GuardedCore(makeCore(coreOptions)) : this.makeStandardCore();
+        this.core = makeCore ? new GuardedCore(makeCore, coreOptions, () => this.ownPeerIds) : this.makeStandardCore();
         if (makeCore) {
             this.checkOwnWorld();
         }

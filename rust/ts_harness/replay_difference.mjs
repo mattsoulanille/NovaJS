@@ -29,6 +29,7 @@ if (report.format !== 1) cannot(`a report of format ${report.format}: this reads
 const history = fromJsonSafe(report.history), { baseline } = report;
 console.log(`${report.systemId}, ${baseline ? 'from a baseline' : 'from its start'}: at tick ${report.tick} Rust had ${report.hash.rust}, TypeScript ${report.hash.typescript}; `
     + `noticed at tick ${report.now.rust.tick}, where ${report.now.differs.join(', ') || 'nothing'} differed`);
+if (report.shortened) console.log(report.shortened);
 
 const gameData = data ? await (await import(path.resolve(data))).gameData() : await getSyntheticGameData();
 const engine = wasm ? await startRustEngine(await WebAssembly.compile(fs.readFileSync(wasm)), await tablesOf(gameData)) : await startBuiltEngine(gameData);
