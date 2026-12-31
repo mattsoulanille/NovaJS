@@ -386,7 +386,8 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
     // What TS's step has made of every wëap's clock: as a rule nothing has fired, and the engine's list is empty until it looks.
     // (Nor has TS made any for a ship whose triggers it does not look at. A point defense gun has gone on to its
     // next exit where a shot was refused.)
-    let idle = !raw["DisabledComponent"].is_null() || !raw["FoldState"].is_null();
+    // (Or for one that came disabled, and whose repair was done later in that step.)
+    let idle = !raw["DisabledComponent"].is_null() || sent("DisabledComponent") || !raw["FoldState"].is_null();
     let clocks = raw["WeaponsComponent"].as_array().map(|l| l.iter().map(|e| {
         let of = e[0].as_str().unwrap_or("?");
         let pd = data.weapon_index(of).is_some_and(|w| matches!(data.weapons[w as usize].guidance, GuidanceKind::PointDefense | GuidanceKind::PointDefenseBeam));
