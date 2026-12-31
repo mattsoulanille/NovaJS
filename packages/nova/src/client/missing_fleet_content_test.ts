@@ -29,7 +29,7 @@ import type { PilotProfile } from '../title/client_prefs.js';
 import {
     appendCheckpoint, checkpointState, encodeHistory, historyKeyFor,
     historyQuarantineKeyFor, loadHistory, recordCheckpoint, removeHistory,
-    rewindPilotSave,
+    rewindPilotSave, SALVAGED_LABEL,
 } from '../title/pilot_history.js';
 import {
     LOAD_ANYWAY_BUTTON, LoadAnywayNotRecordedError, quarantineOnEntryFailure,
@@ -344,13 +344,13 @@ describe('a save whose escorts name a removed plug-in (issue #511)', () => {
         it('Open Pilot going back to the last departure keeps the save as '
             + 'it was before the load', async () => {
                 const { id, saveKey, full } = await flownOn();
-                openPilot(id, { atLastDeparture: true });
+                await openPilot(id, { atLastDeparture: true });
                 expect(labels(saveKey)).toEqual(['Departed Port', LOADED,
                     'Before rewind', 'Rewound to: Departed Port']);
                 expect(checkpointState(loadHistory(saveKey)!, 1) as object)
                     .toEqual(parse(full));
                 // And rewinding there, plug-in back, returns the escort.
-                expect(rewindPilotSave(saveKey, 1)).toBeTrue();
+                expect(await rewindPilotSave(saveKey, 1)).toBeTrue();
                 expect((await start(withPlugin)).escorts)
                     .toEqual(escorts.slice(0, 2));
             });
@@ -359,11 +359,11 @@ describe('a save whose escorts name a removed plug-in (issue #511)', () => {
             async () => {
                 const { saveKey, full } = await flownOn();
                 for (let i = 0; i < 3; i++) {
-                    expect(rewindPilotSave(saveKey, 0)).toBeTrue();
+                    expect(await rewindPilotSave(saveKey, 0)).toBeTrue();
                     stored.set(saveKey, full);
                     await start(without, { loadAnyway: true });
                 }
-                expect(rewindPilotSave(saveKey, 0)).toBeTrue();
+                expect(await rewindPilotSave(saveKey, 0)).toBeTrue();
                 expect(labels(saveKey)).toEqual(['Departed Port', LOADED,
                     'Before rewind', 'Rewound to: Departed Port']);
                 expect(checkpointState(loadHistory(saveKey)!, 1) as object)
@@ -377,13 +377,13 @@ describe('a save whose escorts name a removed plug-in (issue #511)', () => {
                 history.checkpoints[1].patch =
                     [{ op: 'replace', path: '/no/where', value: 1 }];
                 stored.set(historyKeyFor(saveKey), encodeHistory(history));
-                expect(rewindPilotSave(saveKey, 0)).toBeTrue();
+                expect(await rewindPilotSave(saveKey, 0)).toBeTrue();
                 expect(labels(saveKey)[0]).toBe('Departed Port');
             });
     });
 
-    it('sets a history that no longer applies aside, and loads anyway with a '
-        + 'new one', async () => {
+    it('sets a history that no longer applies aside, and loads anyway with '
+        + 'what can still be read of it', async () => {
             const { saveKey } = pilot(pilotSave(['fitted']));
             const save = JSON.parse(stored.get(saveKey)!);
             const damage = (credits: number) => {
@@ -401,8 +401,9 @@ describe('a save whose escorts name a removed plug-in (issue #511)', () => {
             await start(without, { loadAnyway: true });
             expect(stored.get(aside)).toBe(first);
             expect(loadHistory(saveKey)!.checkpoints.map(c => c.label))
-                .toEqual([`Loaded anyway without "${PLUGIN}"`]);
-            expect(checkpointState(loadHistory(saveKey)!, 0) as object)
+                .toEqual(['a', SALVAGED_LABEL,
+                    `Loaded anyway without "${PLUGIN}"`]);
+            expect(checkpointState(loadHistory(saveKey)!, 2) as object)
                 .toEqual(save as object);
             // A second one does not take the first one's place.
             const second = damage(2);
@@ -452,7 +453,7 @@ describe('a save whose escorts name a removed plug-in (issue #511)', () => {
             const history = loadHistory(saveKey)!;
             expect(history.checkpoints.map(c => c.label))
                 .toEqual([`Loaded anyway without "${PLUGIN}"`]);
-            expect(rewindPilotSave(saveKey, 0)).toBeTrue();
+            expect(await rewindPilotSave(saveKey, 0)).toBeTrue();
             expect(quarantineOnEntryFailure(await refusal(without)))
                 .toContain(PLUGIN);
             // With it, the whole fleet is back and flies.

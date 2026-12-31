@@ -61,7 +61,7 @@ function pilot(store: MemoryStorage) {
  */
 describe('opening a copy at its last departure (#450)', () => {
     it('opens a fork made at a non-departure checkpoint at the fork point',
-        () => {
+        async () => {
             const store = new MemoryStorage();
             const a = pilot(store);
             const fork = forkPilot(a.id, 1, 'Copy', store);
@@ -71,7 +71,7 @@ describe('opening a copy at its last departure (#450)', () => {
             expect(labels(store, fork.pilot.saveKey)).toEqual([
                 'Departed Earth', 'Bought Light Blaster',
                 'Copied at: Bought Light Blaster']);
-            const opened = openPilot(fork.pilot.id,
+            const opened = await openPilot(fork.pilot.id,
                 { atLastDeparture: true }, store, 5);
             expect(opened?.departure).toEqual(jasmine.objectContaining(
                 { rewind: false, reason: 'atDeparture' }));
@@ -79,31 +79,32 @@ describe('opening a copy at its last departure (#450)', () => {
             expect(creditsOf(store, fork.pilot.saveKey)).toBe(4000);
             // ...and, flown on from there, it goes back to the fork point.
             store.setItem(fork.pilot.saveKey, save(10));
-            expect(openPilot(fork.pilot.id, { atLastDeparture: true }, store,
-                6)?.departure?.rewound).toBeTrue();
+            expect((await openPilot(fork.pilot.id, { atLastDeparture: true }, store,
+                6))
+                ?.departure?.rewound).toBeTrue();
             expect(creditsOf(store, fork.pilot.saveKey)).toBe(4000);
         });
 
     it('adds nothing to a fork made at a departure, which already opens '
-        + 'where it was made', () => {
+        + 'where it was made', async () => {
             const store = new MemoryStorage();
             const a = pilot(store);
             const fork = forkPilot(a.id, 0, 'Copy', store);
             if (!fork.ok) { fail(); return; }
             expect(labels(store, fork.pilot.saveKey)).toEqual(['Departed Earth']);
-            expect(openPilot(fork.pilot.id, { atLastDeparture: true }, store)
+            expect((await openPilot(fork.pilot.id, { atLastDeparture: true }, store))
                 ?.departure?.rewind).toBeFalse();
             expect(creditsOf(store, fork.pilot.saveKey)).toBe(10000);
         });
 
-    it('opens an Export copy, imported again, where it was copied', () => {
+    it('opens an Export copy, imported again, where it was copied', async () => {
         const store = new MemoryStorage();
         const a = pilot(store);
         const file = exportCheckpointFile(a.id, 1, store)!;
         const imported = importPilot(file.text, store);
         if (!imported.ok) { fail(imported.reason); return; }
-        expect(openPilot(imported.pilot.id, { atLastDeparture: true }, store)
-            ?.departure?.rewind).toBeFalse();
+        expect((await openPilot(imported.pilot.id, { atLastDeparture: true }, store))
+                ?.departure?.rewind).toBeFalse();
         expect(creditsOf(store, imported.pilot.saveKey)).toBe(4000);
     });
 
@@ -126,8 +127,8 @@ describe('opening a copy at its last departure (#450)', () => {
             'Bought Light Blaster', 'Restored the copy set aside']);
         const history = loadHistory(a.saveKey, store)!;
         expect(isDepartureAnchor(history.checkpoints[2])).toBeTrue();
-        expect(openPilot(a.id, { atLastDeparture: true }, store)
-            ?.departure?.rewind).toBeFalse();
+        expect((await openPilot(a.id, { atLastDeparture: true }, store))
+                ?.departure?.rewind).toBeFalse();
         expect(creditsOf(store, a.saveKey)).toBe(50000);
     });
 
@@ -148,21 +149,21 @@ describe('opening a copy at its last departure (#450)', () => {
     });
 
     it('still puts a pilot whose save moved on after a departure back '
-        + 'there', () => {
+        + 'there', async () => {
             const store = new MemoryStorage();
             const a = pilot(store);
-            const opened = openPilot(a.id, { atLastDeparture: true }, store, 5);
+            const opened = await openPilot(a.id, { atLastDeparture: true }, store, 5);
             expect(opened?.departure).toEqual(jasmine.objectContaining(
                 { rewind: true, label: 'Departed Earth', rewound: true }));
             expect(creditsOf(store, a.saveKey)).toBe(10000);
         });
 
     it('keeps a pilot rewound in the history view to a purchase there, as '
-        + 'before', () => {
+        + 'before', async () => {
             const store = new MemoryStorage();
             const a = pilot(store);
-            expect(rewindPilotSave(a.saveKey, 1, store, 3)).toBeTrue();
-            expect(openPilot(a.id, { atLastDeparture: true }, store)
+            expect(await rewindPilotSave(a.saveKey, 1, store, 3)).toBeTrue();
+            expect((await openPilot(a.id, { atLastDeparture: true }, store))
                 ?.departure?.rewind).toBeFalse();
             expect(creditsOf(store, a.saveKey)).toBe(4000);
         });

@@ -30,7 +30,6 @@
  * Pure registry bookkeeping, no PIXI and no DOM, so the title flow's
  * handling is testable under node.
  */
-import { currentPilotStore } from '../client/pilot_store.js';
 import { clientStorage } from '../client/client_storage.js';
 import {
     describeMissingSaveContent, encodeSave, isMissingSaveContentError,
@@ -40,13 +39,13 @@ import {
 import type { PrefsStorage } from './client_prefs.js';
 import { jsonEqual, type JsonValue } from './json_patch.js';
 import {
-    appendCheckpoint, encodeHistory, freeHistoryQuarantineKey, historyKeyFor,
-    HistoryStorage, latestState, LOADED_ANYWAY_LABEL_PREFIX, loadHistory,
-    metaFromEnvelope,
+    appendCheckpoint, extendHistory, historyEntries, HistoryStorage,
+    latestState, LOADED_ANYWAY_LABEL_PREFIX, metaFromEnvelope,
 } from './pilot_history.js';
 import {
     getActivePilot, PilotRecord, quarantinePilot, releasePilotQuarantine,
 } from './pilot_registry.js';
+import { storeForSure } from './sure_storage.js';
 
 /**
  * Handles a rejected game entry. When the rejection is a save naming
@@ -143,12 +142,6 @@ export const LOAD_ANYWAY_NOT_RECORDED_NOTICE = 'The game could not keep the '
     + 'some room, then reload the page and try again.';
 
 /**
- * How long a Load Anyway waits for the browser's storage, in ms, before it
- * is refused. Nothing is on screen meanwhile.
- */
-export const RECORD_TIME_LIMIT_MS = 10_000;
-
-/**
  * Records the history event of a Load Anyway: a checkpoint of `save` (the
  * pilot's save as it stands, before the player start leaves anything off)
  * under the pilot's save key, labelled by loadAnywayLabel. Loading the same
@@ -156,29 +149,18 @@ export const RECORD_TIME_LIMIT_MS = 10_000;
  * before the first save) adds no second one.
  *
  * Resolves once the checkpoint is STORED, and rejects with
- * {@link LoadAnywayNotRecordedError} when it cannot be. It used to be only
+ * {@link LoadAnywayNotRecordedError} when it cannot be (sure_storage.ts). It used to be only
  * logged, but the session's first save overwrites the stored one, so
  * without the checkpoint what was left off is gone for good, and the notice
- * has just promised the player the opposite. With the browser's pilot store
- * in use, stored means committed to IndexedDB (PilotStore.commit), and a
- * store that does not answer within `timeLimitMs` counts as a refusal; an
- * entry that lands after that is one more checkpoint, which the next try
- * finds there.
+ * has just promised the player the opposite. An entry that lands after the
+ * time limit is one more checkpoint, which the next try finds there.
  *
- * A history that cannot be read, or no longer folds, cannot be added to. Its text is
- * set aside under its quarantine key first, and a new history is started.
+ * Of a damaged history the readable first part is added to, and its text is
+ * set aside with it (pilot_history.ts writeHistory).
  */
 export async function recordLoadAnyway(saveKey: string, save: SaveData,
     missing: readonly MissingSaveContent[], storage?: HistoryStorage,
-    at: number = Date.now(), timeLimitMs = RECORD_TIME_LIMIT_MS):
-    Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(
-            `The storage did not answer within ${timeLimitMs} ms.`)),
-            timeLimitMs);
-    });
-    late.catch(() => { /* Raced below; it may also fire after the race. */ });
+    at: number = Date.now(), timeLimitMs?: number): Promise<void> {
     try {
         const store = storage ?? clientStorage();
         if (!store) {
@@ -186,48 +168,23 @@ export async function recordLoadAnyway(saveKey: string, save: SaveData,
         }
         const envelope = JSON.parse(encodeSave(save)) as JsonValue;
         const label = loadAnywayLabel(missing);
-        const key = historyKeyFor(saveKey);
-        const pilotStore = currentPilotStore();
-        const put = async (to: string, text: string) => {
-            if (store === pilotStore) {
-                await Promise.race([pilotStore.commit(to, text), late]);
-            } else {
-                store.setItem(to, text);
-            }
-            if (store.getItem(to) !== text) {
-                throw new Error(`'${to}' does not read back.`);
-            }
-        };
-        const raw = store.getItem(key);
-        let history = loadHistory(saveKey, store);
-        try {
-            latestState(history);
-        } catch (e) {
-            console.warn('The pilot history no longer applies; it is set aside '
-                + 'and a new one is started:', e);
-            history = undefined;
-        }
-        if (raw != null && history === undefined) {
-            // One that does not even decode was moved there by loadHistory;
-            // either way it is safe there before anything takes its place.
-            await put(freeHistoryQuarantineKey(saveKey, raw, store), raw);
-        }
-        const newest = history?.checkpoints[history.checkpoints.length - 1];
-        const recorded = history !== undefined && newest?.label === label
-            && jsonEqual(latestState(history)!, envelope);
-        // Written again even when it is there: it may only be in memory, or
-        // in localStorage, from an earlier attempt.
-        await put(key, encodeHistory(recorded ? history!
-            : appendCheckpoint(history, envelope, {
-                label,
-                kind: 'other',
-                ...metaFromEnvelope(envelope),
-                at,
-            })));
+        const { history, damaged } = extendHistory(saveKey, store, stored => {
+            // Written again even when it is there: it may only be in memory,
+            // or in localStorage, from an earlier attempt.
+            const newest = stored?.checkpoints[stored.checkpoints.length - 1];
+            return stored && newest?.label === label
+                && jsonEqual(latestState(stored)!, envelope) ? stored
+                : appendCheckpoint(stored, envelope, {
+                    label,
+                    kind: 'other',
+                    ...metaFromEnvelope(envelope),
+                    at,
+                });
+        });
+        await storeForSure(store,
+            historyEntries(saveKey, history, store, damaged), timeLimitMs);
     } catch (e) {
         throw new LoadAnywayNotRecordedError(e);
-    } finally {
-        clearTimeout(timer);
     }
 }
 

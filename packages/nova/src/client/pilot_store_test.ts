@@ -4,7 +4,10 @@ import {
 } from '../nova_plugin/pilot/index.js';
 import { discoveryKeyFor } from '../nova_plugin/player/index.js';
 import { PilotProfile } from '../title/client_prefs.js';
-import { historyKeyFor, loadHistory, recordCheckpoint } from '../title/pilot_history.js';
+import {
+    historyKeyFor, historyQuarantineKeyFor, loadHistory, recordCheckpoint,
+    rewindPilotSave,
+} from '../title/pilot_history.js';
 import {
     createPilot, deletePilot, exportPilot, forkPilot, importPilot, listPilots,
     PILOT_REGISTRY_KEY, PILOT_SAVE_KEY_PREFIX,
@@ -25,6 +28,7 @@ import { clientStorage, installClientStorage } from './client_storage.js';
 import {
     LoadAnywayNotRecordedError, recordLoadAnyway,
 } from '../title/pilot_quarantine.js';
+import { PlayerPersistence } from './player_save.js';
 import { pilotKeyKind, resolveConflict } from './pilot_store_conflict.js';
 
 function quotaError(): Error {
@@ -1324,7 +1328,7 @@ describe('a Load Anyway through the pilot store (issue #511)', () => {
                 await write(writes);
             };
             store.setItem(KEY, save(9));
-            await store.commit(HISTORY, 'entry');
+            await store.commit(new Map([[HISTORY, 'entry']]));
             expect(backend.value(KEY)).toBe(save(9));
             expect(backend.value(HISTORY)).toBe('entry');
         });
@@ -1341,7 +1345,7 @@ describe('a Load Anyway through the pilot store (issue #511)', () => {
             backend.write = writes => new Promise((resolve, reject) => {
                 release = () => void write(writes).then(resolve, reject);
             });
-            const entry = store.commit(HISTORY, 'entry');
+            const entry = store.commit(new Map([[HISTORY, 'entry']]));
             await new Promise(resolve => setTimeout(resolve, 1));
             store.setItem(HISTORY, 'newer');
             release();
@@ -1365,6 +1369,210 @@ describe('a Load Anyway through the pilot store (issue #511)', () => {
         await recordLoadAnyway(KEY, data(), MISSING);
         expect(labels(store)).toEqual(['Loaded anyway without "gone"']);
     });
+});
+
+describe('the pilot history on a full disk (issue #515)', () => {
+    const KEY = `${PILOT_SAVE_KEY_PREFIX}h`, HISTORY = historyKeyFor(KEY);
+    const ASIDE = historyQuarantineKeyFor(KEY);
+    const DAMAGED = '{not json';
+    afterEach(() => {
+        setCurrentPilotStore(undefined);
+        installClientStorage(undefined);
+    });
+    async function open(local = new MemoryLocalStorage(),
+        backend = new MemoryBackend()) {
+        const store = await openStore(local, backend);
+        setCurrentPilotStore(store);
+        installClientStorage(store);
+        return { local, backend, store };
+    }
+    const checkpoint = (store: PilotStore, n: number) => recordCheckpoint(KEY,
+        JSON.parse(save(n)), { label: `Departed ${n}`, kind: 'depart' }, store);
+    const labels = (store: PilotStore) =>
+        loadHistory(KEY, store)?.checkpoints.map(c => c.label);
+
+    async function flown() {
+        const opened = await open();
+        checkpoint(opened.store, 1);
+        checkpoint(opened.store, 2);
+        opened.store.setItem(KEY, save(9));
+        await opened.store.flush();
+        return opened;
+    }
+
+    for (const key of [HISTORY, KEY]) {
+        it(`rewinds nothing when '${key}' cannot be written`, async () => {
+            const { local, backend, store } = await flown();
+            const before = [backend.value(KEY), backend.value(HISTORY)];
+            backend.failKeys.add(key);
+            expect(await rewindPilotSave(KEY, 0)).toBeFalse();
+            await store.flush();
+            expect([backend.value(KEY), backend.value(HISTORY)])
+                .toEqual(before);
+            expect([store.getItem(KEY), store.getItem(HISTORY)])
+                .toEqual(before);
+            expect(local.getItem(KEY)).toBeNull();
+            backend.failKeys.clear();
+            expect(await rewindPilotSave(KEY, 0)).toBeTrue();
+            expect(backend.value(KEY)).toBe(save(1));
+            expect(labels(await openStore(local, backend))).toEqual(
+                ['Departed 1', 'Before rewind', 'Rewound to: Departed 1']);
+        });
+    }
+
+    it('says no after its time limit when the store never answers',
+        async () => {
+            const { backend, store } = await flown();
+            backend.hold = true;
+            expect(await rewindPilotSave(KEY, 0, undefined, 0, 5)).toBeFalse();
+            expect(store.getItem(KEY)).toBe(save(9));
+        });
+
+    it('never writes the save before the history that holds what it replaces',
+        async () => {
+            const { backend } = await flown();
+            backend.writeCalls = [];
+            expect(await rewindPilotSave(KEY, 0)).toBeTrue();
+            expect(backend.writeCalls.map(call => call.map(w => w.key)))
+                .toEqual([[HISTORY, KEY]]);
+        });
+
+    /** A store whose pilot has a damaged history, kept in `where`. */
+    async function damaged(where: 'database' | 'localStorage') {
+        const opened = await open();
+        const { backend, store } = opened;
+        if (where === 'localStorage') {
+            backend.failKeys.add(HISTORY);
+        }
+        store.setItem(HISTORY, DAMAGED);
+        await store.flush();
+        expect(store.status().resident)
+            .toEqual(where === 'localStorage' ? [HISTORY] : []);
+        backend.failKeys.clear();
+        return opened;
+    }
+
+    for (const where of ['database', 'localStorage'] as const) {
+        const kept = (local: MemoryLocalStorage, backend: MemoryBackend) =>
+            where === 'database' ? backend.value(HISTORY)
+                : local.getItem(HISTORY);
+
+        it(`keeps a damaged history in the ${where} by reading it, and until `
+            + 'its copy is written', async () => {
+                const { local, backend, store } = await damaged(where);
+                backend.failKeys.add(ASIDE);
+                expect(labels(store)).toBeUndefined();
+                await store.flush();
+                expect(kept(local, backend)).toBe(DAMAGED);
+                for (const n of [1, 2]) {
+                    checkpoint(store, n);
+                    await store.flush();
+                    expect(kept(local, backend)).toBe(DAMAGED);
+                }
+                expect(labels(store)).toEqual(['Departed 1', 'Departed 2']);
+                // Nor does the copy stand in localStorage only.
+                expect(local.getItem(ASIDE)).toBeNull();
+                // A page opened now finds it, and is none the worse.
+                const now = new MemoryLocalStorage();
+                for (const [k, v] of local.map) { now.map.set(k, v); }
+                const rows = new MemoryBackend();
+                for (const [k, v] of backend.rows) { rows.rows.set(k, v); }
+                expect((await openStore(now, rows)).getItem(HISTORY))
+                    .toBe(DAMAGED);
+
+                // Room again: the next write takes both along.
+                backend.failKeys.clear();
+                store.setItem(KEY, save(3));
+                await store.flush();
+                expect(backend.value(ASIDE)).toBe(DAMAGED);
+                expect(local.getItem(HISTORY)).toBeNull();
+                expect(store.status().stranded).toBe(0);
+                const next = await openStore(local, backend);
+                expect(labels(next)).toEqual(['Departed 1', 'Departed 2']);
+                expect(next.getItem(ASIDE)).toBe(DAMAGED);
+            });
+
+        it(`takes the copy of a damaged history in the ${where} along when a `
+            + 'rewind is what is written next', async () => {
+                const { local, backend, store } = await damaged(where);
+                backend.failKeys.add(ASIDE);
+                store.setItem(KEY, save(9));
+                checkpoint(store, 1);
+                await store.flush();
+                expect(await rewindPilotSave(KEY, 0)).toBeFalse();
+                expect(kept(local, backend)).toBe(DAMAGED);
+                backend.failKeys.clear();
+                expect(await rewindPilotSave(KEY, 0)).toBeTrue();
+                expect(backend.value(ASIDE)).toBe(DAMAGED);
+                expect(store.status().stranded).toBe(0);
+                expect(labels(await openStore(local, backend))).toEqual(
+                    ['Departed 1', 'Before rewind', 'Rewound to: Departed 1']);
+            });
+
+        it(`deletes a damaged history in the ${where} with its pilot, its `
+            + 'copy written or not', async () => {
+                const { local, backend, store } = await damaged(where);
+                backend.failKeys.add(ASIDE);
+                checkpoint(store, 1);
+                await store.flush();
+                backend.failKeys.clear();
+                await store.removeFamily(KEY);
+                await store.flush();
+                expect(local.getItem(HISTORY)).toBeNull();
+                const next = await openStore(local, backend);
+                expect([next.getItem(HISTORY), next.getItem(ASIDE)])
+                    .toEqual([null, null]);
+            });
+    }
+
+    it('compares the flight with nothing older than the damage', async () => {
+        const { store } = await flown();
+        setActiveSaveKey(KEY);
+        const saves = Object.create(PlayerPersistence.prototype) as PlayerPersistence;
+        const baseline = () => {
+            saves.loadCheckpointBaseline();
+            return (saves as unknown as
+                { lastCheckpointData?: SaveData }).lastCheckpointData?.credits;
+        };
+        try {
+            expect(baseline()).toBe(2);
+            store.setItem(HISTORY, store.getItem(HISTORY)!.slice(0, -20));
+            expect(baseline()).toBeUndefined();
+        } finally {
+            setActiveSaveKey(undefined);
+        }
+    });
+
+    it('replays a journal with the copy, or leaves it', async () => {
+        const { local, backend, store } = await damaged('database');
+        backend.failKeys.add(ASIDE);
+        checkpoint(store, 1);
+        await store.flush();
+        store.onPageHiding();
+        expect((await openStore(local, backend)).getItem(HISTORY))
+            .toBe(DAMAGED);
+        backend.failKeys.clear();
+        const next = await openStore(local, backend);
+        expect(labels(next)).toEqual(['Departed 1']);
+        expect(next.getItem(ASIDE)).toBe(DAMAGED);
+    });
+
+    it('commits over an older write of the key that fell back to '
+        + 'localStorage while it waited', async () => {
+            const { local, backend, store } = await open();
+            backend.failKeys.add(HISTORY);
+            store.setItem(HISTORY, 'older');
+            const write = backend.write.bind(backend);
+            backend.write = writes => {
+                if (writes.some(w => w.value === 'entry')) {
+                    backend.failKeys.clear();
+                }
+                return write(writes);
+            };
+            await store.commit(new Map([[HISTORY, 'entry']]));
+            expect(store.getItem(HISTORY)).toBe('entry');
+            expect(local.getItem(HISTORY)).toBeNull();
+        });
 });
 
 describe('the pilot store after a timed-out open', () => {

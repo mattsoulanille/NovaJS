@@ -353,6 +353,12 @@ export class PilotStore implements KeyValueStorage {
      * write that lands.
      */
     private readonly stranded = new Map<string, StoreWrite>();
+    /**
+     * Keys whose stored value `old` is only to be replaced together with its
+     * copy at `aside` ({@link replaceKeeping}), until that has committed.
+     */
+    private readonly keeping =
+        new Map<string, { readonly aside: string, readonly old: string }>();
 
     private constructor(private readonly options: PilotStoreOptions) {
         this.local = options.local;
@@ -430,7 +436,10 @@ export class PilotStore implements KeyValueStorage {
             this.local.removeItem(key);
             return;
         }
-        const wasResident = this.resident.delete(key);
+        // A key being replaced still has its old value in localStorage, if
+        // that is where it lived (replaceKeeping).
+        const wasKept = this.keeping.delete(key);
+        const wasResident = this.resident.delete(key) || wasKept;
         if (wasResident) {
             this.local.removeItem(key);
             this.stampResident(key, undefined);
@@ -444,6 +453,28 @@ export class PilotStore implements KeyValueStorage {
         }
     }
 
+    /**
+     * setItem for a key whose stored value `old` must not be lost: `old` is
+     * written to `aside` in the SAME transaction, so the database never has
+     * the new value without the copy of the old one. While neither can be
+     * written (a full disk) the old value stays where it is and the new one
+     * lives in memory and in the unload journal: neither of the two falls
+     * back to localStorage, which could take the one and not the other.
+     */
+    replaceKeeping(key: string, value: string, aside: string, old: string):
+        void {
+        this.checkRoom(key, old + value);
+        // One that lives in localStorage moves to the database with this; the
+        // old value is taken out of localStorage once it has landed there.
+        for (const k of [key, aside]) {
+            this.resident.delete(k);
+        }
+        this.keeping.set(key, { aside, old });
+        this.queue(aside, old);
+        this.queue(key, value);
+        this.requestPersistence();
+    }
+
     /** Resolves once every write made so far has committed (or fallen back). */
     flush(): Promise<void> {
         if (this.pending.size === 0 && !this.draining) {
@@ -453,39 +484,63 @@ export class PilotStore implements KeyValueStorage {
     }
 
     /**
-     * Writes `key` and resolves once IndexedDB has committed it and reads it
-     * back; rejects otherwise, and then nothing has changed. For a write
-     * something else depends on: setItem falls back to localStorage, which
-     * the browser puts on disk later and may fail to (a full disk), without
-     * ever saying so. A key kept in localStorage by such a fallback moves
-     * back to the database with this write.
+     * Writes `entries` in one transaction, all or none, and resolves once
+     * IndexedDB has committed them and reads them back; rejects otherwise,
+     * and then nothing has changed. For a write something else depends on:
+     * setItem falls back to localStorage, which the browser puts on disk
+     * later and may fail to (a full disk), without ever saying so. A key kept
+     * in localStorage by such a fallback moves back to the database with this
+     * write.
      *
-     * The write takes its place in the order NOW. One that lands late, its
+     * The writes take their place in the order NOW. One that lands late, its
      * caller long gone, never replaces a newer write of the key.
      */
-    async commit(key: string, value: string): Promise<void> {
-        const write: StoreWrite = { key, seq: this.nextSeq(), value };
-        const resident = this.resident.has(key)
-            ? this.local.getItem(key) : undefined;
+    async commit(entries: ReadonlyMap<string, string>): Promise<void> {
+        const writes = [...entries].map(([key, value]) => ({
+            key, seq: this.nextSeq(), value,
+            // What localStorage holds now, if the key lives there.
+            local: this.resident.has(key) ? this.local.getItem(key) : undefined,
+        }));
+        const rows: StoreWrite[] =
+            writes.map(({ key, seq, value }) => ({ key, seq, value }));
         await this.flush();
-        await this.backend.write([write]);
-        if ((await this.backend.read(key))?.value !== value) {
-            throw new Error(`'${key}' does not read back from IndexedDB as it `
-                + 'was written.');
-        }
-        if (this.adopt(key, write)) {
-            if ((this.pending.get(key)?.seq ?? Infinity) < write.seq) {
-                this.pending.delete(key);
+        for (const { key } of writes) {
+            // Still waiting for the copy of what it replaces: that goes along.
+            const copy = this.stranded.get(this.keeping.get(key)?.aside ?? '');
+            if (copy && !entries.has(copy.key)) {
+                rows.unshift(copy);
             }
-            this.stranded.delete(key);
         }
-        // Unless it was written there again meanwhile: that is the newer one.
-        if (this.resident.has(key) && this.local.getItem(key) === resident) {
-            this.resident.delete(key);
-            this.local.removeItem(key);
-            this.stampResident(key, undefined);
+        await this.backend.write(rows);
+        for (const { key, value } of rows) {
+            if ((await this.backend.read(key))?.value !== value) {
+                throw new Error(`'${key}' does not read back from IndexedDB as `
+                    + 'it was written.');
+            }
         }
-        this.broadcast([write]);
+        for (const row of rows) {
+            if (this.adopt(row.key, row)
+                || this.known.get(row.key)?.seq === row.seq) {
+                if ((this.pending.get(row.key)?.seq ?? Infinity) < row.seq) {
+                    this.pending.delete(row.key);
+                }
+                this.stranded.delete(row.key);
+            }
+            this.replaced(row.key);
+        }
+        for (const { key, seq, local } of writes) {
+            // Unless it was written there again meanwhile: that is the newer
+            // one. (An older write may also have fallen back to it just now,
+            // while this one waited for it; its stamp says so.)
+            if (this.resident.has(key) && (local === undefined
+                ? (this.residentMarks()[key] ?? Infinity) < seq
+                : this.local.getItem(key) === local)) {
+                this.resident.delete(key);
+                this.local.removeItem(key);
+                this.stampResident(key, undefined);
+            }
+        }
+        this.broadcast(rows);
     }
 
     status(): PilotStoreStatus {
@@ -663,6 +718,15 @@ export class PilotStore implements KeyValueStorage {
         this.draining = true;
         try {
             while (this.pending.size > 0) {
+                for (const [key, { aside }] of this.keeping) {
+                    // Never without the copy of what it replaces.
+                    const copy = this.stranded.get(aside);
+                    if (copy && this.pending.has(key)) {
+                        this.stranded.delete(aside);
+                        this.pending.set(aside,
+                            { seq: copy.seq, value: copy.value });
+                    }
+                }
                 const batch: StoreWrite[] = [...this.pending].map(
                     ([key, entry]) => ({ key, seq: entry.seq, value: entry.value }));
                 try {
@@ -680,8 +744,18 @@ export class PilotStore implements KeyValueStorage {
                 } catch (e) {
                     this.log.warn('Pilot store: a batched write failed; '
                         + 'retrying its keys one at a time.', e);
+                    const pairs = batch.flatMap(write => {
+                        const copy = batch.find(other => other.key
+                            === this.keeping.get(write.key)?.aside);
+                        return copy ? [[copy, write]] : [];
+                    });
+                    for (const pair of pairs) {
+                        await this.writePair(pair);
+                    }
                     for (const write of batch) {
-                        await this.writeAlone(write);
+                        if (!pairs.some(pair => pair.includes(write))) {
+                            await this.writeAlone(write);
+                        }
                     }
                 }
             }
@@ -704,8 +778,46 @@ export class PilotStore implements KeyValueStorage {
             if (this.pending.get(write.key)?.seq === write.seq) {
                 this.pending.delete(write.key);
             }
+            this.replaced(write.key);
         }
         this.broadcast(batch);
+    }
+
+    /**
+     * The database has `key`, and with it the copy of what it replaced, if
+     * that was to be kept: localStorage need not hold the old value any more.
+     */
+    private replaced(key: string): void {
+        const kept = this.keeping.get(key);
+        if (!kept) {
+            return;
+        }
+        this.keeping.delete(key);
+        for (const k of [key, kept.aside]) {
+            if (!this.resident.has(k) && this.local.getItem(k) === kept.old) {
+                this.local.removeItem(k);
+                this.stampResident(k, undefined);
+            }
+        }
+    }
+
+    /** Writes a key and the copy of what it replaces, or keeps both waiting. */
+    private async writePair(pair: readonly StoreWrite[]): Promise<void> {
+        try {
+            await this.backend.write(pair);
+            this.committed(pair);
+        } catch (e) {
+            for (const write of pair) {
+                if (this.pending.get(write.key)?.seq === write.seq) {
+                    this.pending.delete(write.key);
+                    this.stranded.set(write.key, write);
+                }
+            }
+            this.log.error(`Pilot store: could not write '${pair[1].key}' to `
+                + 'IndexedDB with the copy of what it replaces; the stored one '
+                + 'is left as it is and the new one is kept in memory and in '
+                + 'the unload journal.', e);
+        }
     }
 
     private broadcast(writes: readonly StoreWrite[]): void {

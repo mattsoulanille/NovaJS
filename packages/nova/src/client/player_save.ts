@@ -32,7 +32,7 @@ import {
 import { MissionUniverse } from '../spaceport/mission_universe.js';
 import type { JsonValue } from '../title/json_patch.js';
 import {
-    latestState, loadHistory, recordCheckpoint,
+    isSalvageMarker, latestState, loadHistory, recordCheckpoint,
 } from '../title/pilot_history.js';
 import { touchPilotBySaveKey } from '../title/pilot_registry.js';
 import {
@@ -272,7 +272,10 @@ export class PlayerPersistence {
 
     /** Seeds the in-flight change baseline from the stored history. */
     loadCheckpointBaseline(): void {
-        const newest = latestState(loadHistory(getActiveSaveKey()));
+        const history = loadHistory(getActiveSaveKey());
+        // What a damaged history can still give is older than the save.
+        const newest = isSalvageMarker(history?.checkpoints.at(-1))
+            ? undefined : latestState(history);
         this.lastCheckpointData = newest === undefined
             ? undefined : decodeSave(JSON.stringify(newest));
     }

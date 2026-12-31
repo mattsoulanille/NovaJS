@@ -55,7 +55,7 @@ import {
 } from './original_pilot_import.js';
 import {
     checkpointCount, loadHistory, newestCheckpointAt, PilotHistory,
-    rewindPilotSave,
+    REWIND_NOT_STORED, rewindPilotSave,
 } from './pilot_history.js';
 import {
     createPilot, deletePilot, exportCheckpointFile, exportFileName,
@@ -513,7 +513,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             if (result.action === 'rewind') {
                 const label = history.checkpoints[result.index]?.label
                     ?? 'checkpoint';
-                if (rewindPilotSave(pilot.saveKey, result.index)) {
+                if (await rewindPilotSave(pilot.saveKey, result.index)) {
                     // The in-flight change baseline moves with the save.
                     if (getActivePilot()?.id === id) {
                         runtime.saves.loadCheckpointBaseline();
@@ -521,7 +521,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                     void refreshStatus();
                     return `Rewound ${pilot.name} to "${label}".`;
                 }
-                return 'The rewind could not be written.';
+                return REWIND_NOT_STORED;
             }
             return lastFork;
         } finally {
@@ -545,7 +545,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
      * the room with its teardown).
      */
     const openChosenPilot = async (id: string) => {
-        const opened = openPilot(id,
+        const opened = await openPilot(id,
             { atLastDeparture: loadOpenAtDeparture() });
         const departure = opened?.departure;
         if (opened && departure?.rewind) {
@@ -553,6 +553,11 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                 ? `Opened ${opened.pilot.name} at "${departure.label}".`
                 : `Could not put ${opened.pilot.name} back at `
                 + `"${departure.label}"; opening it as it stands.`);
+        }
+        if (opened && departure?.rewind && !departure.rewound) {
+            await showNotice(`${opened.pilot.name} could not be put back at `
+                + `"${departure.label}" and is opened as it stands. `
+                + REWIND_NOT_STORED);
         }
         if (departure?.rewound) {
             // The in-flight change baseline moves with the save.
