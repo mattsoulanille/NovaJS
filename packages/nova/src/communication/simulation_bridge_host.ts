@@ -1,25 +1,13 @@
 import { isLeft } from "fp-ts/lib/Either.js";
-import { Entity } from "nova_ecs/entity";
-import { RollbackSimulation } from "nova_ecs/plugins/rollback_plugin";
-import { restoreWireWorldSnapshot, restoreWorld, snapshotWorld, SnapshotPolicies, SnapshotPoliciesResource, wireSnapshotOfSnapshot, WorldSnapshot } from "nova_ecs/plugins/snapshot_plugin";
-import { CommunicatorResource, MultiplayerData } from "nova_ecs/plugins/multiplayer_plugin";
-import { EncodedEntity, SerializerResource } from "nova_ecs/plugins/serializer_plugin";
-import { TimeResource } from "nova_ecs/plugins/time_plugin";
+import { WireWorldSnapshot } from "nova_ecs/plugins/snapshot_plugin";
+import { Communicator, CommunicatorResource } from "nova_ecs/plugins/multiplayer_plugin";
+import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
 import { World } from "nova_ecs/world";
+import { filter, firstValueFrom } from "rxjs";
 import { v4 } from "uuid";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
-import {
-    loadEntityGameData, loadWeaponsGameData,
-    loadWireSnapshotGameData,
-} from "../nova_plugin/spawn/index.js";
-import {
-    deriveEntityComponents, ControlEvent, stageEncodedComponentsGameData,
-    SystemIdResource,
-} from '../nova_plugin/core/index.js';
-import {
-    applyInputRecords, InputRecord, inputNeedsStaging, loadInputRecordsGameData,
-    loadSetStringEffectsGameData, SimulationInput,
-} from "./simulation_input.js";
+import { ControlEvent } from '../nova_plugin/core/index.js';
+import { InputRecord, inputNeedsStaging, SimulationInput } from "./simulation_input.js";
 import { warnThrottled } from "../common/log_throttle.js";
 import {
     CapturedShip, HailAction, StellarSetString,
@@ -31,25 +19,19 @@ import {
 } from "../nova_plugin/missions/index.js";
 import { canonicalDesyncHash, DesyncDump, RollbackLogEntry, SpeedVote, STATE_HASH_INTERVAL, wrapRollbackMessage, DataDeclaration } from "./rollback_protocol.js";
 import { InputRefusedNotice, relayServer, requestCatchUp, subscribeRollbackMessages } from "./rollback_messages.js";
-import { encodedEntityStamps, entityStamps, restampEncodedEntity } from "./peer_identity.js";
-import { classifyPeerDeparture } from "./peer_departure.js";
+import { encodedEntityStamps, restampEncodedEntity } from "./peer_identity.js";
 import { roomCouldMint, withFreshIds } from "./reentry_ids.js";
-import { leaveRestartedRoom } from "../nova_plugin/pilot/index.js";
-import { DeathEvent } from "../nova_plugin/ship/index.js";
-import { systemOrderHash } from "./system_order.js";
-import { hashSimulationState } from "../nova_plugin/simulation_digest.js";
-import {
-    makeNpc, scatterShip, stellarPositions, systemScatterExtent,
-} from "../nova_plugin/npc/index.js";
-import {
-    PEER_LOCAL_COMPONENTS, AnalogControlState, ControlledByComponent,
-} from '../nova_plugin/player/index.js';
-import { EncodedSimulationBridgeEvent, getRegisteredSimulationBridgeEvents } from "./simulation_bridge_events.js";
+import { PEER_LOCAL_COMPONENTS, AnalogControlState } from '../nova_plugin/player/index.js';
+import { EncodedSimulationBridgeEvent } from "./simulation_bridge_events.js";
 import {
     SimulationBridgeHostApi, SimulationHashes, SimulationPerfCounters,
     SimulationStatus, StepResult,
 } from "./simulation_bridge_api.js";
-import { DeltaFrameEncoder, SimulationFrame } from "./simulation_frame.js";
+import { SimulationFrame } from "./simulation_frame.js";
+import {
+    CapturedEntity, SimulationCore, SimulationCoreFactory, SimulationTimeline,
+} from "./simulation_core.js";
+import { assertUnplayed, TypeScriptCore } from "./typescript_core.js";
 import { RoomClock } from "./room_clock.js";
 import { MAX_LEAD_MS, SendLead } from "./send_lead.js";
 import { SIMULATION_STEP_MS } from "../nova_plugin/make_system.js";
@@ -196,18 +178,6 @@ const ORDINARY_BATCH_MS = 6 * SIMULATION_STEP_MS;
 const OPEN_READING_SLACK_TICKS = 2;
 
 /**
- * How many recent checkpoint states the peer pins for desync dumps:
- * 32 checkpoints = 1920 ticks (~32s). The window must reach back past
- * the *last matching* checkpoint despite conviction lag (threshold
- * mismatches, settle, reporting, the archive's trailing hash) AND
- * dump-delivery lag — over an internet link, a desyncDumpRequest's
- * reply arrived ~28s after the conviction it answered, and the
- * evidence window had already slid past the origin. Pinned in the
- * rollback ring's cheap structural form; wire-encoded only if a dump
- * is actually sent.
- */
-const CHECKPOINT_SNAPSHOT_RETENTION = 32;
-/**
  * How long a re-entry's re-insertion waits for this peer's OLD copy of an
  * entity to leave the room (#354): the relay authors removePeer for the
  * old uuid when the server notices the old socket is gone — at once for a
@@ -232,20 +202,9 @@ const MAX_REFUSAL_REENTRIES = 3;
  * socket) before the failure is reported (#354, handleRefusal).
  */
 const IDENTITY_GRACE_MS = 5_000;
+/** How often `connection` looks for it. */
+const IDENTITY_POLL_MS = 20;
 
-/**
- * One of this peer's own entities, captured for a re-entry (#354): its
- * insertion-record encoding, and whether it is part of this peer's FLEET
- * — its player ship, escorts and their fighters (peer_departure.ts), what
- * a departure removes and a re-entry always brings back — rather than
- * another ship it owned, which a departure merely disowns.
- */
-interface CapturedEntity {
-    entity: EncodedEntity;
-    fleet: boolean;
-    /** This world's time as it was captured. */
-    leftAt?: number;
-}
 /** A captured entity waiting to be put back (scheduleReinsertions). */
 interface Reinsertion extends CapturedEntity {
     /** The room timeline this host was on when it captured the entity
@@ -343,14 +302,6 @@ function emptyPerfWindow(startedAt: number): PerfWindow {
 export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private queuedEvents: EncodedSimulationBridgeEvent[] = [];
     /**
-     * The tick the rollback driver is currently stepping (its settle
-     * tick), set by the driver's beforeStep hook; undefined between
-     * steps and after every snapshot flush. Stamps queued events with
-     * the tick they belong to — unambiguously, unlike reading
-     * TimeResource mid-step (TimeSystem advances it partway through).
-     */
-    private steppingTick?: number;
-    /**
      * Events for step ticks at or below this have been flushed to the
      * display (snapshot() advances it). An emission during the
      * RE-execution of such a tick — rollback resimulation — would be a
@@ -361,8 +312,25 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * is unchanged.
      */
     private eventsForwardedThrough = -1;
-    private frameEncoder: DeltaFrameEncoder;
-    private rollback: RollbackSimulation<InputRecord[]>;
+    /** The simulation (simulation_core.ts). */
+    private core: SimulationCore;
+    /** Its ticks and the records on them. */
+    private get rollback(): SimulationTimeline {
+        return this.core;
+    }
+    /** Makes the core that takes over when `core` cannot go on. */
+    private readonly makeStandardCore: () => SimulationCore;
+    /** Throws if a core has played on the world for that. */
+    private readonly checkOwnWorld: () => void;
+    private onStandardCore: boolean;
+    /** Why the core this host started with could not go on, once it could not
+     * (leaveCore): the rest of the session is played on the standard one. */
+    coreRefusal?: string;
+    /** From then until the room is joined again on the standard one. */
+    private recovering = false;
+    /** What the display still has from the core before this one. */
+    private leftOnDisplay?: string[];
+    private readonly communicator?: Communicator;
     /** Inputs that apply at the next stepped tick (or, for what
      * takeTickInputs holds back, a later one). */
     private pendingInputs: SimulationInput[] = [];
@@ -408,21 +376,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private localSpeedVote?: { wantFast: boolean, inSpace: boolean };
     /** Which socket uuid last published `localSpeedVote` (re-sent on reconnect). */
     private speedVoteSentForPeer?: string;
-    /**
-     * The pre-join genesis state. Desync recovery restores it and
-     * resimulates the relay's input log — the late-join reconstruction,
-     * repurposed.
-     */
-    private genesis: WorldSnapshot;
     /** World hashes at checkpoint ticks, awaiting settling. */
     private checkpointHashes = new Map<number, string>();
-    /**
-     * Structural snapshots pinned at recent checkpoint ticks, beyond
-     * the rollback ring's horizon: evidence for a desync dump. A
-     * rollback across a pinned checkpoint re-pins the corrected state,
-     * mirroring the hash recompute.
-     */
-    private checkpointSnapshots = new Map<number, WorldSnapshot>();
     /** Recent rollback-machinery events, for desync dumps. */
     private rollbackLog: RollbackLogEntry[] = [];
     /** Every rollback event logged, tallied by name (status()). */
@@ -610,6 +565,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private disconnectFleet?: Map<string, CapturedEntity>;
     private diedSinceDisconnect = new Set<string>();
     private wasConnected = false;
+    /** The id this peer had on the connection it lost last. */
+    private lostPeerId?: string;
     private reinsertionInFlight = false;
     /** The identity changed while a resync was running: run another once
      * it ends, so the rejoin happens under the new id. */
@@ -646,8 +603,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     joinRefusal?: string;
 
     constructor(
-        private world: World,
-        private simulationGameData: SimulationGameDataInterface,
+        world: World,
+        simulationGameData: SimulationGameDataInterface,
         { resyncCooldownMs = RESYNC_COOLDOWN_MS,
             resyncJoinTimeoutMs = RESYNC_JOIN_TIMEOUT_MS,
             resyncRetryMs = RESYNC_RETRY_MS,
@@ -659,7 +616,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             packProjectiles = true,
             initialLeadMs,
             directLink,
-            dataDeclaration }: {
+            dataDeclaration,
+            makeCore }: {
                 resyncCooldownMs?: number,
                 resyncJoinTimeoutMs?: number,
                 resyncRetryMs?: number,
@@ -682,9 +640,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                  * the server's files.
                  */
                 dataDeclaration?: DataDeclaration,
+                /**
+                 * Another engine than the TypeScript one on `world`. Such a
+                 * core leaves `world` at its genesis: it is what the host
+                 * goes on with if the core cannot (leaveCore). Only for a
+                 * world in a room (SimulationCoreFactory).
+                 */
+                makeCore?: SimulationCoreFactory,
             } = {},
     ) {
-        this.frameEncoder = new DeltaFrameEncoder({ packProjectiles });
         this.dataDeclaration = dataDeclaration;
         this.directLink = directLink;
         this.roomClock = new RoomClock(new SendLead(initialLeadMs));
@@ -701,15 +665,45 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 inSpace: initialSpeedVote.inSpace,
             };
         }
-        // Bare test worlds may not have snapshot policies configured.
-        if (!world.resources.has(SnapshotPoliciesResource)) {
-            world.resources.set(SnapshotPoliciesResource, new SnapshotPolicies());
+        const coreOptions = {
+            // Enough for netcode rollback margins and short
+            // novaSim.rewind time travel.
+            capacity: ROLLBACK_HISTORY_CAPACITY,
+            packProjectiles,
+            listener: {
+                // Rollback resimulation re-executes ticks whose events the
+                // display already received: forwarding a re-emission would
+                // deliver it twice (the double-explosion / double-sound
+                // class of bug). Corrections to already-displayed ticks
+                // reach the display as state (the delta stream snaps),
+                // never as replayed events.
+                wantsEvents: (tick: number | undefined) =>
+                    tick === undefined || tick > this.eventsForwardedThrough,
+                event: (event: EncodedSimulationBridgeEvent) => {
+                    this.queuedEvents.push(event);
+                },
+                died: (uuids: string[]) => this.noteDeaths(uuids),
+                checkpoint: (tick: number, hash: string) => {
+                    this.checkpointHashes.set(tick, hash);
+                },
+            },
+        };
+        this.makeStandardCore = () =>
+            new TypeScriptCore(world, simulationGameData, coreOptions);
+        const communicator = world.resources.get(CommunicatorResource);
+        this.communicator = communicator;
+        if (makeCore && !communicator) {
+            throw new Error('Without a room, only the standard simulation core '
+                + 'will do: another could not be replaced if it cannot go on');
         }
-        this.genesis = snapshotWorld(world);
-        this.rollback = this.makeRollback();
+        this.onStandardCore = !makeCore;
+        this.checkOwnWorld = () => assertUnplayed(world);
+        this.core = makeCore ? makeCore(coreOptions) : this.makeStandardCore();
+        if (makeCore) {
+            this.checkOwnWorld();
+        }
         this.eventsForwardedThrough = this.rollback.tick;
         // Receive relayed rollback-protocol messages from the room.
-        const communicator = world.resources.get(CommunicatorResource);
         if (communicator) {
             subscribeRollbackMessages(communicator, {
                 inputs: record => this.integrateStaged(record),
@@ -751,105 +745,32 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             communicator.connected.subscribe(
                 connected => this.noteConnected(connected));
         }
-        world.events.get(DeathEvent).subscribe(({ entities }) => {
-            if (!this.disconnectFleet || this.resyncing) {
-                return;
+    }
+
+    private noteDeaths(uuids: string[]) {
+        if (!this.disconnectFleet || this.resyncing) {
+            return;
+        }
+        for (const uuid of uuids) {
+            if (this.disconnectFleet.get(uuid)?.fleet) {
+                this.diedSinceDisconnect.add(uuid);
             }
-            for (const target of entities ?? []) {
-                const uuid = typeof target === 'string' ? target : target.uuid;
-                if (this.disconnectFleet.get(uuid)?.fleet) {
-                    this.diedSinceDisconnect.add(uuid);
-                }
-            }
-        });
-        for (const registration of getRegisteredSimulationBridgeEvents()) {
-            world.events.get(registration.event).subscribe(({ data, entities }) => {
-                const tick = this.steppingTick;
-                if (tick !== undefined && tick <= this.eventsForwardedThrough) {
-                    // Rollback resimulation re-executing a tick whose
-                    // events the display already received: forwarding
-                    // this re-emission would deliver it twice (the
-                    // double-explosion / double-sound class of bug).
-                    // Corrections to already-displayed ticks reach the
-                    // display as state (the delta stream snaps), never
-                    // as replayed events.
-                    return;
-                }
-                const entityUuids = registration.includeEntityUuids
-                    ? entities?.map(entity => typeof entity === "string" ? entity : entity.uuid)
-                    : undefined;
-                this.queuedEvents.push({
-                    name: registration.name,
-                    data: this.serializer.encodeEvent(registration.event, data),
-                    ...(tick !== undefined ? { tick } : {}),
-                    ...(entityUuids ? { entityUuids } : {}),
-                });
-            });
         }
     }
 
     /**
-     * Death events carry the world's TimeResource object, which the next
-     * tick advances in place, and a frame of several ticks sends its events
-     * after the last. So at the end of a tick each event it queued gets
-     * that tick's time to keep (#483). Not a copy at the emitters: a
-     * control-triggered one (self-destruct, a plunder trap) emits before
-     * TimeSystem runs, while the simulation handles the event after, and
-     * dates the death by it (ShipZeroArmorSystem).
+     * The core cannot go on (SimulationCore.refusal): this peer goes back into
+     * the room it is in on the standard core, by a resync, whose restoreGenesis
+     * changes the cores. The room has the input that was refused, and all the
+     * others. False while the core can go on.
      */
-    private fixEventTimes() {
-        const time = this.world.resources.get(TimeResource);
-        for (const event of this.queuedEvents) {
-            if (event.data === time) {
-                event.data = { ...time };
-            }
+    private leaveCore(): boolean {
+        if (this.core.refusal === undefined) {
+            return false;
         }
-    }
-
-    private makeRollback(): RollbackSimulation<InputRecord[]> {
-        return new RollbackSimulation<InputRecord[]>(this.world, {
-            applyInputs: applyInputRecords,
-            complete: deriveEntityComponents,
-            // Stamps queued bridge events with the tick being stepped
-            // (fires for live, resimulated and fast-forwarded ticks
-            // alike, before the tick's inputs are applied, so input-
-            // application emissions are stamped too).
-            beforeStep: tick => { this.steppingTick = tick; },
-            // Enough for netcode rollback margins and short
-            // novaSim.rewind time travel.
-            capacity: ROLLBACK_HISTORY_CAPACITY,
-            // Fires on resimulated ticks too, so a rollback across a
-            // pending checkpoint recomputes its hash from the
-            // corrected state.
-            onStep: tick => {
-                this.fixEventTimes();
-                if (tick > 0 && tick % STATE_HASH_INTERVAL === 0) {
-                    // The SIMULATION digest (entities + time, RNG and
-                    // id counter), so a resource divergence is caught
-                    // here rather than once it reaches an entity (#398).
-                    this.checkpointHashes.set(tick,
-                        hashSimulationState(this.world).hash);
-                    const snapshot = this.rollback.snapshotAt(tick);
-                    if (snapshot) {
-                        this.checkpointSnapshots.set(tick, snapshot);
-                        for (const old of this.checkpointSnapshots.keys()) {
-                            if (old <= tick - STATE_HASH_INTERVAL
-                                * CHECKPOINT_SNAPSHOT_RETENTION) {
-                                this.checkpointSnapshots.delete(old);
-                            }
-                        }
-                    }
-                }
-            },
-        });
-    }
-
-    private get serializer() {
-        const serializer = this.world.resources.get(SerializerResource);
-        if (!serializer) {
-            throw new Error("Expected serializer resource to exist");
-        }
-        return serializer;
+        // Whatever the cooldown says: there is no playing on.
+        void this.resync(true);
+        return true;
     }
 
     /**
@@ -927,7 +848,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.scheduleReinsertions();
         this.integrateRemoteInputs();
-        if (this.resyncing) {
+        if (this.leaveCore() || this.resyncing) {
             // Integration found a fork it cannot roll back (lateRecord,
             // retimeTooOld, rollbackTooOld) and started a resync, which
             // restored genesis and replaced `this.rollback` before its
@@ -984,7 +905,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 const tick = Math.max(base, carriesHeldBack
                     ? this.lastRecordTick + 1 : this.lastRecordTick);
                 this.lastRecordTick = tick;
-                const communicator = this.world.resources.get(CommunicatorResource);
+                const communicator = this.communicator;
                 const peerId = communicator?.uuid;
                 const record: InputRecord = {
                     peerId,
@@ -1008,6 +929,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 }
             }
             this.rollback.step();
+            if (this.leaveCore()) {
+                return;
+            }
         }
         // Sent records that fell behind the rollback horizon can no
         // longer be moved by an echo — but one whose echo is still due
@@ -1026,6 +950,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.pruneRelayed();
         this.publishStateHashes();
+        const settled = this.settledThrough();
+        if (settled !== undefined) {
+            this.core.settled(settled);
+        }
     }
 
     /**
@@ -1262,13 +1190,18 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private async joinWithRetries(timeoutMs: number, fresh: boolean):
         Promise<boolean> {
         const serverKnown = () => relayServer(
-            this.world.resources.get(CommunicatorResource)) !== undefined;
+            this.communicator) !== undefined;
         this.reconstruction = v4();
-        for (let attempt = 1; ; attempt++) {
-            if (attempt > 1) {
+        let again = false;
+        for (let attempt = 1; ; ) {
+            if (again) {
                 this.restoreGenesis();
             }
+            again = true;
             try {
+                if (this.recovering) {
+                    await this.connection();
+                }
                 if (await this.reconstructFromRoom(serverKnown() ? timeoutMs
                     : Math.min(timeoutMs, OFFLINE_JOIN_TIMEOUT_MS), { fresh })) {
                     return true;
@@ -1279,39 +1212,111 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             if (this.resyncFailed) {
                 return false;
             }
-            if (!serverKnown() || this.joinRefusal !== undefined) {
+            if (this.core.refusal === undefined
+                && (!serverKnown() || this.joinRefusal !== undefined)) {
                 console.warn('No room to join; starting at tick 0');
+                if (!this.onStandardCore && this.rollback.tick === 0) {
+                    this.takeStandardCore();
+                }
+                this.recovering = false;
                 return false;
             }
-            if (!await this.mayRetry(attempt, 'join')) {
+            const next = await this.nextAttempt(attempt, 'join');
+            if (next === undefined) {
                 return false;
+            }
+            attempt = next;
+        }
+    }
+
+    /** The standard core in the place of the one there is, whose timeline is
+     * done with. */
+    private takeStandardCore() {
+        this.checkOwnWorld();
+        this.leftOnDisplay = this.core.displayed();
+        // Those of a tick that was not played whole may be among them.
+        this.queuedEvents = [];
+        this.core.close();
+        this.core = this.makeStandardCore();
+        this.onStandardCore = true;
+    }
+
+    /**
+     * For a peer whose core could not go on, in an outage: until there is a
+     * connection, and this peer's id on it. Every connection has a new id, and
+     * it is learnt AFTER `connected` (communicator_client.ts): who rejoined
+     * before it would find its fleet gone with the old id, and have let go of
+     * what it captured by the time it hears of the new one.
+     */
+    private async connection() {
+        const communicator = this.communicator!;
+        for (let since: number | undefined; ; ) {
+            if (!this.wasConnected) {
+                await firstValueFrom(communicator.connected.pipe(
+                    filter(connected => connected)));
+                since = undefined;
+            } else if (communicator.uuid === this.lostPeerId) {
+                since ??= Date.now();
+                if (Date.now() - since > this.identityGraceMs) {
+                    // Then as the peer it was: better than never.
+                    return;
+                }
+                // (Nothing announces it here, and nothing steps meanwhile.)
+                await new Promise(resolve =>
+                    setTimeout(resolve, IDENTITY_POLL_MS));
+            } else {
+                return;
             }
         }
+    }
+
+    /** Emits when the connection goes down under a request of a peer whose
+     * core could not go on: the answer is lost with it, and there is nothing to
+     * play on meanwhile. (Any other peer's request is made again until its
+     * time is up, on whatever connection there is.) */
+    private lostAnswer(communicator: Communicator) {
+        return communicator.connected.pipe(
+            filter(connected => !connected && this.recovering));
     }
 
     /** Puts the world back to its genesis, for a reconstruction to start
      * from. */
     private restoreGenesis() {
-        restoreWorld(this.world, this.genesis, deriveEntityComponents);
-        this.rollback = this.makeRollback();
+        if (this.core.refusal !== undefined) {
+            this.coreRefusal = this.core.refusal;
+            console.error(`The simulation core cannot go on: ${this.coreRefusal}`);
+            this.logRollbackEvent('coreRefused');
+            this.takeStandardCore();
+            this.recovering = true;
+        }
+        this.core.restoreGenesis();
         // The clock just jumped back to genesis; a horizon from
         // the abandoned timeline would silently swallow every
         // event if the rejoin fails and play continues offline.
         // (A successful joinRoom re-advances it.)
         this.eventsForwardedThrough = this.rollback.tick;
-        this.steppingTick = undefined;
         this.remoteInputs = [];
         this.remoteInputsGeneration++;
         // (With the rollback driver went every provisional record.)
         this.forgetDirect(false);
         this.checkpointHashes.clear();
-        // The pinned states describe the abandoned timeline.
-        this.checkpointSnapshots.clear();
     }
 
-    /** After a reconstruction's failed `attempt`: waits for the next, or,
-     * with none left, gives up for good and returns false. */
-    private async mayRetry(attempt: number, what: 'join' | 'resync') {
+    /** After a reconstruction's failed `attempt`: waits, and returns the
+     * number of the next, or, with none left, gives up for good and returns
+     * undefined. */
+    private async nextAttempt(attempt: number, what: 'join' | 'resync') {
+        if (this.core.refusal !== undefined) {
+            // At once, and no failure of the room's: the standard core takes
+            // over (restoreGenesis).
+            return attempt;
+        }
+        if (this.recovering && !this.wasConnected) {
+            // A peer whose core goes on plays on alone while its connection
+            // is down, however long. This one has nothing to play on: it
+            // waits as long (connection).
+            return 1;
+        }
         this.logRollbackEvent(`${what}Retry`, { attempt });
         if (attempt >= (what === 'resync' ? this.resyncMaxAttempts
             : Math.min(this.resyncMaxAttempts, JOIN_MAX_ATTEMPTS))) {
@@ -1320,10 +1325,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // the bare genesis world — no player ship, the clock
             // at zero — as if it were the session.
             this.failTerminally({ attempts: attempt, cause: what });
-            return false;
+            return undefined;
         }
         await new Promise(resolve => setTimeout(resolve, this.resyncRetryMs));
-        return true;
+        return attempt + 1;
     }
 
     /**
@@ -1334,7 +1339,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      */
     protected async reconstructFromRoom(timeoutMs: number,
         { fresh }: { fresh: boolean }): Promise<boolean> {
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         if (!communicator?.uuid) {
             return false;
         }
@@ -1347,12 +1352,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             timeoutMs, fresh, request: this.reconstruction,
             // #155: lets the relay notice a peer whose world runs its
             // systems in a different order from the room's.
-            systems: systemOrderHash(this.world.systemNames),
+            systems: this.core.systemOrder,
             ...(this.dataDeclaration ? { data: this.dataDeclaration } : {}),
             onRefused: reason => {
                 this.joinRefusal = reason;
             },
             ...(sentSpeedVote ? { speedVote: sentSpeedVote } : {}),
+            giveUp: this.lostAnswer(communicator),
         },
             reply => {
                 if (sentSpeedVote) {
@@ -1439,15 +1445,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // entities and replayed insertion records were loaded by other
         // worlds, not this one — so applying them is synchronous.
         if (catchUp.baseline) {
-            await loadWireSnapshotGameData(this.world, catchUp.baseline.snapshot);
+            await this.core.staging.baseline(catchUp.baseline.snapshot);
         }
-        await loadInputRecordsGameData(this.world, catchUp.records);
+        await this.core.staging.records(catchUp.records);
         if (catchUp.baseline) {
-            restoreWireWorldSnapshot(this.world, catchUp.baseline.snapshot,
-                deriveEntityComponents);
-            // The rollback driver's history belongs to the pre-restore
-            // timeline; start fresh from the baseline.
-            this.rollback = this.makeRollback();
+            this.core.restoreBaseline(catchUp.baseline.snapshot);
         }
         for (const record of catchUp.records) {
             this.addRecord(record.tick, record);
@@ -1474,6 +1476,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.takeBufferedRecords();
             await this.rollback.fastForward(target, FAST_FORWARD_YIELD_TICKS);
         }
+        if (this.core.refusal !== undefined) {
+            return false;
+        }
+        this.recovering = false;
         // Events emitted during the replay describe history: a
         // resyncing display already showed the real versions before
         // the desync, and a fresh join should not open on 30 seconds
@@ -1482,7 +1488,6 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // The replayed history counts as delivered (dropped, above):
         // only ticks stepped from here on forward events.
         this.eventsForwardedThrough = this.rollback.tick;
-        this.steppingTick = undefined;
         // The local tick just jumped; stale smoothed drift would slew
         // against the new position.
         this.roomClock.resetDrift();
@@ -1509,7 +1514,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * began with a resync.
      */
     private takeBufferedRecords() {
-        const own = this.world.resources.get(CommunicatorResource)?.uuid;
+        const own = this.communicator?.uuid;
         this.remoteInputs = this.remoteInputs.filter(record => {
             if (record.tick <= this.rollback.tick || record.peerId === own) {
                 return true;
@@ -1599,7 +1604,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
 
     /** Stages records' game data; overridable for failure-path tests. */
     protected stageRecords(records: InputRecord[]): Promise<void> {
-        return loadInputRecordsGameData(this.world, records);
+        return this.core.staging.records(records);
     }
 
     /** Merges a record into the tick's record list. */
@@ -1651,7 +1656,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         const records = this.remoteInputs;
         this.remoteInputs = [];
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         let earliestCorrection: number | undefined;
         const correct = (tick: number) => {
             if (tick <= this.rollback.tick) {
@@ -1796,7 +1801,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             const heldEvents = this.queuedEvents;
             this.queuedEvents = heldEvents.filter(
                 event => event.tick === undefined || event.tick <= toTick);
-            if (!this.rollback.rollbackTo(toTick)) {
+            if (!this.rollback.rollbackTo(toTick)
+                && this.core.refusal === undefined) {
                 // The target tick is behind the ring-buffer horizon, so
                 // the rollback did not happen and the corrected inputs
                 // apply late. Nothing was re-simulated, so the held
@@ -1861,7 +1867,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * the other end of the connection it came on: the record is that
      * player's, whatever it says. */
     private receiveDirect(source: string, bytes: Uint8Array) {
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         if (this.resyncFailed || this.resyncing || this.joinInFlight
             || !this.lastJoinSucceeded || this.roomTimeline === undefined
             || source === communicator?.uuid
@@ -2036,7 +2042,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * (once directly, once relayed).
      */
     private publishInputs(record: InputRecord): boolean {
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         const server = relayServer(communicator);
         if (!communicator || !server) {
             return false;
@@ -2086,7 +2092,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             && now - this.probeSentAt < PROBE_TIMEOUT_MS) {
             return;
         }
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         const server = relayServer(communicator);
         if (!communicator || !server || this.resyncFailed
             || now - this.lastProbeAt < PROBE_INTERVAL_MS) {
@@ -2139,12 +2145,28 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     /**
+     * The last tick that nothing can change any more (SimulationCore.settled):
+     * that whose inputs are known in full, held below the direct copies that
+     * wait for the relay's. No later than the local tick.
+     */
+    private settledThrough(): number | undefined {
+        let settled = this.confirmedThrough();
+        if (settled === undefined) {
+            return undefined;
+        }
+        for (const { record } of this.provisional.values()) {
+            settled = Math.min(settled, record.tick - 1);
+        }
+        return Math.min(settled, this.rollback.tick);
+    }
+
+    /**
      * Publishes checkpoint hashes that have settled: old enough that
      * no further rollback will cross them, so every honest peer hashed
      * the same timeline. The relay compares them across peers.
      */
     private publishStateHashes() {
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         const server = relayServer(communicator);
         // Scale the settle window by the room's active speed so the ~500 ms
         // real-time settle margin holds at 2x as well (R1 #371).
@@ -2178,7 +2200,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private handleDesync(tick: number, hashes: [string, string][],
         relayCanonical?: string) {
         this.desyncCount++;
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         const mine = hashes.find(
             ([peerId]) => peerId === communicator?.uuid)?.[1];
         // The relay's verdict excludes stale reporters from the vote;
@@ -2230,7 +2252,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * wire-encoded here — the only time that cost is paid.
      */
     private sendDesyncDump(desyncTick?: number) {
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         const server = relayServer(communicator);
         if (!communicator || !server) {
             return;
@@ -2241,20 +2263,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         this.lastDumpTick = this.rollback.tick;
-        const sortedSnapshots = [...this.checkpointSnapshots]
-            .sort(([a], [b]) => a - b);
-        const checkpoints: { tick: number, snapshot: ReturnType<typeof wireSnapshotOfSnapshot> }[] = [];
-        const heavyWorld = this.world.entities.size > DESYNC_DUMP_HEAVY_ENTITY_THRESHOLD;
+        const sortedSnapshots = this.core.checkpoints();
+        const checkpoints: { tick: number, snapshot: WireWorldSnapshot }[] = [];
+        const heavyWorld = this.core.entityCount > DESYNC_DUMP_HEAVY_ENTITY_THRESHOLD;
         const maxCount = heavyWorld ? DESYNC_DUMP_HEAVY_MAX_CHECKPOINTS : sortedSnapshots.length;
         const rollbackLog = [...this.rollbackLog];
         let usedBytes = estimateJsonBytes(rollbackLog, DESYNC_DUMP_MAX_BYTES) + 256;
         for (let i = sortedSnapshots.length - 1; i >= 0 && checkpoints.length < maxCount; i--) {
-            const [tick, snapshot] = sortedSnapshots[i]!;
-            if (!heavyWorld && snapshot.entities.length > DESYNC_DUMP_HEAVY_ENTITY_THRESHOLD
+            const { tick, entityCount, encode } = sortedSnapshots[i]!;
+            if (!heavyWorld && entityCount > DESYNC_DUMP_HEAVY_ENTITY_THRESHOLD
                 && checkpoints.length >= DESYNC_DUMP_HEAVY_MAX_CHECKPOINTS) {
                 break;
             }
-            const wireSnapshot = wireSnapshotOfSnapshot(this.world, snapshot);
+            const wireSnapshot = encode();
             const entryBytes = estimateJsonBytes(wireSnapshot, DESYNC_DUMP_MAX_BYTES - usedBytes) + 32;
             if (usedBytes + entryBytes > DESYNC_DUMP_MAX_BYTES) {
                 break;
@@ -2304,7 +2325,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // What this peer owns on the timeline being abandoned, should its
         // identity change before the rebuild lands (reenter).
         this.preResyncFleet = this.captureOwnFleet();
-        this.preResyncTime = this.world.resources.get(TimeResource)?.time;
+        this.preResyncTime = this.core.time?.time;
         this.resyncing = true;
         this.logRollbackEvent('resync');
         try {
@@ -2323,9 +2344,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // and reporting — a fork. A peer that "gives up" after a
             // failed join is convicted every third checkpoint forever.
             this.reconstruction = v4();
-            for (let attempt = 1; ; attempt++) {
+            for (let attempt = 1; ; ) {
                 this.restoreGenesis();
                 try {
+                    if (this.recovering) {
+                        await this.connection();
+                        // The fleet goes into the room as after any
+                        // reconnect, from what was captured above (reenter).
+                        this.noteIdentity();
+                    }
                     const rejoined = await this.reconstructFromRoom(
                         this.resyncJoinTimeoutMs, { fresh: true });
                     if (this.resyncFailed) {
@@ -2342,11 +2369,18 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     // link; the retry refetches.
                     console.error('Resync reconstruction failed:', error);
                 }
-                if (!await this.mayRetry(attempt, 'resync')) {
+                const next = await this.nextAttempt(attempt, 'resync');
+                if (next === undefined) {
                     return false;
                 }
+                attempt = next;
             }
         } finally {
+            if (!this.resyncFailed) {
+                // An id that arrived since the last step (a hidden page takes
+                // none): the captured fleet is still at hand (reenter).
+                this.noteIdentity();
+            }
             this.resyncing = false;
             this.preResyncFleet = undefined;
             if (this.resyncAgain) {
@@ -2364,7 +2398,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * one.
      */
     private noteIdentity() {
-        const current = this.world.resources.get(CommunicatorResource)?.uuid;
+        const current = this.communicator?.uuid;
         if (current === undefined || current === this.actingPeerId) {
             return;
         }
@@ -2394,7 +2428,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * way: records relayed while the socket was down went to the dead one.
      */
     private reenter() {
-        const current = this.world.resources.get(CommunicatorResource)?.uuid;
+        const current = this.communicator?.uuid;
         const fleet = new Map(
             (this.resyncing ? this.preResyncFleet : this.captureOwnFleet()) ?? []);
         // The fleet ships this world saw die after the connection dropped,
@@ -2450,46 +2484,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.disconnectFleet = this.resyncing
                 ? this.preResyncFleet : this.captureOwnFleet();
             this.diedSinceDisconnect.clear();
+            this.lostPeerId = this.communicator?.uuid;
         }
         this.wasConnected = connected;
     }
 
-    /**
-     * Every entity in this world stamped with one of this peer's ids, wire
-     * encoded as an insertion record carries it (peer-local markers
-     * stripped), each marked fleet or not (peer_departure.ts). Player
-     * ships first — escorts' formations and fighters' bays name them —
-     * then by uuid.
-     */
+    /** Every entity in this world stamped with one of this peer's ids. */
     private captureOwnFleet(): Map<string, CapturedEntity> {
-        const fleet = new Map<string, CapturedEntity>();
-        const serializer = this.world.resources.get(SerializerResource);
-        if (!serializer || this.ownPeerIds.size === 0) {
-            return fleet;
-        }
-        const fleetUuids = new Set(classifyPeerDeparture(this.world.entities,
-            id => this.ownPeerIds.has(id)).fleet);
-        const own = [...this.world.entities].filter(([uuid, entity]) =>
-            uuid !== 'singleton'
-            && entityStamps(entity).some(id => this.ownPeerIds.has(id)));
-        const controlled = (entity: Entity) =>
-            entity.components.has(ControlledByComponent) ? 0 : 1;
-        own.sort(([a, entityA], [b, entityB]) =>
-            controlled(entityA) - controlled(entityB)
-            || (a < b ? -1 : a > b ? 1 : 0));
-        for (const [uuid, entity] of own) {
-            const encoded = structuredClone(serializer.encode(entity));
-            fleet.set(uuid, {
-                entity: {
-                    ...encoded,
-                    components: encoded.components.filter(
-                        ([name]) => !PEER_LOCAL_COMPONENTS.has(name)),
-                },
-                fleet: fleetUuids.has(uuid),
-                leftAt: this.world.resources.get(TimeResource)?.time,
-            });
-        }
-        return fleet;
+        return this.core.captureOwnFleet(this.ownPeerIds);
     }
 
     /** `input`, with any insertion stamped with a stale own id re-stamped
@@ -2552,13 +2554,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             || this.lastJoinSucceeded !== true) {
             return;
         }
-        const current = this.world.resources.get(CommunicatorResource)?.uuid;
+        const current = this.communicator?.uuid;
         if (current === undefined) {
             return;
         }
         const batch: ReinsertionBatch = [];
         for (const [uuid, pending] of [...this.reinsertions]) {
-            const existing = this.world.entities.get(uuid);
+            const stamps = this.core.stampsOf(uuid);
             // Unknown on either side counts as another timeline: a fresh id
             // is never wrong, and a kept one can lose the ship.
             const sameTimeline = pending.timeline !== undefined
@@ -2568,9 +2570,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             const fresh = sameTimeline ? undefined : this.freshIdOf(uuid);
             // (With a fresh id to go in under, only this peer's own copy is
             // in its way: the timeline was unknown, and is the same.)
-            if (existing && (fresh === undefined || entityStamps(existing)
-                .some(id => this.ownPeerIds.has(id)))) {
-                const stamps = entityStamps(existing);
+            if (stamps && (fresh === undefined
+                || stamps.some(id => this.ownPeerIds.has(id)))) {
                 if (stamps.length > 0 && stamps.every(id => id === current)) {
                     this.reinsertions.delete(uuid);
                     continue;
@@ -2612,7 +2613,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 entity: sameTimeline ? entity : withFreshIds(entity,
                     id => this.freshIdOf(id),
                     id => this.reinsertions.has(id)
-                        || this.world.entities.has(this.freshIdOf(id) ?? id)),
+                        || this.core.stampsOf(this.freshIdOf(id) ?? id) !== undefined),
                 ...sameTimeline ? {}
                     : { restarted: { leftAt: pending.leftAt } },
             });
@@ -2629,7 +2630,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     /** The id that replaces `uuid` in a room that started over; undefined
      * for one that no room makes, which is kept. */
     private freshIdOf(uuid: string): string | undefined {
-        const systemId = this.world.resources.get(SystemIdResource);
+        const systemId = this.core.systemId;
         if (systemId === undefined || !roomCouldMint(systemId, uuid)) {
             return undefined;
         }
@@ -2639,18 +2640,6 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.freshIds.set(uuid, fresh);
         }
         return fresh;
-    }
-
-    /** `entity`, whose game data is staged, as it goes into a room on
-     * another timeline than the one it left at `leftAt` (#501). */
-    private offOldClock(entity: EncodedEntity, leftAt: number | undefined):
-        EncodedEntity {
-        const decoded = this.serializer.decode(structuredClone(entity));
-        if (isLeft(decoded)) {
-            return entity;
-        }
-        leaveRestartedRoom(decoded.right, leftAt);
-        return this.serializer.encode(decoded.right);
     }
 
     /**
@@ -2666,7 +2655,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     private fromOldRoom(entity: EncodedEntity): EncodedEntity {
-        return this.offOldClock(withFreshIds(entity,
+        return this.core.staging.offOldClock(withFreshIds(entity,
             id => this.freshIdOf(id), id => this.reinsertions.has(id)),
             this.preResyncTime);
     }
@@ -2678,20 +2667,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * it. Overridable for failure-path tests, as stageRecords is.
      */
     protected async stageReinsertions(batch: EncodedEntity[]): Promise<void> {
-        await stageEncodedComponentsGameData(this.simulationGameData,
-            batch.map(entity => entity.components));
-        const entities = batch.map(entity => {
-            const decoded = this.serializer.decode(entity);
-            if (isLeft(decoded)) {
-                throw new Error('Failed to decode a re-inserted entity: '
-                    + this.serializer.describeDecodeFailure(
-                        entity, decoded.left));
-            }
-            return decoded.right;
-        });
-        // Their closures load together (#368).
-        await Promise.all(entities.map(
-            entity => loadEntityGameData(this.world, entity)));
+        await this.core.staging.entities(batch, 'a re-inserted entity');
     }
 
     private async reinsertBatch(batch: ReinsertionBatch) {
@@ -2719,14 +2695,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // Still wanted (a later re-entry may have re-queued it, and the
             // world may have changed while staging awaited)?
             const pending = this.reinsertions.get(captured);
-            if (!pending || this.world.entities.has(uuid)) {
+            if (!pending || this.core.stampsOf(uuid) !== undefined) {
                 continue;
             }
             this.reinsertions.delete(captured);
             this.refusedInsertions.delete(captured);
             this.queuedReinsertions.set(uuid, { captured, pending });
             this.schedule({ kind: 'addEntity', uuid, entity: restarted
-                ? this.offOldClock(entity, restarted.leftAt) : entity });
+                ? this.core.staging.offOldClock(entity, restarted.leftAt) : entity });
         }
         this.logRollbackEvent('reinserted', { entities: batch.length });
     }
@@ -2764,9 +2740,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.unknownIdentity ??= { peer: notice.peer, since: Date.now() };
             return;
         }
-        const local = this.world.entities.get(notice.uuid);
-        const insertedStale = local !== undefined && entityStamps(local)
-            .some(id => this.isStaleOwnId(id, notice.peer));
+        const insertedStale = this.core.stampsOf(notice.uuid)
+            ?.some(id => this.isStaleOwnId(id, notice.peer));
         if (!insertedStale) {
             return;
         }
@@ -2856,6 +2831,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 directGainMs: this.directGain.sumMs / this.directGain.count,
             } : {}),
             ...(this.resyncFailed ? { resyncFailed: true } : {}),
+            ...(this.coreRefusal !== undefined
+                ? { coreRefusal: this.coreRefusal } : {}),
             ...(this.identityRecoveryFailed
                 ? { identityRecoveryFailed: true } : {}),
         };
@@ -2880,13 +2857,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     entityHashes(): SimulationHashes {
-        const hashed = hashSimulationState(this.world);
-        return {
-            tick: this.rollback.tick,
-            hash: hashed.hash,
-            entities: [...hashed.entities],
-            resources: [...hashed.resources],
-        };
+        return this.core.hashes();
     }
 
     rewind(ticks: number): boolean {
@@ -2911,17 +2882,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 event.tick === undefined || event.tick <= this.rollback.tick);
             this.eventsForwardedThrough = Math.min(
                 this.eventsForwardedThrough, this.rollback.tick);
-            this.steppingTick = undefined;
-            // Checkpoint hashes and pinned states from the discarded
-            // future would report a timeline that no longer exists.
+            // Checkpoint hashes from the discarded future would report a
+            // timeline that no longer exists.
             for (const tick of this.checkpointHashes.keys()) {
                 if (tick > this.rollback.tick) {
                     this.checkpointHashes.delete(tick);
-                }
-            }
-            for (const tick of this.checkpointSnapshots.keys()) {
-                if (tick > this.rollback.tick) {
-                    this.checkpointSnapshots.delete(tick);
                 }
             }
         }
@@ -2987,7 +2952,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * other world applying the record.
      */
     async refundFighter(refund: FighterRefund) {
-        await loadWeaponsGameData(this.world, [refund.bayWeaponId]);
+        await this.core.staging.weapons([refund.bayWeaponId]);
         this.schedule({ kind: 'refundFighter', refund });
     }
 
@@ -2999,22 +2964,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * loaded when the record lands.
      */
     async acceptMission(accepted: AcceptedMission) {
-        // The ships' game-data references resolve during the decode
-        // (core/game_data_ref.ts): stage them first.
-        await stageEncodedComponentsGameData(this.simulationGameData,
-            (accepted.ships ?? []).map(ship => (ship.entity as EncodedEntity).components));
-        const ships = (accepted.ships ?? []).map(ship => {
-            const decoded = this.serializer.decode(ship.entity);
-            if (isLeft(decoded)) {
-                throw new Error('Failed to decode mission ship: '
-                    + this.serializer.describeDecodeFailure(
-                        ship.entity, decoded.left));
-            }
-            return decoded.right;
-        });
-        // Their closures load together (#368).
-        await Promise.all(ships.map(
-            ship => loadEntityGameData(this.world, ship)));
+        await this.core.staging.entities((accepted.ships ?? []).map(
+            ship => ship.entity as EncodedEntity), 'mission ship');
         // The outfits the accept GRANTS are staged like the ships: this
         // worker's cache is its own (the display side warming its
         // cache does not warm it), and applying the grant rebuilds the
@@ -3023,7 +2974,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // / `Hxxx` changes the player to. Same closure
         // loadInputRecordsGameData stages for every other world applying
         // this record.
-        await loadSetStringEffectsGameData(this.world, accepted);
+        await this.core.staging.setString(accepted);
         this.schedule({ kind: 'acceptMission', accepted });
     }
 
@@ -3035,7 +2986,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * replaying it) is synchronous.
      */
     async refuseMission(refused: RefusedMission) {
-        await loadSetStringEffectsGameData(this.world, refused);
+        await this.core.staging.setString(refused);
         this.schedule({ kind: 'refuseMission', refused });
     }
 
@@ -3046,7 +2997,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * is staged BEFORE scheduling, as for a refusal.
      */
     async abortMission(aborted: AbortedMission) {
-        await loadSetStringEffectsGameData(this.world, aborted);
+        await this.core.staging.setString(aborted);
         this.schedule({ kind: 'abortMission', aborted });
     }
 
@@ -3058,7 +3009,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * ship) is staged BEFORE scheduling, as for an abort.
      */
     async captureShip(capture: CapturedShip) {
-        await loadSetStringEffectsGameData(this.world, capture);
+        await this.core.staging.setString(capture);
         this.schedule({ kind: 'captureShip', capture });
     }
 
@@ -3069,7 +3020,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * ship) is staged BEFORE scheduling, as for an abort.
      */
     async stellarSetString(record: StellarSetString) {
-        await loadSetStringEffectsGameData(this.world, record);
+        await this.core.staging.setString(record);
         this.schedule({ kind: 'stellarSetString', record });
     }
 
@@ -3080,7 +3031,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * names is staged BEFORE scheduling, as for an abort.
      */
     async missionSetString(record: MissionSetString) {
-        await loadSetStringEffectsGameData(this.world, record);
+        await this.core.staging.setString(record);
         this.schedule({ kind: 'missionSetString', record });
     }
 
@@ -3137,17 +3088,20 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // lastSent as usual.
             return { added: [], changed: [], removed: [], events: [] };
         }
+        // First: a core may give its events as late as this.
+        const { added, changed, removed, packedProjectiles } =
+            this.core.frame();
         const events = this.queuedEvents;
         this.queuedEvents = [];
         // Everything stepped so far is now in the display's hands: any
         // re-execution of these ticks (rollback resimulation) must not
-        // queue its events again. steppingTick is cleared so a stray
-        // between-steps emission is never stamped with — and dropped
-        // for — a tick it did not belong to.
+        // queue its events again.
         this.eventsForwardedThrough = this.rollback.tick;
-        this.steppingTick = undefined;
-        const { added, changed, removed, packedProjectiles } =
-            this.frameEncoder.encode(this.world, this.serializer);
+        if (this.leftOnDisplay) {
+            const kept = new Set(added.map(([uuid]) => uuid));
+            removed.push(...this.leftOnDisplay.filter(uuid => !kept.has(uuid)));
+            this.leftOnDisplay = undefined;
+        }
 
         const speedState = this.roomClock.speedState;
         const roomSpeed = speedState ? {
@@ -3165,7 +3119,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             changed,
             removed,
             ...(packedProjectiles ? { packedProjectiles } : {}),
-            time: this.world.resources.get(TimeResource),
+            time: this.core.time,
             events,
             pacing: this.roomClock.pacing(this.rollback.tick),
             ...(roomSpeed ? { roomSpeed } : {}),
@@ -3179,7 +3133,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * every entity in full.
      */
     resetSync() {
-        this.frameEncoder.reset();
+        this.core.resetFrames();
     }
 
     async addEntity(uuid: string, entity: EncodedEntity) {
@@ -3188,7 +3142,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // marker arriving in a record would briefly crown this ship
         // "the local player" on every other peer. Solo play (no room)
         // keeps them: they are the no-peer fallback.
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         const timeline = this.roomTimeline;
         if (communicator?.uuid) {
             entity = {
@@ -3197,20 +3151,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     ([name]) => !PEER_LOCAL_COMPONENTS.has(name)),
             };
         }
-        // The entity's game-data references (ShipData & co., see
-        // core/game_data_ref.ts) resolve during the decode: stage them
-        // in THIS world's cache first — the display side warming its
-        // own does not warm the worker's.
-        await stageEncodedComponentsGameData(this.simulationGameData, [entity.components]);
-        const decoded = this.serializer.decode(entity);
-        if (isLeft(decoded)) {
-            throw new Error(`Failed to decode entity: ${this.serializer.describeDecodeFailure(entity, decoded.left)}`);
-        }
         // Stage, load, then schedule: the entity's transitive game
         // data closure is loaded before the insertion input is
         // recorded, so applying (and replaying) the input is
         // synchronous.
-        await loadEntityGameData(this.world, decoded.right);
+        await this.core.staging.entities([entity], 'entity');
         if (timeline !== undefined && this.roomTimeline !== timeline) {
             // Another room was joined while it loaded (enterNewRoom).
             entity = this.fromOldRoom(entity);
@@ -3237,7 +3182,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // peer's vote; do not re-enter the voter pool before reload.
             return;
         }
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         const changed = this.localSpeedVote?.wantFast !== wantFast
             || this.localSpeedVote?.inSpace !== inSpace
             || (communicator?.uuid !== undefined
@@ -3252,7 +3197,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         if (!this.localSpeedVote) {
             return;
         }
-        const communicator = this.world.resources.get(CommunicatorResource);
+        const communicator = this.communicator;
         const server = relayServer(communicator);
         if (!communicator || !server) {
             return;
@@ -3267,7 +3212,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
 
     /** Debug "Add Enemy": one makeNpc ship near the system center. */
     async spawnNpc(shipId: string) {
-        await this.scheduleNpcs([shipId]);
+        await this.scheduleNpcs([shipId], false);
     }
 
     /**
@@ -3278,39 +3223,22 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * they all land in the same tick's input record.
      */
     async spawnNpcsAcrossSystem(shipIds: readonly string[]) {
-        const extent = systemScatterExtent(stellarPositions(this.world));
-        await this.scheduleNpcs(shipIds,
-            npc => scatterShip(npc, extent, Math.random));
+        await this.scheduleNpcs(shipIds, true);
     }
 
-    private async scheduleNpcs(shipIds: readonly string[],
-        place?: (npc: Entity) => void) {
-        const npcs = await Promise.all(shipIds.map(async shipId => {
-            // Load through this world's own game data: the display side
-            // warming its cache does not warm the worker's cache.
-            const shipData = await this.simulationGameData.data.Ship.get(shipId);
-            if (!shipData) {
-                throw new Error(`Failed to load ship ${shipId} for NPC spawn`);
+    private async scheduleNpcs(shipIds: readonly string[], scattered: boolean) {
+        const npcs = await this.core.staging.npcs(shipIds, scattered, () => {
+            const communicator = this.communicator;
+            if (!communicator?.uuid) {
+                throw new Error("Expected communicator uuid to exist before spawning NPC");
             }
-            const npc = makeNpc(shipData);
-            place?.(npc);
-            await loadEntityGameData(this.world, npc);
-            return npc;
-        }));
-        const communicator = this.world.resources.get(CommunicatorResource);
-        if (!communicator?.uuid) {
-            throw new Error("Expected communicator uuid to exist before spawning NPC");
-        }
+            return communicator.uuid;
+        });
         // Each spawn becomes an insertion input: staged host-side, then
         // scheduled, so replaying it is deterministic. No await between
         // them: a batch goes out in one tick's record.
-        for (const npc of npcs) {
-            npc.components.set(MultiplayerData, { owner: communicator.uuid });
-            this.schedule({
-                kind: 'addEntity',
-                uuid: v4(),
-                entity: structuredClone(this.serializer.encode(npc)),
-            });
+        for (const entity of npcs) {
+            this.schedule({ kind: 'addEntity', uuid: v4(), entity });
         }
     }
 }

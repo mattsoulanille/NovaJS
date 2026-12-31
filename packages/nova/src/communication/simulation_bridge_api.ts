@@ -135,6 +135,10 @@ export interface SimulationStatus {
     joined?: boolean;
     /** A resync ran out of attempts: the host is frozen for good (#333). */
     resyncFailed?: boolean;
+    /** Why the simulation engine that this host started with could not go on
+     * (simulation_core.ts SimulationCore.refusal), once it could not: the
+     * rest of the session is played on the TypeScript one. */
+    coreRefusal?: string;
     /** Recent worker-side log lines, newest last (worker entry only). */
     logs?: string[];
     /**

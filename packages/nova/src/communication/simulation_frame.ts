@@ -786,4 +786,9 @@ export class DeltaFrameEncoder {
     reset() {
         this.lastSent.clear();
     }
+
+    /** The entities sent and not removed since (packed shots are none). */
+    sentUuids(): string[] {
+        return [...this.lastSent.keys()];
+    }
 }

@@ -12,6 +12,11 @@
 //   node scripts/late_inputs_fuzz.mjs --shrink=<file.json> [--kind=<failure>] [--out=<dir>]
 //   (--mode=churn|speed|resync|join|twox|server leans the seeds; --trace
 //   prints messages; --dist=<a built dist/src> fuzzes another build)
+//   (--cores gives what each player got once more to two bridge hosts, one on
+//   each simulation core, and compares all they do (core_comparison.ts): the
+//   TypeScript core with itself, or with --cores=<module.mjs> with the one that
+//   its makeCore(world, options, gameData) makes, on a world of its own; the
+//   module exports givesStates = false if that core has no checkpoint states)
 //
 // Three seeds in four also give the players DIRECT CONNECTIONS (#420,
 // communication/direct_inputs.ts; --direct=on gives them to all, off to
@@ -144,6 +149,9 @@ const { Subject } = await import('rxjs');
 const { applyInputRecords, loadInputRecordsGameData } =
     await load('communication/simulation_input.js');
 const { getSyntheticGameData } = await load('communication/simulation_test_fixture.js');
+const comparison = process.argv.some(arg => /^--cores(=|$)/.test(arg))
+    ? { ...await load('communication/core_comparison.js'),
+        ...await load('communication/typescript_core.js') } : undefined;
 
 const args = Object.fromEntries(process.argv.slice(2)
     .filter(arg => arg.startsWith('--'))
@@ -736,11 +744,25 @@ async function runScenario(scenario, { mutate } = {}) {
         if (session.left) { return; }
         session.world = world;
         world.resources.set(CommunicatorResource, session.comm);
-        const host = session.host = new SimulationBridgeHost(world, data,
-            scenario.direct ? { directLink: {
+        // (The recorded host plays on `world` too, by a core that it is given;
+        // what it would go on with, if that could not, is another.)
+        const hostWorld = comparison
+            ? await makeSystem('nova:128', gameData, 'worker') : world;
+        if (session.left) { return; }
+        hostWorld.resources.set(CommunicatorResource, session.comm);
+        const recorder = comparison && new comparison.FeedRecorder(session.comm,
+            scenario.direct ? session.direct : undefined, clock.zeroTimerMs);
+        const made = new SimulationBridgeHost(hostWorld, data, {
+            ...(scenario.direct ? { directLink: {
                 send: bytes => sendDirect(session, bytes),
                 received: session.direct,
-            } } : {});
+            } } : {}),
+            ...(recorder ? { makeCore: options => comparison.holdToSettled(
+                recorder.core(new comparison.TypeScriptCore(world, data, options)),
+                what => fail('coreContract', `${uuid} ${what}`)) } : {}),
+        });
+        const host = session.host = recorder ? recorder.watch(made) : made;
+        session.feed = recorder?.feed;
         if (op.vote) {
             host.setSpeedVote(true, true);
         }
@@ -1161,7 +1183,9 @@ async function runScenario(scenario, { mutate } = {}) {
         stats.events = events;
         stats.endTick = relay.tick;
         stats.errors = errors.length;
-        result = { failures, stats, errors: errors.slice(0, 5), logged };
+        result = { failures, stats, errors: errors.slice(0, 5), logged,
+            feeds: allSessions.filter(session => session.feed)
+                .map(({ uuid, feed }) => ({ uuid, feed })) };
     } catch (error) {
         fail('harnessThrew', error?.stack ?? error);
         result = { failures, stats: {}, errors: errors.slice(0, 5), logged };
@@ -1174,6 +1198,55 @@ async function runScenario(scenario, { mutate } = {}) {
         clock.reset();
     }
     return result;
+}
+
+/** What each player of a run was given, on two cores (--cores). */
+async function compareCores({ failures, feeds = [] }) {
+    const gameData = await getSyntheticGameData();
+    const module = typeof args.cores === 'string'
+        ? await import(pathToFileURL(path.resolve(args.cores)).href) : {};
+    let ticks = 0, frames = 0, events = 0, exact = 0;
+    for (const { uuid, feed } of feeds) {
+        // Half way, what no room asks for by itself: every entity in full, and
+        // the states of the last checkpoints.
+        const middle = feed.entries.length >> 1;
+        const next = feed.entries[middle] ?? { at: feed.start };
+        const { at, uuid: id, together } = next;
+        feed.entries.splice(middle, 0,
+            { at, uuid: id, together, kind: 'call', method: 'resetSync', args: [] },
+            { at, uuid: id, together: true, kind: 'message', source: 'server',
+                message: wrapRollbackMessage({ kind: 'desyncDumpRequest' }) });
+        next.together = true;
+        const play = makeCore => comparison.playFeed(feed, {
+            makeWorld: () => makeSystem('nova:128', gameData, 'worker'), gameData,
+            states: module.givesStates !== false,
+            ...(makeCore ? { makeCore: (world, options) =>
+                makeCore(world, options, gameData) } : {}),
+        });
+        const a = await play(), b = await play(module.makeCore);
+        ticks += a.counts.step ?? 0;
+        frames += a.counts.frame ?? 0;
+        events += a.counts.event ?? 0;
+        const difference = comparison.firstDifference(a, b);
+        if (difference) {
+            failures.push({ kind: 'coresDiffer', detail: `${uuid} ${difference}` });
+        }
+        for (const { counts, rows } of [a, b]) {
+            if (counts.CONTRACT) {
+                failures.push({ kind: 'coreContract', detail: `${uuid} played again: `
+                    + rows.find(row => row.what === 'CONTRACT').value });
+            }
+        }
+        const stray = comparison.strayed(feed, a);
+        if (stray) {
+            failures.push({ kind: 'replayStrayed',
+                detail: `${uuid} did not play as recorded: ${stray}` });
+        } else {
+            exact++;
+        }
+    }
+    real.log(`   cores: ${feeds.length} players, ${ticks} ticks, ${frames} frames, `
+        + `${events} events compared, ${exact} as recorded`);
 }
 
 function logDigest(logged) {
@@ -1348,6 +1421,9 @@ if (args.shrink) {
         scenario.mode = MODE;
         const started = process.hrtime.bigint();
         const result = await runScenario(scenario, opts);
+        if (comparison) {
+            await compareCores(result);
+        }
         const seconds = Number(process.hrtime.bigint() - started) / 1e9;
         real.log(`${summary(seed, result)} | ${seconds.toFixed(1)}s`);
         if (args.twice) {
