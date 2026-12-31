@@ -101,6 +101,8 @@ import { PrefetchBudget } from './background_prefetch.js';
 import { LandedUiPrefetch } from './landed_ui_prefetch.js';
 import { fetchSystemResources, NextHopPrefetch } from './next_hop_prefetch.js';
 import { followIdentity } from './identity.js';
+import { getActiveSaveKey } from '../nova_plugin/pilot/index.js';
+import { getActivePilot } from '../title/pilot_registry.js';
 import { preparePlayerStart, PlayerStartOptions } from './player_start.js';
 import { ClientRuntime, sendToBridge } from './runtime.js';
 import { enhancementEnabled, onEnhancementsChanged } from '../enhancements.js';
@@ -494,6 +496,8 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     Promise<() => Promise<void>> {
     const { app, gameData, communicator, multiRoom, state, fleet, saves } =
         runtime;
+    // Before anything of the pilot is read or written.
+    await runtime.engine?.beginSession(getActiveSaveKey(), getActivePilot());
     // "Which ShipDoneTexts has the player already read in flight" belongs
     // to ONE pilot's session; a switch to another pilot (or a reset)
     // starts with none read. Cheap insurance: an entry is normally
@@ -1065,6 +1069,7 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         } catch (e) {
             console.warn('Failed to save on exit to title:', e);
         }
+        runtime.engine?.endSession();
         // Tear down the system room + bridge + display world. Leaving the
         // room is what removes this player's ship (and everything else it
         // owns) for every other peer: the server authors a removePeer
@@ -1111,6 +1116,7 @@ async function abandonEntry(runtime: ClientRuntime,
         }
     }
     sessionDisposers.length = 0;
+    runtime.engine?.endSession();
     await runtime.transitions.end();
     runtime.fleet.reset();
     runtime.autopilot?.reset();

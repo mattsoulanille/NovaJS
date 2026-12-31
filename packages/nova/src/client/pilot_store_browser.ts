@@ -11,7 +11,7 @@ import {
 import {
     BackendContents, ChannelLike, isPilotDataKey, isSideKey, PilotStore,
     PilotStoreBackend,
-    setCurrentPilotStore, StoreWrite,
+    setCurrentPilotStore, SideName, StoreWrite,
 } from './pilot_store.js';
 
 const DB_NAME = 'novajs';
@@ -147,6 +147,8 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
     });
 }
 
+const keysUnder = (prefix: string) => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+
 export class IndexedDbPilotBackend implements PilotStoreBackend {
     private constructor(private readonly db: IDBDatabase) {
         // Another tab upgrading the schema: step aside rather than block it.
@@ -247,6 +249,75 @@ export class IndexedDbPilotBackend implements PilotStoreBackend {
         }
         const value = await decodeValue(row);
         return value === null ? undefined : { seq: row.seq, value };
+    }
+
+    async readTogether(keys: readonly string[]):
+        Promise<Map<string, string | undefined>> {
+        const objects = this.db.transaction(OBJECT_STORE, 'readonly')
+            .objectStore(OBJECT_STORE);
+        return this.decoded(await Promise.all(keys.map(key => requestPromise(
+            objects.get(key)) as Promise<StoredRecord | undefined>)));
+    }
+
+    async readUnder(prefix: string): Promise<Map<string, string | undefined>> {
+        return this.decoded(await requestPromise(
+            this.db.transaction(OBJECT_STORE, 'readonly').objectStore(OBJECT_STORE)
+                .getAll(keysUnder(prefix))) as StoredRecord[]);
+    }
+
+    private async decoded(rows: readonly (StoredRecord | undefined)[]):
+        Promise<Map<string, string | undefined>> {
+        const found = new Map<string, string | undefined>();
+        for (const row of rows) {
+            if (!row) {
+                continue;
+            }
+            let value: string | null | undefined;
+            try {
+                value = await decodeValue(row);
+            } catch {
+                value = undefined;
+            }
+            if (value !== null) {
+                found.set(row.key, value);
+            }
+        }
+        return found;
+    }
+
+    async add(prefix: string, name: SideName, value: string,
+        signal?: AbortSignal): Promise<{ key: string, seq: number } | undefined> {
+        // (Before the transaction, as in write.)
+        const encoded = await encodeValue(value);
+        signal?.throwIfAborted();
+        const tx = this.db.transaction(OBJECT_STORE, 'readwrite',
+            { durability: 'strict' });
+        const done = transactionDone(tx);
+        const abort = () => {
+            try {
+                tx.abort();
+            } catch {
+                // Over already, one way or the other: `done` says which.
+            }
+        };
+        signal?.addEventListener('abort', abort);
+        try {
+            const objects = tx.objectStore(OBJECT_STORE);
+            let added: { key: string, seq: number } | undefined;
+            const there = objects.getAllKeys(keysUnder(prefix));
+            there.onsuccess = () => {
+                const keys = there.result as string[];
+                const named = name(keys);
+                if (!keys.includes(named.key)) {
+                    objects.put({ ...named, ...encoded });
+                    added = named;
+                }
+            };
+            await done;
+            return added;
+        } finally {
+            signal?.removeEventListener('abort', abort);
+        }
     }
 
     async remove(keys: readonly string[]): Promise<void> {

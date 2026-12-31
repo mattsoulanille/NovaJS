@@ -40,7 +40,7 @@ import { setupRoutes } from "./src/server/setup_routes.js";
 import {
     CompressedFileCache, REVALIDATE_CACHE_CONTROL,
 } from "./src/server/http_compression.js";
-import { registerEngineRoutes } from "./src/server/engine_routes.js";
+import { engineLogLine, registerEngineRoutes } from "./src/server/engine_routes.js";
 import { registerVersionRoute } from "./src/server/version_route.js";
 import { registerMovieRoute } from "./src/server/movie_route.js";
 import { installPerfStats } from "./src/server/perf_stats_route.js";
@@ -114,6 +114,7 @@ registerVersionRoute(app, BUILD_VERSION);
 
 // The Rust engine, if this server was built with it (npm run build:rust).
 registerEngineRoutes(app, path.join(__dirname, 'rust'));
+void engineLogLine(path.join(__dirname, 'rust')).then(line => console.log(line));
 
 // What a page needs to know before it picks its data source (bring-your-
 // own data, docs/byo_data.md): whether this server serves game data at

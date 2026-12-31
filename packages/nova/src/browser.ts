@@ -27,6 +27,8 @@ import * as PIXI from "pixi.js";
 import { Subject } from "rxjs";
 import { CapsLockTracker } from "./client/caps_lock.js";
 import { ClientStateSlot } from "./client/client_state.js";
+import { engineNotice } from "./client/engine_notice.js";
+import { askedEngine, EngineSwitch, engineUnfit, loadEngine } from "./client/engine_switch.js";
 import { FleetLedger } from "./client/fleet_ledger.js";
 import { simulationControl } from "./client/frame_pump.js";
 import {
@@ -38,6 +40,7 @@ import { DisplayAssetData } from "./client/gamedata/display_asset_data.js";
 import { SimulationGameData } from "./client/gamedata/simulation_game_data.js";
 import { isMuted } from "./client/mute.js";
 import { PlayerPersistence } from "./client/player_save.js";
+import { currentPilotStore } from "./client/pilot_store.js";
 import { installBrowserPilotStore } from "./client/pilot_store_browser.js";
 import { ClientRuntime } from "./client/runtime.js";
 import { SessionTransitions } from "./client/session_transitions.js";
@@ -437,6 +440,27 @@ window.multiRoom = multiRoom;
 const capsLock = new CapsLockTracker();
 capsLock.install(window, document);
 
+/** `?engine=rust` or `?engine=both` (docs/rust_engine.md). */
+function engineAskedFor(): Pick<ClientRuntime, 'engine'> {
+    const kind = askedEngine(new URLSearchParams(window.location.search));
+    return kind === undefined ? {} : {
+        engine: new EngineSwitch(kind, {
+            unfit: () => engineUnfit({
+                ownFiles: Boolean(window.novaBoot?.local || window.novaBoot?.offline),
+                projectileEntities: DEBUG_FLAGS.projectileEntities,
+            }),
+            load: loadEngine,
+            view: engineNotice(),
+            store: currentPilotStore,
+            showLine: (world, text) => {
+                if (liveSystem(state.state)?.world === world) {
+                    showStatusMessage(world, text);
+                }
+            },
+        }),
+    };
+}
+
 const runtime: ClientRuntime = {
     app, gameData: simulationGameData, displayAssetData, communicator,
     multiRoom, gateDestinations: gateDestinationResolver,
@@ -450,6 +474,7 @@ const runtime: ClientRuntime = {
     // files is not this player's (client/room_keys.ts, docs/byo_data.md).
     roomKeys: new RoomKeys(simulationGameData.getDataDeclaration(), showDataNotice,
         undefined, () => window.novaBoot?.local?.mount.contents),
+    ...engineAskedFor(),
 };
 window.novaSim = simulationControl;
 // Harness handle: which room each system entry joined (room_keys.ts).

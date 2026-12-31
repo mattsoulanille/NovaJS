@@ -751,6 +751,18 @@ describe('Two simulation cores under one bridge host', () => {
                 expect(frame.events.filter(({ name }) => name === 'void')).toEqual([]);
             }
             expect(ghost > 0).toBe(!inJoin);
+            // Told of it: from then on to the first frame of the other core.
+            const told = back.frames.flatMap(({ engineLeft }) => engineLeft ?? []);
+            expect(new Set(told.map(({ reason }) => reason))).toEqual(new Set([REASON]));
+            expect(told.map(({ back }) => back).indexOf(true)).toBe(told.length - 1);
+            if (call === 'step') {
+                expect(told.length).toBeGreaterThan(1);
+            }
+            // And what it waits for, on each of them.
+            expect(told.some(({ waitingFor }) => waitingFor === 'connection'))
+                .toBe(at >= 7780 && at < 13800);
+            expect(told.every(({ back, waitingFor }) => back === (waitingFor === undefined)))
+                .toBeTrue();
             expect([...shown].filter(uuid => !back.entities.includes(uuid)))
                 .toEqual([]);
         }, 60_000);
@@ -851,7 +863,11 @@ describe('Two simulation cores under one bridge host', () => {
         host.step(3);
         expect(world.resources.get(TimeResource)!.frame).toBe(3);
         expect(other.resources.get(TimeResource)!.frame).toBe(0);
-        expect(host.status().coreRefusal).toBeUndefined();
+        // Which the player hears of, once.
+        const reason = 'There was no room to join';
+        expect(host.status().coreRefusal).toBe(reason);
+        expect(host.snapshot().engineLeft).toEqual({ reason, back: true });
+        expect(host.snapshot().engineLeft).toBeUndefined();
     });
 
     it('shows nothing of a refused join when the room is gone after it', async () => {

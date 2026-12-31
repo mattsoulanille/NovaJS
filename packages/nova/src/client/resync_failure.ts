@@ -84,6 +84,7 @@ export function onResyncFailed(runtime: ClientRuntime, live: LiveSystem):
     if (freezeOnResyncFailure(runtime, live) === undefined) {
         return;
     }
+    runtime.engine?.lost();
     // A failure mid-jump would otherwise leave the white-out (on the APP
     // stage, above every display world) covering the dialog.
     resetJumpFade(runtime.app);

@@ -341,6 +341,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     /** Why the core this host started with could not go on, once it could not
      * (leaveCore): the rest of the session is played on the standard one. */
     coreRefusal?: string;
+    /** Whether a frame has said that it is (SimulationFrame.engineLeft). */
+    private toldBack = false;
     /** When that was (Date.now), until the room is joined again on the
      * standard one. */
     private recoveringSince?: number;
@@ -1242,6 +1244,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 && (!serverKnown() || this.joinRefusal !== undefined)) {
                 console.warn('No room to join; starting at tick 0');
                 if (!this.onStandardCore && this.rollback.tick === 0) {
+                    this.coreRefusal = 'There was no room to join';
                     this.takeStandardCore();
                 }
                 this.recoveringSince = undefined;
@@ -3190,6 +3193,22 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
     }
 
+    private engineLeft(back: boolean): Pick<SimulationFrame, 'engineLeft'> {
+        if (this.coreRefusal === undefined || this.toldBack) {
+            return {};
+        }
+        this.toldBack = back;
+        return {
+            engineLeft: {
+                reason: this.coreRefusal, back,
+                // (Not of `recovery`: that is over before the room is asked
+                // once more under a new id, and the frames are empty still.)
+                ...(back || this.resyncFailed ? {}
+                    : { waitingFor: this.wasConnected ? 'room' : 'connection' }),
+            },
+        };
+    }
+
     private snapshotUntimed(): SimulationFrame {
         if (this.resyncFailed) {
             // Frozen (#333): no state ever leaves the genesis world the
@@ -3199,7 +3218,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.resyncFailureReported = true;
             return {
                 added: [], changed: [], removed: [], events: [],
-                ...(announce ? { resyncFailed: true } : {}),
+                ...(announce ? { resyncFailed: true, ...this.engineLeft(false) } : {}),
             };
         }
         if (this.resyncing) {
@@ -3210,7 +3229,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // the frame (and the queued events) until the resync
             // lands; the first post-resync snapshot diffs against
             // lastSent as usual.
-            return { added: [], changed: [], removed: [], events: [] };
+            return {
+                added: [], changed: [], removed: [], events: [],
+                ...this.engineLeft(false),
+            };
         }
         // First: a core may give its events as late as this.
         const { added, changed, removed, packedProjectiles } =
@@ -3249,6 +3271,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             ...(roomSpeed ? { roomSpeed } : {}),
             ...(this.roomTimeline !== undefined
                 ? { timeline: this.roomTimeline } : {}),
+            ...this.engineLeft(true),
         };
     }
 

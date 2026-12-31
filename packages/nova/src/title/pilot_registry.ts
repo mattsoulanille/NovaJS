@@ -28,7 +28,7 @@
 
 import { isLeft } from 'fp-ts/lib/Either.js';
 import * as t from 'io-ts';
-import { discoveryKeyFor } from '../nova_plugin/player/index.js';
+import { discoveryKeyFor, isReadableDiscovery } from '../nova_plugin/player/index.js';
 import {
     decodeSave, encodeSave, getActiveSaveKey, quarantineKeyFor, RawSaveEnvelope, SAVE_KEY,
     setActiveSaveKey,
@@ -40,7 +40,7 @@ import {
     saveControlsOverride, saveGameSettings, savePilotProfile,
 } from './client_prefs.js';
 import {
-    anchorCopyPoint, anchorRestoredSave,
+    anchorCopyPoint, anchorRestoredSave, BEFORE_RUST_LABEL,
     appendCheckpoint, checkpointState, decodeHistoryValue, historyKeyFor,
     loadHistory, OpenAtDepartureResult, PilotHistory, PilotHistoryCodec,
     removeHistory, rewindToLastDeparture, truncateAfter, writeHistory,
@@ -53,6 +53,7 @@ import { clientStorage } from '../client/client_storage.js';
 import {
     isQuotaError, PilotStore, storageFullReason,
 } from '../client/pilot_store.js';
+import { COPY_FORMAT, readRustCopy, RustCopy } from '../client/rust_copies.js';
 
 /** localStorage key: the pilot registry (of the server-data scenario). */
 export const PILOT_REGISTRY_KEY = 'novajs:pilots';
@@ -1170,7 +1171,7 @@ export type ImportResult =
  */
 function commitNewPilot(registry: PilotRegistry, record: PilotRecord,
     saveText: string | undefined, history: PilotHistory | undefined,
-    store: PrefsStorage, what: string): string | undefined {
+    store: PrefsStorage, what: string, discovery?: string): string | undefined {
     const written: string[] = [];
     try {
         if (saveText !== undefined) {
@@ -1180,6 +1181,10 @@ function commitNewPilot(registry: PilotRegistry, record: PilotRecord,
         if (history) {
             written.push(historyKeyFor(record.saveKey));
             writeHistory(record.saveKey, history, store);
+        }
+        if (discovery !== undefined) {
+            written.push(discoveryKeyFor(record.saveKey));
+            store.setItem(discoveryKeyFor(record.saveKey), discovery);
         }
         writeRegistry({ ...registry, pilots: [...registry.pilots, record] },
             store);
@@ -1270,11 +1275,12 @@ export function importOriginalPilot(bytes: Uint8Array, fileName: string,
 
 /**
  * Validates and adds a pilot file's PARSED JSON as a new pilot: the
- * internals of importPilot and forkPilot. `what` names the pilot in a
- * failure reason.
+ * internals of importPilot, forkPilot and bringBackRustCopy. `what` names
+ * the pilot in a failure reason; `discovery` is the text of its discovery
+ * record, which a file has none of (the save has it, as of when it was made).
  */
 function addPilotFromFile(parsed: unknown, storage: PrefsStorage | undefined,
-    what: string): ImportResult {
+    what: string, discovery?: string): ImportResult {
     const decoded = PilotFile.decode(parsed);
     if (isLeft(decoded)) {
         return { ok: false, reason: 'That file is not a NovaJS pilot file.' };
@@ -1336,7 +1342,7 @@ function addPilotFromFile(parsed: unknown, storage: PrefsStorage | undefined,
     };
     if (store) {
         const failed = commitNewPilot(registry, record, saveText, history,
-            store, what);
+            store, what, discovery);
         if (failed !== undefined) {
             return { ok: false, reason: failed };
         }
@@ -1356,6 +1362,9 @@ function addPilotFromFile(parsed: unknown, storage: PrefsStorage | undefined,
  * than imported and quarantined later. A name that collides with an
  * existing pilot is disambiguated, never overwritten. The writes are all
  * or nothing (commitNewPilot): a full storage refuses the import cleanly.
+ *
+ * A copy from before the Rust engine that was saved as a file
+ * (rustCopyFileName) is taken in as bringing it back would.
  */
 export function importPilot(text: string, storage?: PrefsStorage):
     ImportResult {
@@ -1364,6 +1373,14 @@ export function importPilot(text: string, storage?: PrefsStorage):
         parsed = JSON.parse(text);
     } catch {
         return { ok: false, reason: 'That file is not valid JSON.' };
+    }
+    if ((parsed as { format?: unknown } | null)?.format === COPY_FORMAT) {
+        const copy = readRustCopy(text);
+        if (copy && copy.save === null && copy.history === null && copy.discovery === null) {
+            return { ok: false, reason: 'That file is a copy from before the Rust engine, but has no game in it.' };
+        }
+        return copy ? bringBackRustCopy(copy, storage)
+            : { ok: false, reason: 'That file is a copy from before the Rust engine, in a form this build cannot read.' };
     }
     return addPilotFromFile(parsed, storage, 'imported pilot');
 }
@@ -1407,6 +1424,64 @@ export function forkDefaultName(id: string, at: ForkPoint,
         name = checkpointCopyName(record.name, label);
     }
     return uniquePilotName(name, registry.pilots);
+}
+
+/** The name a pilot goes by that is brought back from a copy of `at`. */
+export function rustCopyName(pilotName: string, at: number): string {
+    const date = new Date(at);
+    const two = (n: number) => String(n).padStart(2, '0');
+    return `${pilotName} (before Rust, ${date.getFullYear()}-`
+        + `${two(date.getMonth() + 1)}-${two(date.getDate())})`;
+}
+
+/** The file that such a copy is saved as, as it is stored. */
+export function rustCopyFileName(pilotName: string, at: number | undefined): string {
+    return exportFileName(at === undefined ? `${pilotName} before Rust` : rustCopyName(pilotName, at));
+}
+
+/**
+ * Adds a NEW pilot, the one that `copy` has (client/rust_copies.ts: a pilot as
+ * it was before a session on the Rust engine), with its save, its whole
+ * history and its discoveries, through the validation of an import. The pilot
+ * it was made of and the copy stay as they are, and it is not made active.
+ */
+export function bringBackRustCopy(copy: RustCopy, storage?: PrefsStorage,
+    at: number = Date.now()): ImportResult {
+    const decoded = PilotRecord.decode(copy.pilot);
+    const record = isLeft(decoded) ? undefined : decoded.right;
+    const parse = (text: string | null): unknown => {
+        try {
+            return JSON.parse(text ?? 'null');
+        } catch {
+            return undefined;
+        }
+    };
+    const save = parse(copy.save), history = parse(copy.history);
+    if (save === undefined) {
+        return { ok: false, reason: 'The saved game in that copy could not be read.' };
+    }
+    let discovery = copy.discovery ?? undefined;
+    if (discovery !== undefined && !isReadableDiscovery(discovery)) {
+        // As with a history. (The save has what was discovered, too.)
+        console.warn('The copy had an unreadable discovery record; going on without it.');
+        discovery = undefined;
+    }
+    // (A copy of a pilot that has never flown has none of the three.)
+    if ((copy.history !== null || copy.discovery !== null) && save === null
+        && discovery === undefined && !decodeHistoryValue(history)) {
+        return { ok: false, reason: 'Nothing in that copy could be read.' };
+    }
+    const result = addPilotFromFile(JSON.parse(JSON.stringify({
+        format: PILOT_FILE_FORMAT, version: PILOT_FILE_VERSION,
+        name: rustCopyName(record?.name ?? 'Pilot', copy.at),
+        ...(record ? recordPrefs(record) : {}),
+        save, ...(history === null ? {} : { history: history ?? 'unreadable' }),
+    })), storage, 'copy', discovery);
+    if (result.ok) {
+        // Or opening it at its last departure would go back past the copy.
+        anchorRestoredSave(result.pilot.saveKey, storage, at, BEFORE_RUST_LABEL);
+    }
+    return result;
 }
 
 /** The part of the pilot store (client/pilot_store.ts) a restore needs. */

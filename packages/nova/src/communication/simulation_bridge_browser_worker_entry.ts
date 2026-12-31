@@ -36,6 +36,9 @@ import { BrowserSimulationBridgeWorkerApi, BrowserWorkerRoomState } from "./simu
 import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
 import { WorkerRoomCommunicator } from "./worker_room_communicator.js";
 import { Subject } from "rxjs";
+import type { CoreDifference } from "../rust_engine/comparing_core.js";
+import { engineCore, EngineRequest } from "./engine_cores.js";
+import type { SimulationCoreFactory } from "./simulation_core.js";
 import type { DataDeclaration } from "./rollback_protocol.js";
 
 class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
@@ -62,9 +65,11 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         gameDataSeed?: GameDataSeed;
         gameDataSeedBytes?: ArrayBuffer;
         dataDeclaration?: DataDeclaration;
+        engine?: EngineRequest;
     },
         sendMessage: (message: unknown, destination?: string | Set<string>) => void | Promise<void>,
         sendDirect?: (bytes: Uint8Array) => void | Promise<void>,
+        engineDifference?: (difference: CoreDifference) => void | Promise<void>,
     ) {
         // A fresh cache per system entry; the main thread may hand it the
         // destination's genesis data so makeSystem below finds it warm
@@ -74,28 +79,50 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
             : args.gameDataSeed;
         const simulationGameData = new SimulationGameData('', undefined,
             { seed });
-        const world = await makeSystem(args.systemId, simulationGameData, 'worker');
+        const makeWorld = () => makeSystem(args.systemId, simulationGameData, 'worker');
+        let world = await makeWorld();
         const communicator = new WorkerRoomCommunicator(sendMessage, args.roomState);
         // Pure input-driven multiplayer: no delta-sync plugin. The world
         // evolves only from the deterministic genesis plus the room's
         // tick-stamped input records.
         world.resources.set(CommunicatorResource, communicator);
 
+        const makeBridge = (makeCore?: SimulationCoreFactory) =>
+            new SimulationBridgeHost(world, simulationGameData, {
+                ...(makeCore ? { makeCore } : {}),
+                initialSpeedVote: args.initialSpeedVote,
+                packProjectiles: args.packProjectiles ?? true,
+                initialLeadMs: args.initialLeadMs,
+                dataDeclaration: args.dataDeclaration,
+                ...(sendDirect ? {
+                    directLink: {
+                        open: () => this.directOpen,
+                        send: bytes => { void sendDirect(bytes); },
+                        received: this.direct,
+                    },
+                } : {}),
+            });
+        let engineRefusal: string | undefined;
+        if (args.engine) {
+            const engine = await engineCore(args.engine, world, makeWorld,
+                difference => { void engineDifference?.(difference); });
+            if (engine.makeCore) {
+                try {
+                    this.bridge = makeBridge(engine.makeCore);
+                } catch (e) {
+                    console.error('The Rust engine was not taken:', e);
+                    engineRefusal = 'The Rust engine failed to start';
+                    // Whatever was done to this one.
+                    world = await makeWorld();
+                    world.resources.set(CommunicatorResource, communicator);
+                }
+            } else {
+                engineRefusal = engine.refusal;
+            }
+        }
+        this.bridge ??= makeBridge();
         this.world = world;
         this.communicator = communicator;
-        this.bridge = new SimulationBridgeHost(world, simulationGameData, {
-            initialSpeedVote: args.initialSpeedVote,
-            packProjectiles: args.packProjectiles ?? true,
-            initialLeadMs: args.initialLeadMs,
-            dataDeclaration: args.dataDeclaration,
-            ...(sendDirect ? {
-                directLink: {
-                    open: () => this.directOpen,
-                    send: bytes => { void sendDirect(bytes); },
-                    received: this.direct,
-                },
-            } : {}),
-        });
         // Replay buffered traffic now that the bridge is subscribed —
         // the catch-up reply joinRoom waits for may already be here.
         for (const state of this.pendingRoomState) {
@@ -118,7 +145,11 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
             // room whose data this world does not have.
             communicator.detach();
         }
-        return joinRefusal !== undefined ? { joinRefusal } : {};
+        engineRefusal ??= this.bridge.coreRefusal;
+        return {
+            ...(joinRefusal !== undefined ? { joinRefusal } : {}),
+            ...(engineRefusal !== undefined ? { engineRefusal } : {}),
+        };
     }
 
     async updateRoomState(state: BrowserWorkerRoomState) {

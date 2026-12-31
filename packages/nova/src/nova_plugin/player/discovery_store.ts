@@ -145,6 +145,11 @@ function readStoredRecord(raw: string): StoredRecord {
     return { ok: true, entries: migrated.raw };
 }
 
+/** Whether a stored record is one that this build reads. */
+export function isReadableDiscovery(raw: string): boolean {
+    return readStoredRecord(raw).ok;
+}
+
 /** Folds a record's entries into `into`, levels only rising. */
 function mergeEntries(entries: readonly unknown[],
     into: Map<string, DiscoveryLevel>): void {
