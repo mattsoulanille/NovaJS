@@ -50,7 +50,7 @@
         "pixelmatch": "^5.3.0",
         "pngjs": "^7.0.0",
         "puppeteer-core": "^25.3.0",
-        "rimraf": "^5.0.5",
+        "rimraf": "^6.1.6",
         "ts-node": "^10.9.1",
         "typescript": "5.9.3"
     }
