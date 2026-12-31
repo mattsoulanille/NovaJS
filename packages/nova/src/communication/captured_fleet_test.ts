@@ -20,6 +20,7 @@ import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { fleetAmong } from './captured_fleet.js';
 import { classifyPeerDeparture } from './peer_departure.js';
 import { entityStamps } from './peer_identity.js';
+import { newHost } from './host_for_specs.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { InputRecord, SimulationInput } from './simulation_input.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
@@ -89,7 +90,7 @@ describe('the fleet among a peer\'s captured entities', () => {
     it('has an escort in the room whose player\'s ship is still to come', async () => {
         const gameData = await getSyntheticGameData();
         world.resources.set(CommunicatorResource, new MockCommunicator('me'));
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const ship = async () => {
             const made = makeShip((await gameData.data.Ship.get(SYNTHETIC.ships.skiff))!);
             made.components.set(MultiplayerData, { owner: 'me' });
@@ -226,7 +227,7 @@ describe('the fleet among a peer\'s captured entities', () => {
             const npc = await ship(1);
             npc.components.delete(MultiplayerData);
             world.entities.set('old', npc);
-            host['queuedReinsertions'].set('fresh', { captured: 'old' } as never);
+            host['renamed'].set('old', 'fresh');
             host.removeEntity('old');
             expect(host['pendingInputs']).toEqual([remove('fresh')]);
         });

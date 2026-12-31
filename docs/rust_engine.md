@@ -35,20 +35,29 @@ then on the page stays on the standard engine until it is loaded again. Only a
 pilot that could not be copied is tried again at its next session.
 
 **Nothing of the pilot can be lost.** Before Rust plays a pilot, the pilot is
-copied: its save, its history and what it has discovered. There are two copies at most:
+copied: its save, its history and what it has discovered. There are four copies at most:
 
 - the first, from before it was ever on Rust. It is never overwritten;
-- the latest, made anew at the start of a session on Rust if the standard engine (or
-  an import, a restored copy, another build) has saved the pilot since. It is
-  numbered above every latest copy in the database, also after the clock has gone
-  back, so that the newest is always known; the date that Open Pilot shows is the
-  clock's when it was made.
+- up to three later ones. One is made at the start of a session on Rust unless Rust
+  saved the pilot last (or a copy has it as it is). Rust leaves a mark beside what it
+  saves. If the mark does not fit, the standard engine (or an import, a restored copy,
+  another build) has saved the pilot since, or Rust has and its mark was lost: that
+  can't be told apart. So the new copy is kept beside the older ones, and Open Pilot
+  says of it that it "may already be from the Rust engine". If there are more than
+  three the oldest goes, but never the newest one that is surely from before Rust
+  (there was no mark at all). What the standard engine saved last is lost only if save
+  and mark come apart three times in a row, with nobody else's save in between.
+  Later copies are numbered above every one in the database, also after the clock has
+  gone back, so that the newest is always known; the date that Open Pilot shows is
+  the clock's when it was made.
+
+A session on Rust begins only when its mark is on disk.
 
 A copy that this build can't read is never removed, and hides no older one that it
 can.
 
-To get one back: title screen, Open Pilot, select the pilot, and "Bring back
-the first" or "the latest" with its date. It is added as a pilot of its own, named
+To get one back: title screen, Open Pilot, select the pilot, and "Bring back"
+with its date. It is added as a pilot of its own, named
 "<name> (before Rust, <date>)"; the played one and the copy stay. This works without
 `?engine=` too. Deleting a pilot deletes its copies with it (the dialog says so);
 one that was brought back is another pilot and stays. If another tab was copying
@@ -80,7 +89,7 @@ Maps as pairs):
 | | The tables | A room |
 |---|---|---|
 | Made by | `makeGameTables(gameData)` (`rust_engine/game_tables.ts`) | `makeRoom(world, {baseline})`, `roomText(dataId, room)` (`rust_engine/room_text.ts`) |
-| Of | all of the game's data that the engine reads | one system: a world of `makeSystem` that has made **one step**, or a server's snapshot (`baseline`) with the world that has restored it |
+| Of | all of the game's data that the engine reads | one system: a world as `makeSystem` made it, that nobody has stepped, or a server's snapshot (`baseline`) with the world that has restored it |
 | Named by | `dataId`, a hash of all the rest of the text | the `dataId` of its tables: the engine refuses a room of others |
 
 `systemOrder` in the tables is the build's (`rust_engine/system_order.ts`): the
@@ -176,6 +185,59 @@ reason. When the engine itself fails (a trap), its memory is in no known state:
 that is an `EngineBrokenError`, and that instance answers every later call with
 it. Make a new one.
 
+## Playing a room
+
+The bridge host plays on a `SimulationCore` (`communication/simulation_core.ts`),
+and is given a factory of another than TypeScript's:
+
+```ts
+const engine = await startRustEngine(module, tables);     // rust_engine/rust_core.ts
+const makeCore = await rustCoreFactory(engine, world);     // or comparingCoreFactory
+new SimulationBridgeHost(world, gameData, { makeCore });
+```
+
+One engine is kept from system to system and plays one room at a time. `world` is
+the system as `makeSystem` made it. It is not stepped: it gives the room's
+beginning, and new data (ships that come in, for one) is loaded with it.
+
+- **The records stay in TypeScript.** The wasm gets those of one tick just before
+  it plays it (`set_records`). It is never given the whole log.
+- **The states** of the last ticks are snapshots in the wasm, each in a slot.
+- **Frames are decoded in the worker**, so the page gets the same `SimulationFrame`
+  from both engines and knows nothing of this one. Decoding costs about 0.03 ms a
+  frame with 50 ships and 0.13 ms with 110. If the page decoded, it would
+  save the posting of objects, about 0.4 ms a frame in both threads together with
+  50 ships; that would need a second format on the page.
+
+### When it cannot go on
+
+`refusal` then has a sentence for the player, and the host goes back into the
+room on the TypeScript engine. The records stay, those of ticks that were not
+played again too.
+
+- **It says no.** An input that TypeScript drops too is dropped, and the log says
+  so. One that this engine alone would drop is a refusal *before* that tick is
+  played (`apply_as_ts`): silence there would be a desync.
+- **It breaks down** (a trap). Nothing in that wasm is asked any more. Every 15
+  ticks the core takes out what the host may ask for (stamps and wire forms of all
+  entities), and answers from there: `tick` is then up to 15 ticks earlier, and
+  the records after it are all still to come. Ships that died in between are left
+  out. The next room gets a new instance.
+
+### Both at once
+
+`comparing_core.ts` has Rust play what the player sees and TypeScript the same
+beside it, and compares the digests at every checkpoint, after every rollback to
+one and at the end of a fast forward. At the first difference it refuses and hands
+over a JSON with the beginning, the records and both digests. To play that again:
+
+```sh
+cd rust && node ts_harness/replay_difference.mjs <file> [--wasm]
+```
+
+It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
+`packages/nova`) measures all three.
+
 ## Testing
 
 * Specs: `client/engine_switch_test.ts`, `client/rust_copies_test.ts`,
@@ -183,6 +245,15 @@ it. Make a new one.
   `server/breathe_test.ts`, `common/kept_promise_test.ts`,
   `client/byo/data_worker_answer_test.ts`, `scripts/engine_sources_test.ts`.
   Those that load the engine need `build:rust`.
+* The specs of the room and of reconnects on this engine: `node scripts/rust_specs.mjs`
+  (in `packages/nova`). `both` runs each host on both engines at once. `replay` gives
+  what TypeScript's host was given to both, and compares state, frames, events and
+  answers after every tick. It lists the specs that can't be run so, and why.
+* Rooms at random, with late records: `node scripts/late_inputs_fuzz.mjs <from> <to>
+  --cores=scripts/lib/rust_cores.mjs` (or `both_cores.mjs`).
+* One engine kept through many systems: `node scripts/kept_engine_check.mjs`.
+* Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
+  into the wrapper, one at a time.
 * Headless: `scripts/rust_switch_browser.mjs` (made-up data and pilots): the page
   without the switch, each way to the standard engine with its sentence, the way
   back at a tick of a seed (a core of TypeScript's that refuses in Rust's place),

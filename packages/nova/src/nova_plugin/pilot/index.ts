@@ -11,6 +11,7 @@ export * from './save_built_in_ammo.js';
 export * from './save_content.js';
 export * from './save_game.js';
 export * from './save_migrations.js';
+export * from './saved_escort_content.js';
 export * from './transition_prep.js';
 
 import { Domain, domainPlugin } from '../core/index.js';

@@ -27,7 +27,7 @@ async function alike(scene, dir) {
         const drops = lines(f('dropped.jsonl')).map(l => JSON.parse(l));
         if (!drops.length || round) break;
         const rows = drops.map(d => ({ tick: d.tick, peer: d.peer, seq: d.seq, input: d.input, kind: d.kind, ...(d.uuid ? { uuid: d.uuid } : {}), ...(d.because_of ? { because_of: d.because_of } : {}), why: d.why, ...(isOfTs(d) ? { ts: true } : {}) }));
-        const { counts, wrong } = refusedAlone(rows, JSON.parse(text).made_with);
+        const { counts, wrong } = refusedAlone(drops, JSON.parse(text).made_with);
         for (const [k, n] of Object.entries(counts)) out.refusedAlone[k] = (out.refusedAlone[k] ?? 0) + n;
         for (const w of wrong) bad(`refusal (${dir})`, w);
         out.tsRefused = (out.tsRefused ?? 0) + rows.filter(d => d.ts).length;
@@ -52,7 +52,7 @@ if (await alike(SCENE, DIR)) {
     // (A ship that the engine does not take is judged as an input of the room is; one that TS cannot decode is TS's to refuse.)
     const ships = await sh(NATIVE, 'derive', B), rest = ships.text.trim().split('\n').slice(1), REFUSED = /^NOT EXPECTED: REFUSED (addEntity of|mission ship) (.*?): (.*)$/;
     out.derive = ships.text.trim().slice(0, 700);
-    const turned = rest.map(l => l.match(REFUSED)).filter(Boolean).map(([, by, uuid, why]) => ({ kind: by === 'mission ship' ? 'acceptMission' : 'addEntity', uuid, why })).filter(d => d.why !== 'TS cannot decode it');
+    const turned = rest.map(l => l.match(REFUSED)).filter(Boolean).map(([, by, uuid, why]) => ({ kind: by === 'mission ship' ? 'acceptMission' : 'addEntity', uuid, why, alone: true })).filter(d => d.why !== 'TS cannot decode it');
     if (!/^derive: \d+ ships, 0 differences$/m.test(ships.text) || rest.some(l => !REFUSED.test(l))) bad('ships', ships.text);
     for (const w of refusedAlone(turned, JSON.parse(fs.readFileSync(SCENE)).made_with).wrong) bad('ships', w);
     await check('native rollback', sh(NATIVE, 'rollback', B, I)); await check('names again', sh(NATIVE, 'reuse', B, I)); if (!QUICK) await check('lists', sh(NATIVE, 'lists', B, I));

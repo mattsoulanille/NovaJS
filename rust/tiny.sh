@@ -36,7 +36,7 @@
 #               late joiners at 3 ticks, drawn by the seed, of the five scenes of JOINED below and of four that the seed draws, each alone and all
 #               of a scene together (scene_baselines.mjs, the normal build); the same of three scenes that the seed draws, at each moment of flying.mjs that they have
 #               (a shot fired, split, about to hit, its firer gone ...); one engine and one display kept over many rooms, a display without a message for a while
-#               (kept_rooms.mjs, display_gap.mjs); each wëap of the synthetic set, odd shapes, records and data files with random values (odd_data below); ships that lose their id to one that the room makes (take_ids.mjs, the scenes of TAKEN)
+#               (kept_rooms.mjs, display_gap.mjs); rooms of several pilots, whose records also come one tick at a time, late and changed (many_check.mjs, tick_records.mjs); each wëap of the synthetic set, odd shapes, records and data files with random values (odd_data below); ships that lose their id to one that the room makes (take_ids.mjs, the scenes of TAKEN)
 # --seed: the soaks', the made-up rooms', and how the records come late. --jobs (12): how much runs at once. --ref: where TS's runs of the scenes are kept (out/tiny/ref); one
 # counts only for what it was made with (`key`, ref_key.mjs: scene, harness, built TS, data), and is made again
 # otherwise. How many were is said at the end. --debug: both builds with debug assertions.
@@ -250,6 +250,7 @@ many_pilots() { # Three to eight pilots in one room, the rare things that befall
   node ts_harness/many_pilots.mjs "$s" "$d/$s.json" "$@" > "$d/$s.made" 2>&1 || { echo "many_pilots FAILED ($d/$s.made)"; return; }
   at=$(node -p "const t = JSON.parse(require('fs').readFileSync('$d/$s.json')).ticks; [...(JSON.parse(require('fs').readFileSync('$d/$s.json')).fresh ? [0, 1] : []), t / 3 | 0, 2 * t / 3 | 0, t - 5].join()")
   harness "many_check.$s" node ts_harness/many_check.mjs "$n" "$w" "$d/$s" "$d/$s.json" --seed "$s" --joiners "$at"
+  harness "tick_records.$s" node ts_harness/tick_records.mjs "$w" "$d/$s" --seed "$s"
   # (Told also when all is well: what the engine alone refused there, which TS was then not given either.)
   tail -n1 "$OUT/harness.many_check.$s" | node -e 'const o = JSON.parse(require("fs").readFileSync(0)); console.log(`many_check.${process.argv[1]}: refused by Rust alone: ${Object.entries(o.refusedAlone).map(([k, n]) => `${n} x ${k}`).join("; ") || "nothing"}`)' "$s" || echo "many_check.$s FAILED (it says nothing)"
 }

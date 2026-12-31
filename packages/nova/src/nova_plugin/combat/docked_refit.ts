@@ -1,6 +1,12 @@
+import { Component } from 'nova_ecs/component';
 import { Entity } from 'nova_ecs/entity';
 import { ShipPhysicsComponent, WeaponsStateComponent } from '../ship/index.js';
 import { JammingComponent } from './jamming_plugin.js';
+
+/** What a ship carries between worlds that is derived from its outfits. */
+export const outfitDerivedComponents: readonly Component<any>[] = [
+    WeaponsStateComponent, ShipPhysicsComponent, JammingComponent,
+];
 
 /**
  * To be called after changing the outfits (or the class) of a ship that is
@@ -18,7 +24,7 @@ import { JammingComponent } from './jamming_plugin.js';
  * outfits as well, but are never sent, so every insertion derives them.
  */
 export function forgetOutfitDerived(ship: Entity): void {
-    ship.components.delete(WeaponsStateComponent);
-    ship.components.delete(ShipPhysicsComponent);
-    ship.components.delete(JammingComponent);
+    for (const component of outfitDerivedComponents) {
+        ship.components.delete(component);
+    }
 }

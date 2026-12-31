@@ -18,27 +18,34 @@
  * log"). The notice offers a second button; choosing it re-enters with
  * the player start told to fly the save without the missing content
  * (client/player_start.ts): a missing ship is replaced by the chär's
- * starting ship, as before #131, and missing outfits are left off. Before
+ * starting ship, as before #131, missing outfits are left off (the
+ * escorts' too), and hires and escorts whose ship is missing are let go. Before
  * any of that, the save AS IT WAS is recorded as a checkpoint in the
  * pilot's history (recordLoadAnyway), labelled with what was missing — so
  * the load is in the history log, and rewinding to that checkpoint after
- * reinstalling the plug-in gets the pilot's own ship back.
+ * reinstalling the plug-in gets it all back. A load whose checkpoint could
+ * not be stored is refused (LoadAnywayNotRecordedError): the first save
+ * after it would be the only copy, without what was left off.
  *
  * Pure registry bookkeeping, no PIXI and no DOM, so the title flow's
  * handling is testable under node.
  */
+import { clientStorage } from '../client/client_storage.js';
 import {
     describeMissingSaveContent, encodeSave, isMissingSaveContentError,
     MissingSaveContent, namesRenamedPlugin, pluginOfId, SaveData,
+    withoutEscortHulls, withoutEscortOutfits,
 } from '../nova_plugin/pilot/index.js';
 import type { PrefsStorage } from './client_prefs.js';
-import type { JsonValue } from './json_patch.js';
+import { jsonEqual, type JsonValue } from './json_patch.js';
 import {
-    HistoryStorage, metaFromEnvelope, recordCheckpoint,
+    appendCheckpoint, extendHistory, historyEntries, HistoryStorage,
+    latestState, LOADED_ANYWAY_LABEL_PREFIX, metaFromEnvelope,
 } from './pilot_history.js';
 import {
     getActivePilot, PilotRecord, quarantinePilot, releasePilotQuarantine,
 } from './pilot_registry.js';
+import { storeForSure } from './sure_storage.js';
 
 /**
  * Handles a rejected game entry. When the rejection is a save naming
@@ -75,17 +82,25 @@ export const LOAD_ANYWAY_BUTTON = 'Load Anyway';
 /** What the notice says Load Anyway will do. */
 function loadAnywayExplanation(missing: readonly MissingSaveContent[]):
     string {
+    const outfits = missing.some(m => m.kind === 'outfit');
+    const escortOutfits = missing.some(m => m.kind === 'escortOutfit');
     const losses = [
         ...missing.some(m => m.kind === 'ship')
             ? ['the ship is replaced by the starting ship'] : [],
-        ...missing.some(m => m.kind === 'outfit')
-            ? ['the missing outfits are left off'] : [],
+        ...outfits
+            ? [`the missing outfits are left off${escortOutfits
+                ? ', the escorts\' too' : ''}`]
+            : escortOutfits
+                ? ['the missing outfits are left off the escorts'] : [],
         ...missing.some(m => m.kind === 'hire')
             ? ['the hired escorts that had not yet lifted off and whose '
                 + 'ships are missing are let go'] : [],
+        ...missing.some(m => m.kind === 'escort')
+            ? ['the escorts whose ships are missing are let go, with their '
+                + 'cargo and any fighters of theirs'] : [],
     ];
     return `${LOAD_ANYWAY_BUTTON} flies the pilot without it (`
-        + `${losses.join(' and ')}) and notes the load in the pilot's `
+        + `${losses.join('; ')}) and notes the load in the pilot's `
         + 'history, where the save as it was can be rewound to.';
 }
 
@@ -100,40 +115,88 @@ export function loadAnywayLabel(missing: readonly MissingSaveContent[]):
         const plugin = pluginOfId(id);
         return plugin === undefined ? id : `"${plugin}"`;
     }))];
-    return `Loaded anyway without ${names.join(', ')}`;
+    return `${LOADED_ANYWAY_LABEL_PREFIX}${names.join(', ')}`;
 }
 
 /**
- * Records the history event of a Load Anyway: a checkpoint of `save` —
- * the pilot's save as it stands, before the player start leaves anything
- * off — under the pilot's save key, labelled by loadAnywayLabel. A
- * failure to write it is logged, never thrown: the history is
- * bookkeeping, and the player asked to fly.
+ * A Load Anyway was refused because the save as it was could not be kept in
+ * the pilot's history. Nothing of the save has been applied or changed.
  */
-export function recordLoadAnyway(saveKey: string, save: SaveData,
-    missing: readonly MissingSaveContent[], storage?: HistoryStorage,
-    at: number = Date.now()): void {
-    try {
-        const envelope = JSON.parse(encodeSave(save)) as JsonValue;
-        recordCheckpoint(saveKey, envelope, {
-            label: loadAnywayLabel(missing),
-            kind: 'other',
-            ...metaFromEnvelope(envelope),
-            at,
-        }, storage);
-    } catch (e) {
-        console.warn('Failed to record the load-anyway checkpoint:', e);
+export class LoadAnywayNotRecordedError extends Error {
+    constructor(cause: unknown) {
+        super('The save as it was could not be kept in the pilot\'s history.');
+        this.name = 'LoadAnywayNotRecordedError';
+        this.cause = cause;
     }
 }
 
 /**
- * `save` without the outfits and the pending hires `missing` names, for a
- * Load Anyway: a missing outfit cannot be built, a hire's missing hull
- * cannot be loaded (and fails the system entry that would launch it),
- * and kept in the save either would refuse the pilot again at the next
- * entry. (A missing ship needs nothing here: the player start already
- * falls back to the chär's ship for an id the data does not define, and
- * drops the saved outfits with it.)
+ * What the title tells the player when the load was refused that way. The
+ * reload is needed: on a full disk Chrome can close the database under the
+ * page, and it stays closed however much room is made.
+ */
+export const LOAD_ANYWAY_NOT_RECORDED_NOTICE = 'The game could not keep the '
+    + 'saved game as it was in the pilot\'s history, so the pilot was not '
+    + 'entered. Nothing has been changed. The browser\'s storage may be full, '
+    + 'or not answering: export the pilot from Open Pilot to be safe, make '
+    + 'some room, then reload the page and try again.';
+
+/**
+ * Records the history event of a Load Anyway: a checkpoint of `save` (the
+ * pilot's save as it stands, before the player start leaves anything off)
+ * under the pilot's save key, labelled by loadAnywayLabel. Loading the same
+ * save anyway again (the entry failed further on, or the page was reloaded
+ * before the first save) adds no second one.
+ *
+ * Resolves once the checkpoint is STORED, and rejects with
+ * {@link LoadAnywayNotRecordedError} when it cannot be (sure_storage.ts). It used to be only
+ * logged, but the session's first save overwrites the stored one, so
+ * without the checkpoint what was left off is gone for good, and the notice
+ * has just promised the player the opposite. One that still lands
+ * after the time limit is found there by the next try.
+ *
+ * Of a damaged history the readable first part is added to, and its text is
+ * set aside with it (pilot_history.ts writeHistory).
+ */
+export async function recordLoadAnyway(saveKey: string, save: SaveData,
+    missing: readonly MissingSaveContent[], storage?: HistoryStorage,
+    at: number = Date.now(), timeLimitMs?: number): Promise<void> {
+    try {
+        const store = storage ?? clientStorage();
+        if (!store) {
+            throw new Error('There is no storage to keep it in.');
+        }
+        const envelope = JSON.parse(encodeSave(save)) as JsonValue;
+        const label = loadAnywayLabel(missing);
+        const { history, damaged } = extendHistory(saveKey, store, stored => {
+            // Written again even when it is there: it may only be in memory,
+            // or in localStorage, from an earlier attempt.
+            const newest = stored?.checkpoints[stored.checkpoints.length - 1];
+            return stored && newest?.label === label
+                && jsonEqual(latestState(stored)!, envelope) ? stored
+                : appendCheckpoint(stored, envelope, {
+                    label,
+                    kind: 'other',
+                    ...metaFromEnvelope(envelope),
+                    at,
+                });
+        });
+        await storeForSure(store,
+            historyEntries(saveKey, history, store, damaged), timeLimitMs);
+    } catch (e) {
+        throw new LoadAnywayNotRecordedError(e);
+    }
+}
+
+/**
+ * `save` without the outfits, pending hires and escorts `missing` names, for
+ * a Load Anyway: a missing outfit cannot be built, a hire's or an escort's
+ * missing hull cannot be loaded, and kept in the save any of them would
+ * refuse the pilot again at the next entry. A missing outfit is left off
+ * the escort that carries it; an escort whose hull is missing is let go
+ * (saved_escort_content.ts). (A missing ship needs nothing here: the player
+ * start already falls back to the chär's ship for an id the data does not
+ * define, and drops the saved outfits with it.)
  */
 export function withoutMissingContent(save: SaveData,
     missing: readonly MissingSaveContent[]): SaveData {
@@ -141,9 +204,8 @@ export function withoutMissingContent(save: SaveData,
         missing.filter(m => m.kind === kind).map(m => m.id));
     const outfits = ids('outfit');
     const hires = ids('hire');
-    if (outfits.size === 0 && hires.size === 0) {
-        return save;
-    }
+    const hulls = ids('escort');
+    const escortOutfits = ids('escortOutfit');
     const kept = { ...save };
     if (outfits.size > 0) {
         kept.outfits = save.outfits.filter(([id]) => !outfits.has(id));
@@ -155,6 +217,10 @@ export function withoutMissingContent(save: SaveData,
         } else {
             delete kept.pendingHires;
         }
+    }
+    if (hulls.size > 0 || escortOutfits.size > 0) {
+        kept.escorts = withoutEscortHulls(save.escorts, hulls)
+            .map(escort => withoutEscortOutfits(escort, escortOutfits));
     }
     return kept;
 }

@@ -27,6 +27,7 @@ import {
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { RollbackRelay } from './rollback_relay.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
+import { newHost } from './host_for_specs.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 
@@ -72,7 +73,7 @@ describe('Add 25 Enemies (spawnNpcsAcrossSystem)', () => {
         const world = await makeSystem(SYNTHETIC.systems.thessaly, gameData,
             'worker', { npcs: false });
         world.resources.set(CommunicatorResource, comms.get(peerId)!);
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const client = new SimulationBridgeClient(host,
             world.resources.get(SerializerResource)!);
         return { world, host, client };

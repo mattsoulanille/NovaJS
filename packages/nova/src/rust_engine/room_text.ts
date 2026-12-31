@@ -89,10 +89,20 @@ function debrisPicture(world: World, entity: Entity) {
     return animationRef(world, animation);
 }
 
+/** The röids that the rocks and the boxes adrift of a snapshot are of. */
+function asteroidsIn({ entities }: WireWorldSnapshot): string[] {
+    return entities.flatMap(({ components }) => {
+        const of = (name: string) => (components.find(([its]) => its === name)?.[1] as { id?: string } | undefined)?.id;
+        const boxes = components.some(([name]) => name === DebrisComponent.name);
+        return [of(AsteroidComponent.name), boxes ? of(AnimationComponent.name) : undefined]
+            .filter(id => id !== undefined);
+    });
+}
+
 /** Every röid the room can hold: its field's types and those of the rocks
  * and boxes in it, and of what they break into. */
-function asteroidTypes(world: World, gameData: SimulationGameDataInterface) {
-    const queue: string[] = [];
+function asteroidTypes(world: World, gameData: SimulationGameDataInterface, more: string[] = []) {
+    const queue: string[] = [...more];
     for (const entity of world.entities.values()) {
         queue.push(...entity.components.get(AsteroidFieldComponent)?.types ?? []);
         const rock = entity.components.get(AsteroidComponent);
@@ -232,6 +242,23 @@ export async function makeRoom(world: World, { name, baseline }: RoomOptions = {
             missileGuidance: resource(world, MissileGuidanceResource).mode,
         },
     };
+}
+
+/**
+ * What makes a snapshot of the system of `world` into a room, for who keeps
+ * `world` as makeSystem made it and restores no snapshot on it: the same room
+ * as makeRoom's of a world that has. The röids of the snapshot must be staged
+ * (loadWireSnapshotGameData).
+ */
+export async function baselineRooms(world: World): Promise<(baseline: RoomBaseline) => EngineRoom> {
+    const gameData = resource(world, SimulationGameDataResource);
+    const none: RoomBaseline = { tick: 0, entities: [], singleton: [], resources: [] };
+    const room = await makeRoom(world, { baseline: none });
+    return baseline => ({
+        ...room, baseline,
+        encounters: { ...room['encounters'] as object,
+            asteroids: asteroidTypes(world, gameData, asteroidsIn(baseline)) },
+    });
 }
 
 /** The text of a room for the tables of that `dataId`. */

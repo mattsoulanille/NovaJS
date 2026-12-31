@@ -53,6 +53,21 @@ pub fn encoded_entity(w: &World, data: &Data, uuid: &str) -> String {
     })
 }
 
+/// All of the above at once, for the host to keep: `[[uuid, stamps, entity], ..]`, `entity` in its wire form if it has a stamp,
+/// else `null`. (What a host may still ask when the engine itself has broken down.)
+pub fn answers(w: &World, data: &Data) -> String {
+    let row = |v: View, uuid: String| {
+        let theirs: Vec<String> = stamps(&v).into_iter().flatten().map(json_str).collect();
+        let mut r = Rec::default();
+        if !theirs.is_empty() {
+            r.encoded(&v, &[]);
+        }
+        format!("[{},{},{}]", json_str(&uuid), list(theirs.iter().cloned()), if theirs.is_empty() { "null".into() } else { r.json(data) })
+    };
+    list(w.live().map(|e| row(View { uuid: Some(e.uuid), ..View::entity(w, data, &e.c) }, data.format_uuid(e.uuid)))
+        .chain(data.static_entities.iter().map(|s| row(View::stat(data, s), s.uuid.clone()))))
+}
+
 /// `entityCount`.
 pub fn entity_count(w: &World, data: &Data) -> usize {
     w.live().count() + data.static_entities.len()

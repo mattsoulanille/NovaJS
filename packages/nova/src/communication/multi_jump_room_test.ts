@@ -28,6 +28,7 @@ import { RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { InputRecord } from './simulation_input.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
+import { newHost } from './host_for_specs.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 
@@ -87,7 +88,7 @@ describe('a multi-jump across rooms', () => {
         const world = await makeSystem(systemId, gameData, 'worker',
             { npcs: false });
         world.resources.set(CommunicatorResource, comms.get(peer)!);
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const client = new SimulationBridgeClient(host,
             world.resources.get(SerializerResource)!);
         const finishJumps: FinishJump[] = [];
@@ -122,21 +123,26 @@ describe('a multi-jump across rooms', () => {
         return room;
     }
 
-    async function makePlayerShip(peer: string, multiJump: number) {
+    // The synthetic set has no ModType 32 oütf, so one is added under an id
+    // nothing else asks for (the shared cache's other entries are untouched),
+    // before there is a room: the Rust engine's tables are made with the first
+    // one's host. The outfit state rides the insertion record, so every peer
+    // and the archive derive the same physics from it.
+    beforeAll(async () => {
+        const gameData = await getSyntheticGameData();
+        const base = getDefaultOutfitData();
+        const outfit: OutfitData = {
+            ...base, id: MULTI_JUMP_OUTFIT, name: 'Test Multi-Jump Drive',
+            physics: { ...base.physics, multiJump: 2 },
+        };
+        gameData.data.Outfit.gotten[MULTI_JUMP_OUTFIT] = outfit;
+        (await gameData.ids).Outfit.push(MULTI_JUMP_OUTFIT);
+    });
+
+    async function makePlayerShip(peer: string, multiJump: boolean) {
         const gameData = await getSyntheticGameData();
         const ship = makeShip(await gameData.data.Ship.get(SYNTHETIC.ships.skiff));
-        if (multiJump > 0) {
-            // The synthetic set has no ModType 32 oütf, so one is added
-            // under an id nothing else asks for (the shared cache's other
-            // entries are untouched). The outfit state rides the insertion
-            // record, so every peer and the archive derive the same
-            // physics from it.
-            const base = getDefaultOutfitData();
-            const outfit: OutfitData = {
-                ...base, id: MULTI_JUMP_OUTFIT, name: 'Test Multi-Jump Drive',
-                physics: { ...base.physics, multiJump },
-            };
-            gameData.data.Outfit.gotten[MULTI_JUMP_OUTFIT] = outfit;
+        if (multiJump) {
             const outfits = new Map(ship.components.get(OutfitsStateComponent));
             outfits.set(MULTI_JUMP_OUTFIT, { count: 1 });
             ship.components.set(OutfitsStateComponent, outfits);
@@ -154,14 +160,14 @@ describe('a multi-jump across rooms', () => {
             // The bystander, sitting in the system on the route.
             const passedThrough = await makeRoom(SYNTHETIC.systems.kestrel,
                 BYSTANDER);
-            const bystanderShip = await makePlayerShip(BYSTANDER, 0);
+            const bystanderShip = await makePlayerShip(BYSTANDER, false);
             await completeEntity(passedThrough.world, bystanderShip);
             await passedThrough.client.addEntity(SHIP_B, bystanderShip);
             await passedThrough.step(5);
 
             const origin = await makeRoom(SYNTHETIC.systems.thessaly,
                 TRAVELLER);
-            const traveller = await makePlayerShip(TRAVELLER, 2);
+            const traveller = await makePlayerShip(TRAVELLER, true);
             await completeEntity(origin.world, traveller);
             await origin.client.addEntity(SHIP_A, traveller);
             await origin.step(5);

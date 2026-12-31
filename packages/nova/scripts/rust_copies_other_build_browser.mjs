@@ -1,5 +1,5 @@
 /**
- * The copies from before the Rust engine (client/rust_copies.ts) in the pilot
+ * The copies from before sessions on the Rust engine (client/rust_copies.ts) in the pilot
  * store of a build that knows nothing of them, on the same origin and in the
  * same browser profile: headless Chrome, made-up data and pilots.
  *
@@ -12,8 +12,8 @@
  *     the first pilot and saves; stale saves of an old tab give it more
  *     backups than it keeps, and a contested copy that it offers and puts
  *     back; it deletes the second pilot. The first's copies stay as they are.
- *  3. THIS BUILD again: the pilot was saved by another, so the latest copy is
- *     made anew; the first is brought back.
+ *  3. THIS BUILD again: the pilot was saved by another, so one more copy is
+ *     made, beside the two; the first is brought back.
  *  4. THE OTHER deletes the first pilot, and nothing of it is left; the one
  *     that was brought back flies.
  *
@@ -116,7 +116,7 @@ try {
     // 2.
     await start(OTHER);
     page = await open();
-    check(!(await page.content()).includes('before Rust') && (await pilots(page)).length === 2,
+    check(!(await page.content()).includes('Rust engine') && (await pilots(page)).length === 2,
         'the other build: two pilots, and it knows of no copies');
     await dialog(page, first.id);
     await picture(page, 'other_build_list');
@@ -171,11 +171,11 @@ try {
     await onRust(page);
     await fly(page, first);
     values = await records(page);
-    const [firstKey, latestKey] = Object.keys(copiesOf(values, first.saveKey)).sort();
-    check(Object.keys(copiesOf(values, first.saveKey)).length === 2 && values[firstKey] === made[firstKey]
-        && made[latestKey] === undefined
+    const [firstKey, laterKey, latestKey] = Object.keys(copiesOf(values, first.saveKey)).sort();
+    check(Object.keys(copiesOf(values, first.saveKey)).length === 3 && values[firstKey] === made[firstKey]
+        && values[laterKey] === made[laterKey] && made[laterKey] && made[latestKey] === undefined
         && JSON.parse(JSON.parse(values[latestKey]).save).data.credits === JSON.parse(restored[first.saveKey]).data.credits,
-    'this build again: the first copy is as it was, and the latest has what the other build left');
+    'this build again: the two copies are as they were, and a third has what the other build left');
     await dialog(page, first.id);
     await picture(page, 'both_offered');
     await page.click('[data-testid=open-pilot-bring-back]');
