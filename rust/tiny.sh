@@ -263,6 +263,7 @@ moved_room() {
 }
 tests() {
   NOVA_TINY_LISTS=1 CARGO_TARGET_DIR="$TINY" cargo test --release -j $((JOBS / 3 + 1)) -p sim -p bridge --features sim/tiny_lists > "$OUT/tests" 2>&1 \
+    && CARGO_TARGET_DIR="$TINY" cargo test --release -j $((JOBS / 3 + 1)) -p sim_wasm --features bridge >> "$OUT/tests" 2>&1 \
     && echo "tests ok" || echo "tests FAILED ($OUT/tests)"
 }
 export -f one random_room hulled with_all always soak tests harness wasm_refusals weapon_refusals moved_room display_texts first_run kept_engine odd_data many_pilots
