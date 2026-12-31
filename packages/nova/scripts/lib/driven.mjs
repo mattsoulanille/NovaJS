@@ -249,6 +249,15 @@ const CORES = real => `
         return { makeCore: options => {
             const core = engine.makeCore(options);
             const rust = core.rust ?? core;
+            // The comparison begins another part of its history: how long that took.
+            const partHistory = core.partHistory?.bind(core);
+            if (partHistory) {
+                core.partHistory = () => {
+                    const last = core.parts.at(-1), from = performance.now();
+                    partHistory();
+                    if (core.parts.at(-1) !== last) { self.driven.tell({ part: core.parts.at(-1).from, ms: performance.now() - from, at: Date.now() }); }
+                };
+            }
             const { calls } = rust, { exports } = calls;
             self.driven.memory = exports.memory;
             let fired = false;
