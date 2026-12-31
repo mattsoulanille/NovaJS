@@ -324,7 +324,7 @@ function census(from = 0) {
 }
 
 async function replay(file, start, name) {
-    const room = readRoom(file), T0 = start?.tick ?? 1, END = room.endTick;
+    const room = readRoom(file), T0 = start?.tick ?? 0, END = room.endTick;
     gameData = await useData(room.patches, room.set);
     byHand.clear();
     const out = { room: path.basename(file), label: room.label, system: room.room, from: start ? `baseline ${T0}` : 'genesis', ticks: END - T0, reasons: [], first: undefined };
@@ -352,7 +352,7 @@ async function replay(file, start, name) {
         if (t >= T0) truth[t - T0] = hashSimulationState(w).hash;
         if (room.hashes[t] !== undefined && truth[t - T0] !== undefined && room.hashes[t] !== truth[t - T0]) wrong ??= t;
     };
-    if (start) hashAll(world, T0);
+    hashAll(world, T0);
     play(world, by, END, (w, t) => { hashAll(w, t); counts.step(w, by.get(t)); if (t % 5 === 0) counts.look(w); }, [], told, leftOut);
     out.checked = Object.keys(room.hashes).filter(t => t >= T0 && t <= END).length;
     out.counts = counts.count;

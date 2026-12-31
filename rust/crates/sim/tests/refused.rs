@@ -1229,6 +1229,41 @@ fn a_baseline_and_a_genesis() {
     }
 }
 
+/// The first step gives a stellar its clock, its picture and the state of its guns, whichever of them it is without.
+#[test]
+fn a_stellar_that_nobody_has_stepped() {
+    let g = fixture::good("pilot_derelicts");
+    let planet = g.bundle["statics"].as_array().unwrap().iter().position(|s| s["components"]["PlanetData"].is_object()).unwrap();
+    let digests = |gone: &[&str]| {
+        let mut b = g.bundle.clone();
+        for k in gone { b["statics"][planet]["components"].as_object_mut().unwrap().remove(*k).unwrap(); }
+        let mut s = load_bundle(&b.to_string()).unwrap();
+        let before = sim::digest::digest(&s.world, &s.data);
+        sim::step_raw(&mut s.world, &s.data);
+        assert!(s.world.entities.iter().all(|e| e.c.create_time.is_some()));
+        (before, sim::digest::digest(&s.world, &s.data))
+    };
+    let whole = digests(&[]);
+    let (before, after) = digests(&["AnimationComponent"]);
+    assert!(before != whole.0 && after == whole.1);
+    // (Its clock is another then: that of this step.)
+    let (before, after) = digests(&["ProjectileFireTime"]);
+    assert!(before != whole.0 && after != whole.1);
+    assert_eq!(digests(&["AnimationComponent", "ProjectileFireTime"]).1, after);
+    // An armed one has no WeaponsComponent before that step, which no digest tells.
+    let mut b = fixture::good("player_tribute").bundle.clone();
+    let armed = |b: &mut serde_json::Value| b["statics"].as_array_mut().unwrap().iter_mut().filter(|s| s["components"]["WeaponsStateComponent"].is_array()).map(|s| {
+        for k in ["AnimationComponent", "ProjectileFireTime", "WeaponsComponent"] { s["components"].as_object_mut().unwrap().remove(k).unwrap(); }
+    }).count();
+    assert!(armed(&mut b) > 0);
+    let mut s = load_bundle(&b.to_string()).unwrap();
+    let guns = |w: &sim::world::World| w.entities.iter().filter(|e| e.c.ship.is_none()).filter_map(|e| e.c.parts).map(|h| w.ship_parts.get(h).weapons_local.is_some()).collect::<Vec<_>>();
+    let before = guns(&s.world);
+    assert!(!before.is_empty() && before.iter().all(|g| !g), "{before:?}");
+    sim::step_raw(&mut s.world, &s.data);
+    assert!(guns(&s.world).iter().all(|g| *g));
+}
+
 /// The whole bundle, or what the load takes apart of it, is a text, a number, a flag, null or a list: refused, as anything else that is wrong. (An index into a
 /// `&mut Value` that is no object is a panic.) So of a dump, which has a genesis.
 #[test]

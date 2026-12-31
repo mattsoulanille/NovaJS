@@ -2,7 +2,7 @@
 // A scene as a recorded room, for replay_rooms.mjs: node ts_harness/scene_room.mjs <scene.json> <out.room> [--seed N] [--count 3] [--at 5,90] [--ids N] [--bundle <file>]
 // TS plays the scene with all systems, whatever slice it is of, by its records alone (a puppet stands still), and gives its digest of every tick
 // and what a late joiner gets, in the bytes of the game's own codec: at `--count` ticks drawn from the seed and the scene's name, or `--at` these.
-// Ticks are those of the room's clock: the scene's genesis is 1.
+// Ticks are those of the room's clock: the scene's genesis is 1, and 0 of one that is `fresh` (scene_world.mjs unstepped).
 // --at ships: right after the first input of each kind that brings a ship, takes one away or changes one (`changes`), and right before it.
 // --at flying: at each moment of flying.mjs that the scene has (a shot launched, about to hit, its firer gone ...), one of the ticks that have it, drawn from the seed; `moments` in the room says which.
 //   TS plays the scene once more for that, first.
@@ -28,7 +28,7 @@ const { SnapshotPoliciesResource, wireSnapshotWorld } = await import('nova_ecs/p
 const { IdFactoryResource } = await import('nova/dist/src/nova_plugin/core/index.js');
 const { TimeResource } = await import('nova_ecs/plugins/time_plugin');
 const { stellarTakesDemands } = await import('nova/dist/src/nova_plugin/travel/index.js');
-const { buildSceneWorld, copyOf, makeBundle, planetsOf, SLICES, writeBundle } = await import('./scene_world.mjs');
+const { buildSceneWorld, copyOf, makeBundle, planetsOf, SLICES, unstepped, writeBundle } = await import('./scene_world.mjs');
 const { crossed } = await import('./wire_baseline.mjs');
 const { withoutDropped } = await import('./dropped.mjs');
 const { readScene } = await import('./visitors.mjs');
@@ -69,9 +69,9 @@ async function build(data) {
     return { world, gameData };
 }
 const { world, gameData } = await build();
-// (A record of tick index t is applied in the step from t + 1 to t + 2.)
-const records = (inputs.records ?? []).map(r => ({ ...r, tick: r.tick + 2 })), end = inputs.frames.length + 1, hashes = {}, baselines = [];
-const ticks = PARTS ? new Set() : new Set(AT ?? Array.from({ length: COUNT }, (_, k) => 1 + Math.floor(draw(name, k) * (end - 1))));
+// (A record of tick index t is applied in the step from t + 1 to t + 2, where the room begins at 1.)
+const B = unstepped(scene) ? 0 : 1, records = (inputs.records ?? []).map(r => ({ ...r, tick: r.tick + B + 1 })), end = inputs.frames.length + B, hashes = {}, baselines = [];
+const ticks = PARTS ? new Set() : new Set(AT ?? Array.from({ length: COUNT }, (_, k) => B + Math.floor(draw(name, k) * (end - B))));
 /** What an input does to ships: its kind, and which of these it carries; undefined if it does nothing to them. */
 function changes(input) {
     const has = (v, k) => typeof v === 'object' && v !== null && (k in v && (typeof v[k] !== 'object' || v[k] !== null && Object.keys(v[k]).length > 0) || Object.values(v).some(x => has(x, k)));
@@ -80,7 +80,7 @@ function changes(input) {
 }
 if (WHEN === 'ships' && !PARTS) {
     const met = new Set();
-    for (const r of records) for (const what of r.inputs.map(changes)) if (what && !met.has(what) && r.tick <= end) { met.add(what); for (const t of [r.tick - 1, r.tick]) if (t > 0 && t < end) ticks.add(t); }
+    for (const r of records) for (const what of r.inputs.map(changes)) if (what && !met.has(what) && r.tick <= end) { met.add(what); for (const t of [r.tick - 1, r.tick]) if (t >= B && t < end) ticks.add(t); }
     say(`${name}: ${[...met].join(', ') || 'no ship comes, goes or changes by an input'}`);
 }
 /** The world after its next tick, with the records of that. */
@@ -94,8 +94,8 @@ const frame = () => world.resources.get(TimeResource).frame;
 const moments = {};
 if (WHEN === 'flying' && !PARTS) {
     const { MOMENTS, Moments } = await import('./flying.mjs'), { world: first } = await build(gameData), at = new Map();
-    const watch = new Moments(first, (t, what) => { if (t > 0 && t < end) at.set(what, (at.get(what) ?? new Set()).add(t)); });
-    for (let t = 1; t < end; t++) { watch.look(t); goOn(first); }
+    const watch = new Moments(first, (t, what) => { if (t >= B && t < end) at.set(what, (at.get(what) ?? new Set()).add(t)); });
+    for (let t = B; t < end; t++) { watch.look(t); goOn(first); }
     for (const what of at.keys()) if (!MOMENTS.includes(what)) throw new Error(`flying.mjs says ${what}, which is none of MOMENTS`);
     // (The rare ones first; a tick that is taken already will do for the others.)
     for (const [what, there] of [...at].sort((a, b) => a[1].size - b[1].size)) {
@@ -107,15 +107,15 @@ if (WHEN === 'flying' && !PARTS) {
 if (WHEN === 'births' && !PARTS) {
     const { world: first } = await build(gameData), ships = [], others = [];
     let before = new Set(first.entities.keys());
-    for (let t = 1; t < end; t++) {
+    for (let t = B; t < end; t++) {
         const born = [...first.entities].filter(([u]) => !before.has(u)), ship = born.some(([, e]) => [...e.components.keys()].some(c => c.name === 'Ship'));
-        if (born.length && t > 1) (ship ? ships : others).push(t);
+        if (born.length && t > B) (ship ? ships : others).push(t);
         before = new Set(first.entities.keys());
         goOn(first);
     }
     for (const [what, l] of [['ship', ships], ['other', others]]) for (let k = 0; k < COUNT && l.length; k++) ticks.add(l[Math.floor(draw(`${name} born ${what}`, k) * l.length)]);
 }
-if (frame() !== 1) throw new Error(`the scene starts at tick ${frame()}`);
+if (frame() !== B) throw new Error(`the scene starts at tick ${frame()}`);
 // (A puppet is no ship that TS makes: it has neither NpcComponent nor ControlledBy.)
 const spobs = PARTS ? await planetsOf(world, gameData) : undefined;
 // (What is born in a tick lacks what the next one gives it: so that one is looked at too.)
@@ -152,7 +152,7 @@ for (;;) {
             writeBundle(BUNDLE, bundle);
         }
     }
-    if (t > 1 && !PARTS) hashes[t] = hashSimulationState(world).hash;
+    if (t > B && !PARTS) hashes[t] = hashSimulationState(world).hash;
     if (t === end) break;
     goOn(world);
 }
@@ -165,10 +165,10 @@ if (PARTS) {
     fs.writeFileSync(PARTS, JSON.stringify({ ticks: news, known: [...new Set([...codecs.flatMap(k => [k.name, ...knownTo(k.name, k.codec)]),
         ...Object.entries(shapes).flatMap(([name, v]) => [name, ...fields(v).map(f => `.${name}.${f}`)])])].sort() }));
 }
-else fs.writeFileSync(OUT, v8.serialize({ label: 'scene', scene: name, tables: shipsOf(scene.spawner), room: scene.system, endTick: end, records, hashes, baselines, moments, refusals: [], patches: scene.patches,
+else fs.writeFileSync(OUT, v8.serialize({ label: 'scene', scene: name, ...(process.env.NOVA_LOCAL_DATA ? { set: process.env.NOVA_LOCAL_DATA } : {}), tables: shipsOf(scene.spawner), room: scene.system, endTick: end, records, hashes, baselines, moments, refusals: [], patches: scene.patches,
     // (What TS leaves out as well, and does not always say: dropped.mjs.)
     // (`input` counts those before it that are taken out of the record.)
-    left_out: (inputs.dropped ?? []).filter(d => d.ts).map(d => ({ ...d, tick: d.tick + 2,
+    left_out: (inputs.dropped ?? []).filter(d => d.ts).map(d => ({ ...d, tick: d.tick + B + 1,
         input: d.input - inputs.dropped.filter(o => !o.ts && o.tick === d.tick && o.peer === d.peer && o.seq === d.seq && o.input < d.input).length })) }));
 say(`${name}: ${end} ticks, baselines of ${baselines.map(b => b.tick).join(', ')}`);
 process.exit(0);

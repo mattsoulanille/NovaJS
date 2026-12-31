@@ -431,6 +431,11 @@ Also blocking:
 - **One refused input costs a tick**, the first item of the next section.
 - The client's and the server's part: "Switch-over work in `packages/`".
 
+**A room that nobody has stepped** (2026-12-30). A session's first input is of tick 1, on the state of tick 0. All of the above began after one step of TS, which the harness made; the engine refused the world before it, and with an armed stellar the baseline of
+tick 0 too. Now it takes both, as they are: what the first step gives is absent until that step, in the digest too. The ships' part of it was there already, for ships that come in; the providers of the room's own things' clocks
+and pictures too; new is that the load asks for neither, nor for the guns' state of an armed stellar. `scene_world.mjs` makes such a room of a scene with `fresh: true`, and with `natural: true` one with the traffic of `makeSystem`; FRESH=1 makes one of every scene of the last stage that
+can be. `session_rooms.mjs` plays every system so, by its log alone and from the baselines of ticks 0 and 1 (`--once`: more quickly, for hundreds of systems); `many_pilots.mjs --session` does it with many pilots. Scenes `tick0_session`, `tick0_stellars`, `tick0_aboard`; plants 639 to 645.
+
 Group 2 is not done before recorded sessions of real play replay equal to TS, or stop at a refusal that is listed here.
 
 ## The final test on recorded real play (2026-12-29)

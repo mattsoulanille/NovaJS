@@ -35,7 +35,8 @@ fs.mkdirSync(DIR, { recursive: true });
 const rows = [], problems = [], together = [], still = [], few = [], met = new Map();
 const letPass = new LetPass();
 let inFlight = 0;
-const tickOf = r => Number(r.from.match(/\d+/)[0]);
+// (`genesis`: the room by its log alone, where a scene is what `makeSystem` makes and no more: `natural`.)
+const tickOf = r => Number(r.from.match(/\d+/)?.[0] ?? 0);
 let could = 0, joiners = 0, shown = 0, texts = 0, followed = 0, toFollow = 0;
 await pool(JOBS, SCENES.map(scene => ({ go: async () => {
     const name = path.basename(scene, '.json'), room = path.join(DIR, `${name}.room`), scratch = path.join(DIR, name);
@@ -43,7 +44,7 @@ await pool(JOBS, SCENES.map(scene => ({ go: async () => {
     const made = await run('node', [tool('scene_room.mjs'), scene, room, '--seed', SEED, '--count', COUNT, ...(AT ? ['--at', AT] : []), ...(IDS ? ['--ids', IDS] : [])]).done;
     if (['ships', 'flying', 'births'].includes(AT) && /baselines of \s*$/.test(made.text.trimEnd() + ' ')) { console.error(made.text.trim()); return; }
     if (made.code !== 0) { problems.push(`${name}: TS makes no room of it: ${made.text.trim().slice(-400)}`); return; }
-    const { code, text } = await run('node', [tool('replay_rooms.mjs'), NATIVE, scratch, '--baselines', 'all', '--no-genesis', '--keep', room]).done;
+    const { code, text } = await run('node', [tool('replay_rooms.mjs'), NATIVE, scratch, '--baselines', 'all', ...(JSON.parse(fs.readFileSync(scene)).natural ? [] : ['--no-genesis']), '--keep', room]).done;
     const here = text.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
     rows.push(...here);
     if (code !== 0 || !here.length) problems.push(`the replay of ${name} broke off (${code}): ${text.slice(-300)}`);
@@ -56,13 +57,15 @@ await pool(JOBS, SCENES.map(scene => ({ go: async () => {
     if (all.length && !LOAD_ONLY) {
         const { code, text } = await run('node', [tool('apart.mjs'), NATIVE, WASM, ...all]).done;
         if (code !== 0) problems.push(`the joiners of ${name} on one set of tables: ${text.trim().slice(-600)}`);
-        joiners += all.length / 2;
-        const told = NO_DISPLAY ? undefined : await run('node', [tool('display_texts.mjs'), '--any', WASM, ...all.filter((_, k) => k % 2 === 0)]).done;
+        // (Nobody was sent the room that begins by its log: there is no baseline to hold the display against.)
+        const sent = here.filter(r => r.base && r.from !== 'genesis').map(r => `${r.base}.bundle.json`);
+        joiners += sent.length;
+        const told = NO_DISPLAY || !sent.length ? undefined : await run('node', [tool('display_texts.mjs'), '--any', WASM, ...sent]).done;
         const [, n, t] = told?.text.match(/OK: (\d+) rooms, \d+ values and (\d+) texts/) ?? [];
         if (told?.code === 0) { shown += +n; texts += +t; } else if (told) problems.push(`what the display is told of the joiners of ${name}: ${told.text.trim().slice(0, 600)}`);
     }
     // (Those that nothing was taken out of are of one room.)
-    const whole = here.filter(r => r.base && r.first === 'matched');
+    const whole = here.filter(r => r.base && r.first === 'matched' && r.from !== 'genesis');
     if (!LOAD_ONLY) could += here.filter(r => r.base).reduce((n, r) => n + (JSON.parse(fs.readFileSync(`${r.base}.inputs.json`, 'utf8')).records ?? []).length, 0);
     if (whole.length < 2) few.push(name);
     else if (!LOAD_ONLY) {

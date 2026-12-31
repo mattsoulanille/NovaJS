@@ -417,8 +417,9 @@ fn load_checked(b: &mut Value, data: &mut Data, wrong: &mut Vec<String>, dump: b
         crate::systems::bays::load(data);
         crate::systems::bays::check_genesis(&world, data)?;
     }
-    // (Who came in the tick of a baseline has what the next one gives them only then: `derive::provide_at` and the rest.)
-    let provided = |w: &World, data: &Data| (joins || dump).then(|| {
+    // (What came in the tick of a baseline has what the next one gives it only then: `derive::provide_at` and the rest. So has
+    // everything in a room that nobody has stepped, which is what a session's first input finds.)
+    let provided = |w: &World, data: &Data| (dump || data.stage.has_player()).then(|| {
         let mut w = w.clone();
         crate::systems::derive::complete(&mut w, data);
         w

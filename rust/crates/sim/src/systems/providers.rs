@@ -1,10 +1,10 @@
 //! TS `Provide` systems that complete entities missing a component
 //! (nova_ecs provide.ts: on a StepEvent a provider visits only entities
-//! WITHOUT its component). Ships are completed before genesis (the bundle is
-//! taken after the first TS step), and the slice never inserts ships mid-run,
-//! so most ship providers only assert (the ship-state ones are real ports:
-//! crate::systems::ship). CreateTimeProvider also provides to
-//! projectiles, which ARE inserted mid-run, so it is a real port.
+//! WITHOUT its component). A session begins with a world that nobody has
+//! stepped, and ships come in later: from the player stage on, `head_providers`
+//! gives all of it in the first step of each (a stellar's picture: travel.rs). The earlier stages get their
+//! rooms after a step of TS and insert no ship, so what is theirs alone
+//! here only asserts. A shot lacks its clock in every stage.
 //!
 //! The `update` re-derivations (a provider re-running when a watched
 //! component is reassigned) never trigger in the slice: nothing reassigns

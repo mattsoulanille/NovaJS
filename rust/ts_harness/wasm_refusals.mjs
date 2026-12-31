@@ -351,7 +351,8 @@ function badBaselines(fresh) {
         'one uuid twice': [bad(b => { b.genesis.entities.at(-1).uuid = b.genesis.entities.at(-2).uuid; }), /two entities/],
         'a stellar with what no stellar has': [bad(b => { b.statics.at(-1).components.RadarTime = 5; }), /RadarTime/],
         'an entity without its place': [bad(b => { b.order.pop(); }), /order/],
-        'the last without its shield': [bad(b => { delete last(b).Shield; }), /Shield/],
+        // (What the first step gives it, its shield for one, it may be without.)
+        'the last without its repair': [bad(b => { delete last(b).RepairComponent; }), /lacks Repair/],
         // (known::check_ships, the last check there is.)
         'a component of the last that nobody knows': [bad(b => { last(b).Dance = 1; }), /Dance/],
         ...badBaselines(fresh),

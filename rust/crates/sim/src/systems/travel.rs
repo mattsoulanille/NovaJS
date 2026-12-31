@@ -286,7 +286,7 @@ fn load_world_entity(s: &Value, b: &Value, w: &mut World, data: &mut Data)
             }
             "SingletonComponent" => g.singleton = Some(true),
             // PlanetAnimationProvider's: the planet's own spöb animation
-            // (hashed by reference, {owner: 'planet', id}).
+            // (hashed by reference, {owner: 'planet', id}). The first step gives it (`planet_providers`).
             "AnimationComponent" => anim = true,
             "NpcSpawner" => {
                 g.npc_spawner = Some(crate::systems::spawn::parse_spawner(v, b, uuid_s, data)?);
