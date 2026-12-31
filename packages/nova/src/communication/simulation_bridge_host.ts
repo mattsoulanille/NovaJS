@@ -2751,8 +2751,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * off the old room's names and clock, like the fleet that was in it.
      */
     private enterNewRoom() {
-        // (Its ids may be another ship's here.)
-        this.takenOut.clear();
+        // An id that a room makes may be another ship's here. Whatever has
+        // another kind of id is in the client's hands as before: the records
+        // that put it in and took it out again may both be on their way.
+        const systemId = this.world.resources.get(SystemIdResource);
+        for (const uuid of this.takenOut) {
+            if (systemId !== undefined && roomCouldMint(systemId, uuid)) {
+                this.takenOut.delete(uuid);
+            }
+        }
         this.pendingInputs = this.pendingInputs.map(input =>
             input.kind === 'addEntity' ? {
                 ...input, entity: this.fromOldRoom(input.entity),
