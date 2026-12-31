@@ -58,7 +58,7 @@ fn ship_name(data: &Data, ship: Option<u32>) -> &str {
 /// bounds each list of the bundle, but some tables gather from several. Only what the game data has: whatever
 /// pilots bring, one or all together, is numbered by u32s, and no count of it over the room refuses anything.
 fn check_numbering(data: &Data) -> Result<(), String> {
-    for (what, n) in [("wëaps", data.weapons.len()), ("oütfs", data.outfits.len()), ("shïps", data.ship_ids.len()),
+    for (what, n) in [("wëaps", data.weapons.len() - usize::from(data.missing_weapon.is_some())), ("oütfs", data.outfits.len()), ("shïps", data.ship_ids.len()),
         ("gövts", data.govts.len()),
         ("names", data.travel.names.len()), ("systems", data.systems.len()), ("përs", data.encounters.pers.len())] {
         over(what, n, crate::intake::MAX_LIST)?;

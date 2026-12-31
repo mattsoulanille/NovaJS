@@ -280,7 +280,7 @@ fn standoff_band(data: &Data, parts: &ShipParts, spill: &crate::spill::Spill, to
     let mut shortest_fixed = f64::INFINITY;
     let slots = parts.state_in(spill).unwrap_or(&[]);
     for s in slots {
-        let st = &data.weapon_reach[s.weapon as usize];
+        let st = data.reach_of(s);
         if s.count <= 0.0 || !npc::has_rounds(data, s, parts.outfits_in(spill)) {
             continue;
         }

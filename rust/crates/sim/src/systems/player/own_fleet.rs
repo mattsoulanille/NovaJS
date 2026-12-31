@@ -16,7 +16,7 @@ use crate::systems::npc::is_in_flock;
 use crate::systems::player_escorts::{self as pe, Deal, Marker, Provenance};
 use crate::systems::weapons::js_str_cmp;
 use crate::outbox;
-use crate::reused::PilotText;
+use crate::reused::{Id, PilotText};
 use crate::systems::reputation;
 use crate::systems::{combat, derive, missions, npc};
 use crate::world::{Uuid, World};
@@ -84,7 +84,7 @@ fn capture_bay(w: &World, data: &Data, i: usize, ship: u32) -> Option<u16> {
             .filter(|o| data.outfits[o.0 as usize].ammo_for.as_deref() == Some(id)).fold(0.0, |n, o| n + o.1);
         let deployed = w.kinds.ships.iter().filter(|&&k| {
             let c = &w.entities[k as usize].c;
-            c.source == Some(e.uuid) && escort_of(w, c).and_then(|s| s.bay_fighter).is_some_and(|b| b.bay == s.weapon)
+            c.source == Some(e.uuid) && escort_of(w, c).and_then(|s| s.bay_fighter).is_some_and(|b| b.bay == Id::Here(s.weapon))
         }).count() as f64;
         if bay.max_ammo > 0.0 && held + deployed >= bay.max_ammo * s.count {
             continue;
@@ -111,7 +111,7 @@ pub(super) fn board_own(w: &mut World, data: &Data, i: usize, ti: usize) -> bool
     let bay = tc.ship.filter(|_| board::capturable(data, tc)).and_then(|s| capture_bay(w, data, i, s));
     let (govt, hull) = (tc.govt, tc.ship);
     if let Some(bay) = bay {
-        if bays::refund_fighter_to_bay(w, data, i, &BayFighter { bay, ammo_outfit: None, launch_brake: false,
+        if bays::refund_fighter_to_bay(w, data, i, &BayFighter { bay: Id::Here(bay), ammo_outfit: None, launch_brake: false,
             launch_coast: None }) {
             npc::forget_hit_facts();
             board::match_velocity(w, i, ti);
@@ -290,6 +290,7 @@ fn captured_by(w: &mut World, data: &Data, ti: usize, me: Uuid, owner: Option<cr
     f.disowned = None;
     f.marker = Some(Marker { player: me, parent: Some(me), detached: None, provenance: Some(Provenance::Captured),
         deal: Deal::None });
+    let rounds: Vec<_> = rounds.into_iter().map(|(o, n)| (Id::Here(o), n)).collect();
     f.ammo_stock.get_or_insert_default().set(&rounds, &mut s.counts);
 }
 

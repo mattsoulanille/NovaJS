@@ -1,0 +1,176 @@
+{
+ "name": "arrive_repaired",
+ "_doc": "Missions stage. Pilots who come in disabled with all their armor and the trigger held, with so many guns that they could fire in their first step: TypeScript looks at the guns first, and repairs the ship later in that step (disabled_plugin.ts, repair from outside), so the first shot is a step late. One has a repair of its own that is due, one is below the threshold and stays disabled.",
+ "system": "nova:128",
+ "slice": "missions",
+ "ticks": 240,
+ "inputSeed": 5,
+ "ships": [],
+ "players": [
+  {
+   "uuid": "ann",
+   "shipId": "nova:129",
+   "x": -900,
+   "y": -900,
+   "rotation": 0.5,
+   "vx": 0,
+   "vy": 0,
+   "peerId": "p-ann",
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    }
+   }
+  }
+ ],
+ "npcs": [],
+ "arrivals": [
+  {
+   "uuid": "whole",
+   "shipId": "nova:129",
+   "rotation": 0.4,
+   "peerId": "p-whole",
+   "tick": 60,
+   "outfits": [
+    [
+     "nova:128",
+     300
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "WeaponsStateComponent": [
+     [
+      "nova:128",
+      {
+       "count": 300,
+       "firing": true,
+       "fireGroup": "primary",
+       "reach": 360
+      }
+     ]
+    ],
+    "DisabledComponent": {
+     "repairAt": null
+    }
+   },
+   "x": 2600,
+   "y": -1900,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "due",
+   "shipId": "nova:129",
+   "rotation": 0.4,
+   "peerId": "p-due",
+   "tick": 70,
+   "outfits": [
+    [
+     "nova:128",
+     300
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "WeaponsStateComponent": [
+     [
+      "nova:128",
+      {
+       "count": 300,
+       "firing": true,
+       "fireGroup": "primary",
+       "reach": 360
+      }
+     ]
+    ],
+    "DisabledComponent": {
+     "repairAt": 1
+    }
+   },
+   "x": 3500,
+   "y": -1900,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "low",
+   "shipId": "nova:129",
+   "rotation": 0.4,
+   "peerId": "p-low",
+   "tick": 80,
+   "outfits": [
+    [
+     "nova:128",
+     300
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "WeaponsStateComponent": [
+     [
+      "nova:128",
+      {
+       "count": 300,
+       "firing": true,
+       "fireGroup": "primary",
+       "reach": 360
+      }
+     ]
+    ],
+    "DisabledComponent": {
+     "repairAt": null
+    },
+    "Armor": {
+     "current": 5,
+     "recharge": 0,
+     "max": 300,
+     "min": 0
+    }
+   },
+   "x": 4400,
+   "y": -1900,
+   "vx": 0,
+   "vy": 0
+  },
+  {
+   "uuid": "sound",
+   "shipId": "nova:129",
+   "rotation": 0.4,
+   "peerId": "p-sound",
+   "tick": 90,
+   "outfits": [
+    [
+     "nova:128",
+     300
+    ]
+   ],
+   "pilot": {
+    "Credits": {
+     "credits": 900
+    },
+    "WeaponsStateComponent": [
+     [
+      "nova:128",
+      {
+       "count": 300,
+       "firing": true,
+       "fireGroup": "primary",
+       "reach": 360
+      }
+     ]
+    ]
+   },
+   "x": 5300,
+   "y": -1900,
+   "vx": 0,
+   "vy": 0
+  }
+ ]
+}

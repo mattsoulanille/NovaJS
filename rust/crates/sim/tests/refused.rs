@@ -73,7 +73,6 @@ fn what_no_client_sends() {
     let set = |name: &'static str, v: Value| move |e: &mut Value| *comp(e, name) = v.clone();
     for (says, change) in [
         ("has ShipData that is not its shïp's", &set("ShipData", json!({"id": "nova:130"})) as &dyn Fn(&mut Value)),
-        ("WeaponsState says of wëap nova:128 what the data do not", &set("WeaponsStateComponent", json!([["nova:128", {"count": 1, "firing": false, "fireGroup": "primary", "reach": 7}]]))),
         ("player zoes has DeathAIComponent", &set("ControlledBy", json!({"peerId": owner}))),
         ("ContrabandScanned", &set("ContrabandScanned", json!({"at": 5}))),
         ("TumbleAnimation", &set("TumbleAnimation", json!({"frameRate": 5, "phase": 0}))),
@@ -83,6 +82,37 @@ fn what_no_client_sends() {
     }
     // (But which wëaps it has, and how many of each, is as it was sent: an oütf that is its own rounds is gone with the last shot, and its wëap is not.)
     assert_eq!(of(&|e| { *comp(e, "WeaponsStateComponent") = json!([]); fixture::without(e, "OutfitsStateComponent") }), "");
+}
+
+/// What a save names and the data lack (the plug-in is gone, or has changed): the ship flies with it, as TS has it (`ts_harness/missing_ids.mjs`
+/// asks all that a client sends). Two things are refused still, and an escort's oütf by words that the player can use.
+#[test]
+fn what_the_data_lack() {
+    let g = fixture::good("drop_fleet");
+    let why = |name: &str, v: Value| {
+        let (mut inputs, mut s) = (g.inputs.clone(), load_bundle(&g.bundle.to_string()).unwrap());
+        let e = ship(&mut inputs, "zoes");
+        *comp(e, name) = v;
+        // (A fighter has both.)
+        if name == "BayFighterComponent" { *comp(e, "ReturnWhenTargetRemoved") = Value::Null; }
+        let log = InputLog::from_json(&inputs.to_string(), &mut s.data).unwrap();
+        let a = log.arrivals().find(|a| s.data.format_uuid(a.uuid) == "zoes").expect("decoded");
+        a.refused.clone().unwrap_or_default()
+    };
+    let old = comp(ship(&mut g.inputs.clone(), "zoes"), "PlayerEscort").clone();
+    let with = |k: &str, v: Value| { let mut m = old.clone(); m[k] = v; m };
+    let slot = |id: &str, reach: f64| json!([[id, {"count": 1, "firing": false, "fireGroup": "primary", "reach": reach}]]);
+    for (name, v) in [
+        ("WeaponsStateComponent", slot("gone:1", 7.0)), ("WeaponsStateComponent", slot("nova:128", 7.0)),
+        ("PlayerEscort", with("ammoStock", json!([["gone:1", 3]]))), ("PlayerEscort", with("deal", json!({"kind": "upgrade", "toShip": "gone:1"}))),
+        ("BayFighterComponent", json!({"bayWeaponId": "gone:1", "ammoOutfit": "gone:2"})),
+    ] {
+        assert_eq!(why(name, v.clone()), "", "{name}: {v}");
+    }
+    let outfit = why("OutfitsStateComponent", json!([["gone:1", {"count": 1}]]));
+    assert!(outfit.contains("gone:1") && outfit.starts_with("An escort carries an outfit that isn't in this game's data ("), "{outfit}");
+    let govt = why("GovtComponent", json!({"id": "gone:1"}));
+    assert!(govt.contains("gövt gone:1") && govt.starts_with("An escort belongs to a government that isn't in this game's data ("), "{govt}");
 }
 
 /// In TS the clocks of a ship's wëaps lie in the order they were first asked for, which need not be its WeaponsState's: each is its wëap's by name.
@@ -264,9 +294,9 @@ fn refused() -> Refusals {
             ("roomSpeed", json!({"kind": "roomSpeed", "speed": 3})),
             ("roomSeed", json!({"kind": "roomSeed", "seed": -1})),
             ("refuseMission", effects("shipChange", json!({"shipId": 128}))),
-            ("recordsDelta", effects("recordsDelta", json!([["nova:9999", 1]]))),
+            ("recordsDelta", effects("recordsDelta", json!([[9999, 1]]))),
             ("outfitsDelta", effects("outfitsDelta", json!([["nova:9999", 1]]))),
-            ("ranksGranted", effects("ranksGranted", json!(["nova:9999"]))),
+            ("ranksGranted", effects("ranksGranted", json!([9999]))),
             ("dateDelta", effects("dateDelta", json!(1e9))),
             ("no number the simulation", effects("creditsDelta", json!(1e300))),
             // (Names are interned on the way to finding out.)

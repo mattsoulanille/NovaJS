@@ -918,9 +918,11 @@ pub(crate) fn first_step_of_a_departure(w: &mut World, data: &Data, i: usize) ->
 }
 
 /// The ship at `i` goes on in a step with the jump that it came with: that jump then (none: it is over). What it flies by is made anew, and the end of a jump takes its fuel.
-/// For `derive_check`.
+/// One whose armor is too low is disabled first, as in every step, and its jump ends with that. For `derive_check`.
 pub(crate) fn first_step_of_a_jump(w: &mut World, data: &Data, i: usize) -> Option<Jump> {
     let time = w.time;
+    combat::ship_disable_at(w, data, i);
+    jump_disable_cancel_system(w);
     jump_sequence_at(w, data, time, i);
     effective_movement_physics_at(w, time, i);
     w.group::<TravelState>(&w.entities[i].c).and_then(|t| t.jump)

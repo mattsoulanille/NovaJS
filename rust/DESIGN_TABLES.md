@@ -42,7 +42,7 @@ A second room beside a running one has all of that again. `Data::game_data`, the
 ### 3.2 `GameTables` (shared)
 
 - **Shïps:** `ship_ids`, `ship_names`, `ship_turn_rates`, `ship_blind_spots`, `ship_mass`, `ship_death_delay`, `ship_disable_fraction`, `ship_ai`, `ship_shield_image`, `ship_pd_vulnerable`, `ship_look`, `ship_state`, `ship_stock`, `hull_support`, `stock_support`. From `escorts`: `ship_frame_width`, `runs_away`, `escort_types`, `deal_ships`, `upgrades`. From `player`: `ship_contribute`, `fold_rate`, `cant_be_hailed`, `board.hulls`.
-- **Wëaps:** `weapons`, `weapon_reach`, `npc_fire_reach`, `weapon_ammo_outfits`, `any_exclusive`, `player.weapons`, `escorts.bays` (the fighters), and from `encounters` `asteroid_miner` and `pass_over_asteroids`.
+- **Wëaps:** `weapons`, `missing_weapon` (the row of those that a save names and the data lack), `weapon_ammo_outfits`, `any_exclusive`, `player.weapons`, `escorts.bays` (the fighters), and from `encounters` `asteroid_miner` and `pass_over_asteroids`.
 - **Oütfs:** `outfits`, `outfit_ship`, `outfit_support`, `player.outfits`, `outfit_contribute`, `bombs`, `encounters.mining_scoop`, `law.outfit_scan`, `law.outfit_scrambles`.
 - **Gövts:** `govts`, `govt_allied`, `govt_disp`, `hail_govts`, `law.govts`.
 - **The galaxy:** `player.systems`, with each one's `planets` and `avgShips`; `law.systems`, with their links and places; `law.ranks`; `law.junk`.
@@ -62,7 +62,7 @@ A second room beside a running one has all of that again. `Data::game_data`, the
 | Table | What the data put in | What a room or its records add |
 |---|---|---|
 | `animations` (exit points) | one for each different set of a shïp | an entity whose picture has others |
-| `weapon_state_statics` | every combination of supply of every wëap | a WeaponState that says something else |
+| `weapon_state_statics` | every combination of supply of every wëap | a WeaponState that says something else (freed when no ship has it) |
 | `cargo_keys` | the jünks and the six commodities | röids' yields, missions' cargo, what a pilot holds |
 
 `any_bombs` starts from the data's as well, for a pilot can turn it on.
@@ -210,7 +210,7 @@ Not in this design: `game_data` could shrink to shïps and wëaps, once the few 
 **Plants:**
 
 - a room numbers a jünk anew instead of taking the copy;
-- the copy of `weapon_state_statics` is taken before the last wëap;
+- the copy of `weapon_state_statics` lacks the first of them;
 - `dataId` is not compared;
 - a text without a `dataId` is taken, and "neither has one" counts as equal; the same with an empty one;
 - a refused `load_tables` leaves its half behind as the current tables;

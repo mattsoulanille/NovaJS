@@ -18,10 +18,12 @@ const comes = records.map(x => {
     return l.last = Math.min(x.tick + MAX, Math.max(l.last, x.tick + (x.tick < l.stall ? l.stall - x.tick : l.lag)));
 });
 const b = await engine([]), slots = Array(RING).fill(-1), jumble = records.map((_, i) => seed % 2 ? rand() : -i);
-// (Those of one peer and one tick without a seq, the relay's own, keep their order: they have no other, simulation_input.ts `applyInputRecords`.)
-for (const same of Map.groupBy(records.keys(), i => records[i].seq === undefined ? `${records[i].tick} ${records[i].peerId}` : i).values()) { const drawn = same.map(i => jumble[i]).sort((x, y) => x - y); same.forEach((i, k) => { jumble[i] = drawn[k]; }); }
+let ties = 0; // (how often there are such)
+// (Records of one tick that `applyInputRecords` cannot tell apart, of one peer and one seq, apply in the order of the log: another order is another game, in TS too. The relay sends
+//  its log to everybody in one order, so those keep theirs: the relay's own, which have no seq, and what a scene gives the server.)
+for (const same of Map.groupBy(records.keys(), i => JSON.stringify([records[i].tick, records[i].peerId ?? '', records[i].seq ?? -1])).values()) { if (same.length > 1) ties++; const drawn = same.map(i => jumble[i]).sort((x, y) => x - y); same.forEach((i, k) => { jumble[i] = drawn[k]; }); }
 const order = records.map((_, i) => i).sort((x, y) => comes[x] - comes[y] || jumble[x] - jumble[y]);
-const n = { rollbacks: 0, overlapped: 0, several: 0, looks: 0, partial: 0, ties: 0 }, bySeveral = [];
+const n = { rollbacks: 0, overlapped: 0, several: 0, looks: 0, partial: 0, ties }, bySeveral = [];
 for (let now = 1; now < ticks + MAX; now++) { const f = records.filter((x, i) => comes[i] === now && x.tick < now); if (new Set(f.map(x => x.peerId)).size > 1 && new Set(f.map(x => x.tick)).size > 1) bySeveral.push(now); }
 const looks = new Set([ticks + MAX]);
 while (looks.size < Math.min(LOOKS, ticks / 2)) looks.add(bySeveral.length && rand() < 0.75 ? Math.min(bySeveral[int(0, bySeveral.length - 1)] + int(0, 1), ticks + MAX) : int(2, ticks));

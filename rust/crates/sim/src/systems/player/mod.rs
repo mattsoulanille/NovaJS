@@ -35,7 +35,7 @@ pub mod ship;
 pub mod world_input;
 
 use crate::flags::Flags;
-use crate::reused::{CallsNo, PeerNo, SpobNo, Table};
+use crate::reused::{CallsNo, Id, PeerNo, SpobNo, Table};
 use crate::components::*;
 use crate::data::{Data, Stage};
 use crate::events::Event;
@@ -198,9 +198,9 @@ pub struct Analog {
     pub throttle: Option<f64>,
 }
 
-/// TS `ActiveSecondaryWeapon.secondary` (null: none): a `Data::weapons` index.
+/// TS `ActiveSecondaryWeapon.secondary` (null: none): a wëap, which may be one that the data lack, or that the ship has no more.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ActiveSecondary(pub Option<u16>);
+pub struct ActiveSecondary(pub Option<Id>);
 
 /// ShipControlTick.held: the events held back to the step's end. Applied in
 /// order, so only each action's last state matters.
@@ -537,7 +537,7 @@ pub(crate) fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, 
         // ActiveSecondaryProvider: provided on its first step.
         None => None,
         Some(Value::Null) => Some(ActiveSecondary(None)),
-        Some(Value::String(id)) => Some(ActiveSecondary(data.named_weapon(&format!("{}'s ActiveSecondaryWeapon", name), id)?)),
+        Some(Value::String(id)) => Some(ActiveSecondary(Some(data.id(data.weapon_index(id), id)))),
         Some(other) => return Err(format!("{}: ActiveSecondaryWeapon {}", name, other)),
     };
     let marker = |n: &str| has(comps, n).then_some(true);

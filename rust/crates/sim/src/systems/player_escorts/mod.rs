@@ -19,7 +19,7 @@ pub mod leave;
 pub mod orders;
 pub mod pool;
 
-use crate::reused::PeerNo;
+use crate::reused::{Id, PeerNo};
 use crate::spill::{inline, List};
 use crate::components::*;
 use crate::data::Data;
@@ -56,12 +56,12 @@ pub enum Provenance {
 pub enum Deal {
     None,
     /// `toShip`: index into `GameTables::deal_ships`.
-    Upgrade(u16),
+    Upgrade(Id),
     Sale,
 }
 
 /// `PlayerEscort.ammoStock`: oütf indices and counts, in order.
-pub type AmmoStock = List<(u16, f64), { inline(16) }>;
+pub type AmmoStock = List<(Id, f64), { inline(16) }>;
 /// TS `EscortPayroll`: indices into `Data::ship_ids`, in the ids' order.
 pub type Payroll = List<u16, { inline(192) }>;
 
@@ -626,7 +626,8 @@ pub(crate) fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, 
             Some("sale") => Deal::Sale,
             Some("upgrade") => {
                 let to = v["deal"]["toShip"].as_str().ok_or("deal.toShip")?;
-                Deal::Upgrade(data.deal_ship(to).ok_or_else(|| format!("{}: its upgrade {} is no hull's here", name, to))?)
+                // (Of a game with more plug-ins it may be one that is not here. It is the spaceport that asks for it.)
+                Deal::Upgrade(data.id(data.deal_ship(to), to))
             },
             other => return bad(format!("PlayerEscort.deal {:?}", other)),
         };
@@ -643,12 +644,11 @@ pub(crate) fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, 
             deal,
         });
         if let Some(a) = v["ammoStock"].as_array() {
-            let stock = a.iter().filter_map(|x| {
-                let of = |id: &str| data.named_outfit(&format!("{}'s ammoStock", name), id);
-                let k = x[0].as_str().ok_or("ammoStock id".to_string()).and_then(of).transpose()?;
-                Some(k.and_then(|k| Ok((k, x[1].as_f64().ok_or("ammoStock count")?))))
+            let rounds = a.iter().map(|x| {
+                let id = x[0].as_str().ok_or("ammoStock id")?;
+                Ok((data.id(data.outfit_index(id), id), x[1].as_f64().ok_or("ammoStock count")?))
             }).collect::<Result<Vec<_>, String>>()?;
-            f.ammo_stock = Some(List::from_slice(&stock, &mut w.fleet.spill.counts));
+            f.ammo_stock = Some(List::from_slice(&rounds, &mut w.fleet.spill.counts));
         }
     }
     if let Some(v) = comps.get("EscortIdentity") {

@@ -3,8 +3,10 @@
 const LIST = [
     // (A room of the game is loaded with the last stage, `missions`, which has all of this; so there none of these passes. Nor does the last stage's own "unsupported in the missions stage".)
     ['the scene is of an earlier stage, which has not what the changed data ask for', ({ slice }) => slice !== 'missions', /unsupported in the (?!missions )\w+ stage: |^unsupported: world entity .* has component \w+, which none of the room's own things is loaded with$/],
+    // (The limits of PROGRESS.md: a constant each, which keep broken data from filling the room.)
+    ['more than 64 of a wëap from one oütf', () => true, /^(.*: )?unsupported: (6[5-9]|[7-9]\d|[1-9]\d{2,})(\.\d+)? of a wëap from one oütf, at most 64$/],
     // (novaparse gives a whole id or null, and a mask as a number: no data file brings these.)
-    ['a gövt whose name is empty', ({ empty }) => empty, /^(.*: |a spawn of )?unknown gövt $/],
+    ['a gövt whose name is empty', ({ empty }) => empty, /^(.*: |a spawn of )?unknown gövt $|: unknown gövt \)$/],
     ['a mask that is an empty text', ({ empty }) => empty, /^(.*: )?a mask ""$/],
 ];
 
@@ -40,6 +42,8 @@ if (process.argv[1] === import.meta.filename && process.argv.includes('--check')
         [true, thing, { slice: 'ai' }], [false, thing, { slice: 'missions' }], [false, `${stage}\nWeapon.reload`, { slice: 'combat' }], [true, `${stage}\n${thing.slice(7)}`, { slice: 'combat' }],
         [true, 'error: sÿst nova:1: unknown gövt ', { slice: 'missions', empty: true }], [false, 'error: sÿst nova:1: unknown gövt ', { slice: 'missions' }], [false, 'error: sÿst nova:1: unknown gövt nova:9', { slice: 'missions', empty: true }],
         [true, 'error: shïp nova:1: a mask ""', { slice: 'missions', empty: true }], [false, 'error: shïp nova:1: a mask "0xzz"', { slice: 'missions', empty: true }], [false, '', { slice: 'combat', empty: true }],
+        [true, 'error: player0: unsupported: 107 of a wëap from one oütf, at most 64', { slice: 'missions' }], [false, 'error: player0: unsupported: 64 of a wëap from one oütf, at most 64', { slice: 'missions' }],
+        [false, 'error: player0: unsupported: 9 of a wëap from one oütf, at most 8', { slice: 'missions' }], [false, 'error: player0: unsupported: 107 of a wëap, at most 64', { slice: 'missions' }],
     ];
     const bad = CASES.filter(([ok, text, room]) => ok !== !refusedData(text, room).wrong.length);
     // A room of five things of which the fake engine tells two reasons at a time; what the last is of, is on the list or not.

@@ -406,6 +406,10 @@ pub struct WeaponStateStatic {
     pub ammo_outfits: Option<Vec<String>>,
     /// The same, those that the data have, by number (`npc::has_rounds`).
     pub ammo: Option<Vec<u16>>,
+    /// Of a wëap that the data lack (`GameTables::missing_weapon`): which.
+    pub missing: Option<crate::reused::GoneNo>,
+    /// A `fireGroup` that is none of the three (`FireGroup::Other`): TS takes any text.
+    pub fire_group: Option<String>,
 }
 
 /// What an encoder reads: a simulated entity (`c`, its groups) or a
@@ -941,7 +945,7 @@ const STATIC_UNHASHED: &[&str] = &["SingletonComponent"];
 
 /// Parses the static fields of a genesis WeaponState (see
 /// `WeaponStateStatic`) and interns them in `data.weapon_state_statics`.
-pub fn intern_weapon_state_static(s: &Value, data: &mut Data) -> Result<u32, String> {
+pub fn intern_weapon_state_static(s: &Value, missing: Option<crate::reused::GoneNo>, data: &mut Data) -> Result<crate::reused::StaticNo, String> {
     const KNOWN: &[&str] = &["count", "firing", "fireGroup", "lastFired", "target", "reach",
         "subReach", "suicideReach", "turreted", "ammoOutfits"];
     if let Some(o) = s.as_object() {
@@ -953,6 +957,8 @@ pub fn intern_weapon_state_static(s: &Value, data: &mut Data) -> Result<u32, Str
     }
     let mut st = WeaponStateStatic {
         ammo: None,
+        missing,
+        fire_group: s["fireGroup"].as_str().filter(|g| !["primary", "secondary", "pointDefense"].contains(g)).map(Into::into),
         reach: s["reach"].as_f64(),
         sub_reach: s["subReach"].as_f64(),
         // (Of a bay: Infinity.)
@@ -966,11 +972,7 @@ pub fn intern_weapon_state_static(s: &Value, data: &mut Data) -> Result<u32, Str
         },
     };
     st.ammo = st.ammo_outfits.as_ref().map(|a| a.iter().filter_map(|id| data.outfits.iter().position(|o| o.id == *id)).map(|o| o as u16).collect());
-    let i = match data.weapon_state_statics.iter().position(|x| *x == st) {
-        Some(i) => i,
-        None => { data.weapon_state_statics.push(st); data.weapon_state_statics.len() - 1 }
-    };
-    Ok(i as u32)
+    Ok(data.weapon_state_statics.number(st))
 }
 
 #[cfg(test)]

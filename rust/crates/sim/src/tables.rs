@@ -3,11 +3,12 @@
 //! and derefs to them (`Data`), without a `DerefMut`.
 //!
 //! Three of them a room or a record may add to: `animations`, `weapon_state_statics` and
-//! `cargo_keys`. A room begins with a copy of these, and its numbers go on from theirs.
+//! `cargo_keys`. A room begins with a copy of these, and its numbers go on from theirs. (What it added to the last
+//! two it frees again: `crate::reused`.)
 
 use crate::components::Components;
 use crate::data::*;
-use crate::reused::{CargoKey, Table};
+use crate::reused::{CargoKey, StaticNo, Table};
 use crate::systems::{bays, npc, player, reputation};
 use serde_json::Value;
 
@@ -50,11 +51,6 @@ pub struct GameTables {
     pub govt_disp: Vec<u8>,
     /// ShipData fields the NPC AI reads, per `ship_ids` entry.
     pub ship_ai: Vec<ShipAiInfo>,
-    /// WeaponState's static fields per `weapons` entry.
-    pub weapon_reach: Vec<WeaponReach>,
-    /// The reach NpcFireControlSystem holds each wëap to, from
-    /// `weapon_reach`.
-    pub npc_fire_reach: Vec<f64>,
     /// Precomputed ammo outfit indices per wëap (sorted by UTF-16 outfit id
     /// order matching `weapons::js_str_cmp`), built at load by
     /// `build_weapon_ammo_tables`. Empty for non-ammo weapons or unindexed test
@@ -99,7 +95,7 @@ pub struct GameTables {
     pub outfit_unread: Vec<Option<String>>,
     // ---- what a room begins with a copy of
     pub animations: Vec<ExitPoints>,
-    pub weapon_state_statics: Vec<crate::digest::WeaponStateStatic>,
+    pub weapon_state_statics: Table<StaticNo, crate::digest::WeaponStateStatic>,
     pub cargo_keys: Table<CargoKey, String>,
     // ---- more of every shïp
     /// `contribute`.
@@ -120,6 +116,9 @@ pub struct GameTables {
     pub deal_ships: Vec<String>,
     // ---- more of every wëap
     pub weapon_mounts: Vec<player::outfits::WeaponMore>,
+    /// The last row of these: every wëap in a save that the data lack. Its slot says which one it is and how
+    /// far it reached (`WeaponStateStatic`). It never fires, and nothing else is known of it.
+    pub missing_weapon: Option<u16>,
     /// The bay's facts, for every bay in the data whose fighter is supported.
     pub bays: Vec<Option<bays::BayInfo>>,
     /// `asteroidMiner` / `seeker.passOverAsteroids`.
@@ -188,6 +187,7 @@ pub(crate) fn read(b: &mut Value, hulls: crate::collision::HullData) -> Result<G
     }
     t.build_weapon_ammo_tables();
     crate::scene::note_support(&mut t);
+    t.add_missing_weapon();
     t.shrink();
     Ok(t)
 }
@@ -199,8 +199,8 @@ impl GameTables {
             ($($list:ident),* $(,)?) => { $(self.$list.shrink_to_fit();)* };
         }
         shrink!(ship_ids, ship_names, ship_turn_rates, ship_blind_spots, ship_mass, ship_death_delay, ship_disable_fraction, weapons, outfits,
-            govts, ship_ai, weapon_reach, npc_fire_reach, ship_shield_image, ship_pd_vulnerable, ship_look, ship_state, ship_stock, hull_support,
-            animations, weapon_state_statics, ship_contribute, ship_fold_rate, ship_cant_be_hailed, ship_board, ship_frame_width, ship_runs_away,
+            govts, ship_ai, ship_shield_image, ship_pd_vulnerable, ship_look, ship_state, ship_stock, hull_support,
+            animations, ship_contribute, ship_fold_rate, ship_cant_be_hailed, ship_board, ship_frame_width, ship_runs_away,
             escort_types, weapon_mounts, outfit_mounts, outfit_scan, outfit_scrambles, law_govts, systems, law_systems, ranks, law_junk);
     }
 
@@ -261,13 +261,35 @@ impl GameTables {
         self.outfit_index(id).map(Some).ok_or_else(|| lacking(whose, "oütf", id))
     }
 
-    /// The same of the wëap `id`.
+    /// The same of the wëap `id`. (In a ship's WeaponsState it is no fault: `missing_weapon`.)
     pub fn named_weapon(&self, whose: &str, id: &str) -> Result<Option<u16>, String> {
         self.weapon_index(id).map(Some).ok_or_else(|| lacking(whose, "wëap", id))
     }
 
     pub fn weapon_index(&self, id: &str) -> Option<u16> {
-        self.weapons.iter().position(|w| w.id == id).map(|i| i as u16)
+        self.weapons.iter().position(|w| w.id == id).map(|i| i as u16).filter(|&w| !self.is_missing(w))
+    }
+
+    /// The row `missing_weapon`. Once all else is read: it is no wëap of the data.
+    fn add_missing_weapon(&mut self) {
+        if !self.stage.is_armed() {
+            return;
+        }
+        self.missing_weapon = Some(self.weapons.len() as u16);
+        self.weapons.push(crate::scene::missing_weapon());
+        self.weapon_mounts.push(player::outfits::WeaponMore { fire_group: crate::components::FireGroup::Absent, max_ammo: 0.0, supply: Vec::new(),
+            statics: Vec::new(), fighter: None, refused: None });
+        self.weapon_ammo_outfits.push(Vec::new());
+        // (These are read of some stages' data only.)
+        let n = self.weapons.len();
+        [&mut self.asteroid_miner, &mut self.pass_over_asteroids].into_iter().filter(|l| l.len() + 1 == n).for_each(|l| l.push(false));
+        if self.bays.len() + 1 == n {
+            self.bays.push(None);
+        }
+    }
+    #[inline(always)]
+    pub(crate) fn is_missing(&self, weapon: u16) -> bool {
+        self.missing_weapon == Some(weapon)
     }
 
     pub fn outfit_index(&self, id: &str) -> Option<u16> {

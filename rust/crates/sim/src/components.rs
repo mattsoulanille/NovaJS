@@ -354,8 +354,10 @@ pub enum FireGroup {
     Primary,
     Secondary,
     PointDefense,
-    /// No `fireGroup` key: an armed stellar's mount (ai2 stage).
+    /// No `fireGroup` key: an armed stellar's mount (ai2 stage), or an escort's out of an old save. Neither trigger is its.
     Absent,
+    /// Another text (`WeaponStateStatic::fire_group`), which is as good as none.
+    Other,
 }
 
 /// One TS `WeaponState` (nova ship/weapons_state.ts), the synced per-weapon
@@ -371,8 +373,8 @@ pub struct WeaponSlot {
     pub fire_group: FireGroup,
     /// `lastFired`, absent until the first shot.
     pub last_fired: Option<f64>,
-    /// Index into `Data::weapon_state_statics` (read by crate::digest only).
-    pub statics: u32,
+    /// Index into `Data::weapon_state_statics` (its reach, `Data::reach_of`; the rest is the digest's).
+    pub statics: crate::reused::StaticNo,
     /// `target`: what NPC fire control aimed this weapon at (ai stage;
     /// WeaponsSystem reads it for an AI while `firing`). None = absent.
     pub target: Option<Uuid>,
@@ -381,7 +383,7 @@ pub struct WeaponSlot {
 impl WeaponSlot {
     /// What the unused slots past `WeaponsState::n` hold.
     pub const BLANK: WeaponSlot = WeaponSlot { weapon: 0, count: 0.0, firing: false,
-        fire_group: FireGroup::Primary, last_fired: None, statics: 0, target: None };
+        fire_group: FireGroup::Primary, last_fired: None, statics: crate::reused::StaticNo(0), target: None };
 }
 
 /// TS `WeaponsStateComponent` ('WeaponsStateComponent'): Map weapon id ->

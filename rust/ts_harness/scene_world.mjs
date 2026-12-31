@@ -489,9 +489,10 @@ async function fighterTemplatesOf(scene, world, gameData, spawnTemplates, added)
     if (!SLICES[scene.slice].includes('BayLaunchBrakeSystem')) return {};
     const templates = {};
     // [the carrier's shïp id, its outfits (undefined: stock), a bay's id]
-    const todo = [];
+    const todo = [], known = new Set((await gameData.ids).Weapon);
     const mounts = async (shipId, outfits, weaponsState) => {
         for (const [id] of weaponsState ?? []) {
+            if (!known.has(id)) continue; // (An escort saved with a plug-in that is gone: missing_ids.mjs.)
             if ((await gameData.data.Weapon.get(id)).type === 'BayWeaponData') todo.push([shipId, outfits, id]);
         }
     };
@@ -654,7 +655,7 @@ const leftOfABay = c => c.burstCount === 0 && !c.reloadingBurst && !c.wasFiring 
 /** Fields of one entity per the schema. A field of `SCHEMA.stageFields`
  * (keyed by stage) is null outside its stages: the earlier stages' slices
  * do not create its component, the full world does (reduced = full).
- * `isBay`: whether the wëap of that id is a bay. */
+ * `isBay`: whether the wëap of that id is a bay, or none of the data (which gets a clock in no other way). */
 export function entityFields(entity, kind, stage = undefined, isBay = () => false) {
     const comps = componentsByName(entity);
     const f = {};
@@ -714,7 +715,7 @@ export function traceLine(world, tick) {
     for (const [uuid, entity] of world.entities) {
         const kind = kindOf(entity);
         if (!kind) continue;
-        e.push({ id: uuid, k: kind, f: entityFields(entity, kind, TRACE_STAGE.get(world), id => world.resources.get(SimulationGameDataResource).data.Weapon.getCached(id)?.type === 'BayWeaponData') });
+        e.push({ id: uuid, k: kind, f: entityFields(entity, kind, TRACE_STAGE.get(world), id => (world.resources.get(SimulationGameDataResource).data.Weapon.getCached(id)?.type ?? 'BayWeaponData') === 'BayWeaponData') });
     }
     return {
         tick,
@@ -747,8 +748,8 @@ export async function makeBundle(scene, world, gameData, inputs = undefined, mis
             added, missionShips: missionShips.map(({ want, ...s }) => s),
             // Parts of the reasons for which ships of the scene are rightly turned away (nova_sim derive).
             ...(scene.refusedShips ? { refusedShips: scene.refusedShips } : {}),
-            // Its records send `ammoOutfits` that their ships' oütfs do not give.
-            ...(scene.oddRounds ? { oddRounds: true } : {}), ...(scene.made_with?.includes('--values') ? { oddCounts: true } : {}),
+            // Its records send `ammoOutfits` that their ships' oütfs do not give. (`oddCounts`: wëaps, which ships or `true`.)
+            ...(scene.oddRounds ? { oddRounds: true } : {}), ...(scene.made_with?.includes('--values') ? { oddCounts: true } : scene.oddCounts ? { oddCounts: scene.oddCounts } : {}),
         } : undefined,
         system, instance, fixedDeltaMs,
         systemOrder: world.systemNames,

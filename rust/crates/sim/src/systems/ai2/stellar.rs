@@ -76,7 +76,7 @@ pub fn load_weapon(comps: &serde_json::Map<String, Value>, name: &str, uuid: Uui
         .ok_or_else(|| format!("{}: an armed stellar without AnimationComponent", name))?;
     let all = Value::Object(comps.clone());
     crate::intake::check_owned(&all)?;
-    crate::scene::parse_weapons(&all, name, data, &mut parts, true)?;
+    crate::scene::parse_weapons(&all, name, data, &mut parts)?;
     let ws = parts.state_in(&data.spill).map(|ws| ws.to_vec()).ok_or_else(|| format!("{}: WeaponsComponent without WeaponsState", name))?;
     if stepped && parts.weapons_local.is_none() {
         return Err(format!("{}: WeaponsState without WeaponsComponent", name));

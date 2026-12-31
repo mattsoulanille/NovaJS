@@ -35,6 +35,9 @@ impl Item for crate::world::Uuid {
 impl Item for (u16, f64) {
     const BLANK: Self = (0, 0.0);
 }
+impl Item for (crate::reused::Id, f64) {
+    const BLANK: Self = (crate::reused::Id::Here(0), 0.0);
+}
 impl Item for (crate::reused::CargoKey, f64) {
     const BLANK: Self = (crate::reused::CargoKey(0), 0.0);
 }
@@ -234,7 +237,7 @@ pools! {
 }
 pools! {
     /// Of `FleetState`: the payroll; a prize's rounds.
-    FleetSpill { ids: u16, counts: (u16, f64) }
+    FleetSpill { ids: u16, counts: (crate::reused::Id, f64) }
 }
 pools! {
     /// Of `MissionState`: the ships a pilot's missions track.
