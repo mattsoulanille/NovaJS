@@ -1229,6 +1229,31 @@ fn a_baseline_and_a_genesis() {
     }
 }
 
+/// TS makes no stellar without its data and no rock without its picture: such a room is refused as it is loaded, and not in its first step.
+#[test]
+fn a_thing_without_what_it_is_made_with() {
+    let said = |scene: &str, kind: &str, gone: &[&str]| {
+        let mut b = fixture::good(scene).bundle;
+        // (An armed one is refused for its guns' sake.)
+        let one = b["statics"].as_array_mut().unwrap().iter_mut().find(|s| s["components"][kind].is_object() && s["components"]["WeaponsStateComponent"].is_null()).unwrap();
+        for k in gone { one["components"].as_object_mut().unwrap().remove(*k).unwrap(); }
+        load_bundle(&b.to_string()).err().unwrap_or_default()
+    };
+    let (stepped, unstepped) = (["PlanetData", "AnimationComponent"], ["PlanetData", "AnimationComponent", "ProjectileFireTime"]);
+    for gone in [&stepped[..], &unstepped] {
+        assert!(said("pilot_derelicts", "Planet", gone).contains("a Planet without PlanetData"), "{gone:?}");
+    }
+    assert!(said("pilot_derelicts", "Planet", &["PlanetData"]).contains("an AnimationComponent without PlanetData"));
+    assert!(said("asteroid_mining", "Asteroid", &["AnimationComponent"]).contains("a rock without AnimationComponent"));
+    assert_eq!(said("asteroid_mining", "Asteroid", &[]), "");
+    // (A baseline has it as a list.)
+    let mut b = fixture::good("join_tractor").bundle;
+    let has = |e: &serde_json::Value, k: &str| e["components"].as_array().unwrap().iter().any(|c| c[0] == k);
+    let rock = b["baseline"]["entities"].as_array_mut().unwrap().iter_mut().find(|e| has(e, "Asteroid")).unwrap();
+    rock["components"].as_array_mut().unwrap().retain(|c| c[0] != "AnimationComponent");
+    assert!(load_bundle(&b.to_string()).err().unwrap_or_default().contains("a rock without AnimationComponent"));
+}
+
 /// The first step gives a stellar its clock, its picture and the state of its guns, whichever of them it is without.
 #[test]
 fn a_stellar_that_nobody_has_stepped() {

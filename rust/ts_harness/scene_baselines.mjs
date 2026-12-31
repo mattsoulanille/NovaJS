@@ -53,7 +53,7 @@ await pool(JOBS, SCENES.map(scene => ({ go: async () => {
     const { moments = {} } = AT === 'flying' ? v8.deserialize(fs.readFileSync(room)) : {};
     for (const r of here) if (r.first === 'matched') for (const what of moments[tickOf(r)] ?? []) met.set(what, (met.get(what) ?? new Set()).add(name));
     // (One after the other: the scenes are what goes side by side.)
-    for (const r of here.filter(r => r.base && !LOAD_ONLY)) for (const c of checksOf(r, NATIVE, WASM, { problems, late: SEED, share: LATE, ...(r.from === 'genesis' && r.whole && !NO_DISPLAY ? { display: room } : {}) })) await c.go();
+    for (const r of here.filter(r => r.base && !LOAD_ONLY)) for (const c of checksOf(r, NATIVE, WASM, { problems, late: SEED, share: LATE, start: tickOf(r) === 0, ...(r.from === 'genesis' && r.whole && !NO_DISPLAY ? { display: room } : {}) })) await c.go();
     // (All of them on one set of tables.)
     const all = here.filter(r => r.base).flatMap(r => ['bundle', 'inputs'].map(x => `${r.base}.${x}.json`));
     if (all.length && !LOAD_ONLY) {

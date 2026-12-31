@@ -25,7 +25,7 @@
 #               and two late joiners of each room, at ticks that its seed draws (scene_baselines.mjs, the normal build)
 #     always    the seeds of ALWAYS below, each of which found something once, with the options it was found
 #               with, in this build and in the normal one, whatever --seed and --no-soaks say
-#     harness   whether every script that plays TS makes sure first that it is this checkout's (own_checkout.mjs), whether a room that is played on other data than it was made on fails (wrong_data.mjs), whether each plant still has its place in the sources (plants.mjs --check), whether hold_of_all and hold_full do with a hold what they are for (hold_coverage.mjs), the names of TypeScript's components against the engine's (refusal_names.mjs), what of a
+#     harness   the scenes of FRESH_ONES as above, but as rooms that nobody has stepped (<scene>.fresh); whether every script that plays TS makes sure first that it is this checkout's (own_checkout.mjs), whether a room that is played on other data than it was made on fails (wrong_data.mjs), whether each plant still has its place in the sources (plants.mjs --check), whether hold_of_all and hold_full do with a hold what they are for (hold_coverage.mjs), the names of TypeScript's components against the engine's (refusal_names.mjs), what of a
 #               bundle passes unread, in TS (unread.mjs), what TS's decoder takes of a ship that a record sends, against the
 #               engine's (wire_shapes.mjs), each component
 #               on every kind of ship (component_sweep.mjs), and every call of the wasm module
@@ -51,6 +51,8 @@ cd "$RUST"
 ALWAYS=('16241 ALL_FLAGS=1 40 900 --lists' '39401 ALL_FLAGS= 40 600 --tiny-lists')
 # A saved person's booty, a room that counts its ids anew, a person captured, a bay that is unmounted.
 export TAKEN='scenes/player_bays.json scenes/escort_carrier_dies.json scenes/player_exclusive.json scenes/pilot_derelicts.json'
+# (Stellars and guns, a fleet and a mission's ships, a person, a capture, a hulk, a jump in the first ticks, rocks.)
+export FRESH_ONES='mission_many_ships escort_carrier_dies person_saved capture_contest stellar_pd mission_jump_in pilot_derelicts accept_of_anything'
 export JOINED='scenes/person_saved.json scenes/ids_come_round.json scenes/person_captured.json scenes/bay_unmounted.json'
 JOBS=12 SEED=9400 TESTS=1 SCENES=1 SOAKS=1 HARNESS=1 DEBUG= NAMES=()
 export OUT="${TINY_OUT:-$RUST/out/tiny}" REF=
@@ -129,6 +131,7 @@ one() { # <scene> [where it is]: a line, with what failed
   rm -f "$o/all.json"
   [ "$n" != caps_days ] || check days "$t" days "${b[@]}" 1000
   check rollback "$t" rollback "${b[@]}"
+  check rollback-start "$t" rollback "${b[@]}" 0
   check reuse "$t" reuse "${b[@]}"
   [ "$n" != caps_visitors ] || check pilots "$TINY/release/pilots" "${b[@]}" 700
   for x in rollback rollback-many rollback-ring; do check "wasm-$x" node ts_harness/run_wasm.mjs "$w" "${b[@]}" - "--$x"; done
@@ -146,6 +149,11 @@ hulled() { # <seed> <scene>: with new hulls for its pilots, at random
   if [[ "$2" = random.* ]]; then node ts_harness/random_room.mjs "$1" "${2#random.}" "$OUT/rooms/$2.json"; fi \
     && node ts_harness/hull_changes.mjs "$1" "$([[ "$2" = random.* ]] && echo "$OUT/rooms/$2.json" || echo "scenes/$2.json")" "$OUT/rooms/$2.hulls$1.json" \
     && one "$2.hulls$1" "$OUT/rooms" || echo "$2.hulls$1 FAILED: not made"
+}
+fresh() { # <scene>: as a room that nobody has stepped (scene_world.mjs)
+  mkdir -p "$OUT/rooms"
+  node -e 'const s = JSON.parse(fs.readFileSync(process.argv[1])); fs.writeFileSync(process.argv[2], JSON.stringify({ ...s, fresh: true }))' "scenes/$1.json" "$OUT/rooms/$1.fresh.json" \
+    && one "$1.fresh" "$OUT/rooms" || echo "$1.fresh FAILED: not made"
 }
 with_all() { # <first seed> <count> <npcs> <ticks> <out> [options...]: a soak with everything in it
   node ts_harness/ai_soak.mjs "${@:1:5}" --rollback --ai2 --encounters --asteroids \
@@ -265,7 +273,7 @@ tests() {
   NOVA_TINY_LISTS=1 CARGO_TARGET_DIR="$TINY" cargo test --release -j $((JOBS / 3 + 1)) -p sim -p bridge --features sim/tiny_lists > "$OUT/tests" 2>&1 \
     && echo "tests ok" || echo "tests FAILED ($OUT/tests)"
 }
-export -f one random_room hulled with_all always soak tests harness wasm_refusals weapon_refusals moved_room display_texts first_run kept_engine odd_data many_pilots
+export -f one random_room hulled fresh with_all always soak tests harness wasm_refusals weapon_refusals moved_room display_texts first_run kept_engine odd_data many_pilots
 export JOBS SEED
 {
   for a in "${ALWAYS[@]}"; do echo "always TINY $a"; echo "always NORMAL $a"; done
@@ -277,6 +285,7 @@ export JOBS SEED
   [ -n "$SCENES" ] && [ ${#NAMES[@]} = 0 ] && for i in 0 1 2; do for s in player player_escorts missions; do echo "random_room $((SEED + i)) $s"; done; done
   [ -n "$SCENES" ] && [ ${#NAMES[@]} = 0 ] && { node ts_harness/hull_changes.mjs --names "$SEED" 6; for s in player player_escorts missions; do echo "random.$s"; done; } | sed "s/^/hulled $SEED /"
   [ -n "$HARNESS" ] && {
+    for s in $FRESH_ONES; do echo "fresh $s"; done
     echo 'weapon_refusals'; echo moved_room; echo display_texts; echo first_run; echo kept_engine; echo odd_data
     echo "many_pilots $((SEED + 900))"; echo "many_pilots $((SEED + 901)) --values"; echo "many_pilots $((SEED + 902)) --anything"; echo "many_pilots $((SEED + 903)) --anything --values"; echo "many_pilots $((SEED + 904)) --loops"; echo "many_pilots $((SEED + 905)) --session"
     echo 'harness session_rooms node ts_harness/session_rooms.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/session_rooms" --seed "$SEED" --ticks 200 --jobs 3'

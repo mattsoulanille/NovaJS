@@ -776,6 +776,12 @@ const PLANTS = [
     [643, `the ships their shields`, 'sim/src/systems/providers.rs', `        ship_stat_at(w, i, true);\n        ship_stat_at(w, i, false);\n        if ship_track {`, `        if !(crate::plant(643) && w.time.frame <= 1.0) { ship_stat_at(w, i, true); }\n        ship_stat_at(w, i, false);\n        if ship_track {`, SCENE('tick0_aboard')],
     [644, `whoever is armed the state of the guns, which so are silent in the first step`, 'sim/src/systems/providers.rs', `        if p.weapons_state.is_some() && p.weapons_local.is_none() {`, `        if p.weapons_state.is_some() && p.weapons_local.is_none() && !(crate::plant(644) && w.time.frame <= 1.0) {`, SCENE('tick0_aboard')],
     [645, `a stellar its picture (which a scene's checkpoints do not see)`, 'sim/src/systems/travel.rs', `    if let (Some(pd), None) = (g.planet_data, g.planet_animation) {`, `    let late = crate::plant(645) && c.create_time == Some(w.time.time);\n    if let (Some(pd), None, false) = (g.planet_data, g.planet_animation, late) {`, REFUSED('a_stellar_that_nobody_has_stepped')],
+    [646, `a room that goes back to tick 0 has its clocks there`, 'sim/src/world.rs', `        crate::snapshot::decode(self, snap);`, `        crate::snapshot::decode(self, snap);\n        if crate::plant(646) && self.time.frame == 0.0 { for e in self.entities.iter_mut() { e.c.create_time.get_or_insert(0.0); } }`, SCENE('tick0_aboard')],
+    [647, `a stellar without PlanetData is loaded, and the step stops at it`, 'sim/src/systems/travel.rs', `    if g.planet.is_some() && g.planet_data.is_none() {\n        return Err(`, `    if g.planet.is_some() && g.planet_data.is_none() && !crate::plant(647) {\n        return Err(`, REFUSED('a_thing_without_what_it_is_made_with')],
+    [648, `a rock without its picture is loaded, and has it in the digest`, 'sim/src/systems/travel.rs', `&& !comps.contains_key("AnimationComponent") {`, `&& !comps.contains_key("AnimationComponent") && !crate::plant(648) {`, REFUSED('a_thing_without_what_it_is_made_with')],
+    [649, `a ship that comes in the middle of its burn flies by another speed`, 'sim/src/systems/travel.rs', `                mp.max_velocity = JUMP_BASE_SPEED;`, `                mp.max_velocity = if crate::plant(649) { 1400.0 } else { JUMP_BASE_SPEED };`, DERIVE('arrive_mid_burn')],
+    [650, `a jump that ends in the first step here costs nothing`, 'sim/src/systems/travel.rs', `f.current - crate::systems::player::nav::FUEL_PER_JUMP);`, `f.current - if crate::plant(650) { 0.0 } else { crate::systems::player::nav::FUEL_PER_JUMP });`, DERIVE('arrive_mid_burn')],
+    [651, `a gun that fires in the ship's first step notes another time`, 'sim/src/systems/weapons.rs', `                wl[k].last_shot = Some(shot);`, `                if crate::plant(651) { wl[k].last_fired -= 1.0; }\n                wl[k].last_shot = Some(shot);`, DERIVE('arrive_mid_burn')],
     [450, `a baseline beside a genesis is taken`, 'sim/src/scene.rs', `    if let Some(k) = twice {`, `    if let Some(k) = twice.filter(|_| !crate::plant(450)) {`, REFUSED('a_baseline_and_a_genesis')],
 ];
 
@@ -856,6 +862,7 @@ const against = async (scene, plant) => {
         },
         lists: () => sh(nova, ['lists', ...of], env),
         rollback: () => sh(nova, ['rollback', ...of], env),
+        'rollback to the start': () => sh(nova, ['rollback', ...of, '0'], env),
     };
     const runs = await Promise.all(Object.entries(checks).map(async ([name, f]) => [name, await f()]));
     [trace, digest, dropped].forEach(f => fs.rmSync(f, { force: true }));
