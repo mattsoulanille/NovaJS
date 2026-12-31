@@ -49,7 +49,7 @@ pub fn apply(w: &mut World, data: &Data, i: usize, action: Action, escort: Uuid)
         (Action::CancelUpgrade, Deal::Upgrade(_)) | (Action::CancelSale, Deal::Sale) => Deal::None,
         (Action::QueueSale, _) if marker.provenance == Some(Provenance::Captured) => Deal::Sale,
         (Action::QueueUpgrade(Some(to)), _)
-            if w.entities[e].c.ship.is_some_and(|s| data.upgrades[s as usize] == Some(to)) => Deal::Upgrade(to),
+            if w.entities[e].c.ship.is_some_and(|s| data.upgrades[s as usize] == Some(to)) => Deal::Upgrade(Id::Here(to)),
         _ => return,
     };
     fleet_mut(w, e).marker = Some(marker);
@@ -122,6 +122,6 @@ pub fn refund(w: &mut World, data: &Data, i: usize, carrier: Uuid, bay: Option<u
     let mounted = |s: &WeaponSlot| s.weapon == bay && s.count > 0.0;
     if (carrier == me || marker_of(w, c).is_some_and(|m| m.player == me))
         && w.parts(c).and_then(|p| p.state_in(w.spill())).is_some_and(|s| s.iter().any(mounted)) {
-        bays::refund_fighter_to_bay(w, data, ci, &BayFighter { bay, ammo_outfit: None, launch_brake: false, launch_coast: None });
+        bays::refund_fighter_to_bay(w, data, ci, &BayFighter { bay: Id::Here(bay), ammo_outfit: None, launch_brake: false, launch_coast: None });
     }
 }

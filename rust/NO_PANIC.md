@@ -127,10 +127,31 @@ ship that is there is skipped, and the rest of the input is applied; an accepted
 One that TS cannot decode is left out with a row of kind `missionShip`, and the rest is applied (scenes `mission_ship_*`).
 
 **Missing here, or missing for everybody.** The bundle's `gameData` has every oütf, wëap, shïp and gövt of the game data, used or not
-(`scene_world.mjs` `makeBundle`). So an id that is not in it is in no peer's: the input is **dropped**, by all alike. Nothing else of a bundle is
+(`scene_world.mjs` `makeBundle`). So an id that is not in it is in no peer's: the input is **dropped**, by all alike, or played by all as TS plays it (the next paragraph). Nothing else of a bundle is
 asked about a ship that comes, so nothing can be missing for this peer alone. (The bundle's `added` and `missionShips` are for the check against TS, and
 `nova_sim derive` alone reads them.) A **damaged** bundle must not turn into a drop: one without a table of `rules.limits`, or half of a spawner's template
 does not load at all (`scene::check_complete`), and `tests/records.rs` takes each field away once: it does not load, or no input is another's for it.
+
+**What a save names and the data lack.** A pilot may open a save that was made with a plug-in which is gone or has changed. `ts_harness/missing_ids.mjs` puts such an id
+into every field of a save that can have one, opens it by the client's own code and plays what the client sends (`--check`, in `tiny.sh`; it fails too when `SaveData` gets a field of which it says nothing).
+
+| in the save | the client | the room |
+|---|---|---|
+| the pilot's shïp, oütfs, hired shïps | refuses to open; "Load Anyway" leaves them out | never sees them |
+| the system; an escort's jump | puts the pilot elsewhere; ends the jump | never sees them |
+| an escort's shïp | keeps the escort on its roster | never sees it |
+| ships of a mission whose düde is gone | sends none; the mission goes on | played as in TS |
+| junk, missions and their cargo, cröns, dominated stellars, calls for help, stored ships, notices, strings owed | sends them | played as in TS |
+| legal records, ränks | sends them | kept, and nothing asks for them |
+| an escort's rounds (`ammoStock`), its upgrade; a fighter's bay and its oütf | sends them | kept; the bay takes no fighter back |
+| a wëap in an escort's WeaponsState | sends it | never fires; whoever has one is never "out of rounds" |
+| a wëap that is there, but was another then, or of a client that did not write its `reach` yet | sends it | reaches as far as the save says, as in TS. (That counts once the escort fights by itself, its pilot gone: scene `missing_fight`) |
+| **an escort's oütf** | sends it | **refused**: TS flies the escort without a shield, and it never moves. That is filed as a bug of the game and not copied |
+| an escort's gövt | sends it, but no save has one: a hired ship is made without, a captured one loses its own | **refused** |
+| the selected secondary | is not in a save | **refused** in a ship that is made up |
+
+A save of an older client brings no other kind of id: its migrations (`save_migrations.ts`) only fill in what is not there, and turn the old records per gövt into those per system.
+An id that nobody names any more is freed (`Data::lacking`).
 
 **Text that is no value.** Each input of a log is read by itself. One with half a surrogate pair or a number past every f64
 (`1e400`) falls alone; one nested deeper than 64 takes its record along, as the relay would. Of these only an infinite number crosses the

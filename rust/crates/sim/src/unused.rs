@@ -12,7 +12,7 @@
 use crate::data::Data;
 use crate::groups::Whole;
 use crate::inputs::InputLog;
-use crate::reused::{CargoKey, DefNo, Marks, Number, PeerNo, TABLES};
+use crate::reused::{CargoKey, DefNo, Marks, Number, PeerNo, StaticNo, TABLES};
 use crate::state::State;
 use crate::systems::bays::EscortData;
 use crate::systems::missions::MissionData;
@@ -35,19 +35,19 @@ macro_rules! all {
 
 impl Debug for ForGood<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> Printed {
-        let Data { instance, genesis_names, genesis_index: _, astral_uuids, interference, animations, limits, rules, weapon_state_statics,
+        let Data { instance, genesis_names, genesis_index: _, astral_uuids, interference, animations, limits, rules,
             static_entities, travel, escorts, encounters, ai2, player, missions, law,
             // (Printed for themselves.)
             game: _,
             // The tables (`Data::tables`); what is made from them; and lists whose owners have come in.
-            names: _, id_kinds: _, cargo_keys: _, for_good: _, confirmed: _, strangers: _, uuid_order: _, spill: _, loading: _, cut: _ } = self.0;
+            names: _, id_kinds: _, cargo_keys: _, lacking: _, weapon_state_statics: _, for_good: _, confirmed: _, strangers: _, uuid_order: _, spill: _, loading: _, cut: _ } = self.0;
         let EscortData { kind, peer_kinds: _ } = escorts; // (each with its peer, below)
         let PlayerData { system_id, here, hotkeys, initial_record, stellars, any_bombs, board, planet_spobs, room_rules, room_speed,
             room_names, avg_ships, fixtures, peers: _, calls: _, spobs: _ } = player;
         let MissionData { defs: _, strings: _ } = missions;
         let LawData { here: at, reach, strings: _, notices: _, carried: _ } = law;
         let mut l = f.debug_list();
-        all!(l: instance, genesis_names, astral_uuids, interference, animations, limits, rules, weapon_state_statics,
+        all!(l: instance, genesis_names, astral_uuids, interference, animations, limits, rules,
             static_entities, travel, encounters, ai2, kind, system_id, here, hotkeys, initial_record, stellars, any_bombs, board, planet_spobs,
             room_rules, room_speed, room_names, avg_ships, fixtures, at, reach);
         // (The lists of theirs that are in a pool.)
@@ -61,20 +61,20 @@ impl Debug for ForGood<'_> {
 impl Debug for ForGoodOfTables<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> Printed {
         let GameTables { stage, ship_ids, ship_names, ship_turn_rates, ship_blind_spots, ship_mass, ship_death_delay, ship_disable_fraction,
-            weapons, outfits, govts, govt_allied, govt_disp, ship_ai, weapon_reach, npc_fire_reach, weapon_ammo_outfits, any_exclusive,
+            weapons, outfits, govts, govt_allied, govt_disp, ship_ai, weapon_ammo_outfits, any_exclusive,
             ship_shield_image, ship_pd_vulnerable, ship_look, outfit_ship, ship_state, ship_stock, hull_support, stock_support,
-            outfit_support, outfit_unread, animations, weapon_state_statics, ship_contribute, ship_fold_rate, ship_cant_be_hailed, ship_board,
-            ship_frame_width, ship_runs_away, escort_types, upgrades, deal_ships, weapon_mounts, bays, asteroid_miner, pass_over_asteroids,
+            outfit_support, outfit_unread, animations, ship_contribute, ship_fold_rate, ship_cant_be_hailed, ship_board,
+            ship_frame_width, ship_runs_away, escort_types, upgrades, deal_ships, missing_weapon, weapon_mounts, bays, asteroid_miner, pass_over_asteroids,
             outfit_mounts, outfit_contribute, bombs, mining_scoop, outfit_scan, outfit_scrambles, hail_govts, law_govts, systems,
             law_systems, ranks, law_junk, junk_breeds, commodities,
             // JSON and hulls; and the room's cargo keys are all kept.
-            data_id: _, system_order: _, game_data: _, others: _, hulls: _, cargo_keys: _ } = self.0;
+            data_id: _, system_order: _, game_data: _, others: _, hulls: _, cargo_keys: _, weapon_state_statics: _ } = self.0;
         let mut l = f.debug_list();
         all!(l: stage, ship_ids, ship_names, ship_turn_rates, ship_blind_spots, ship_mass, ship_death_delay, ship_disable_fraction,
-            weapons, outfits, govts, govt_allied, govt_disp, ship_ai, weapon_reach, npc_fire_reach, weapon_ammo_outfits, any_exclusive,
+            weapons, outfits, govts, govt_allied, govt_disp, ship_ai, weapon_ammo_outfits, any_exclusive,
             ship_shield_image, ship_pd_vulnerable, ship_look, outfit_ship, ship_state, ship_stock, hull_support, stock_support,
-            outfit_support, outfit_unread, animations, weapon_state_statics, ship_contribute, ship_fold_rate, ship_cant_be_hailed, ship_board,
-            ship_frame_width, ship_runs_away, escort_types, upgrades, deal_ships, weapon_mounts, bays, asteroid_miner, pass_over_asteroids,
+            outfit_support, outfit_unread, animations, ship_contribute, ship_fold_rate, ship_cant_be_hailed, ship_board,
+            ship_frame_width, ship_runs_away, escort_types, upgrades, deal_ships, missing_weapon, weapon_mounts, bays, asteroid_miner, pass_over_asteroids,
             outfit_mounts, outfit_contribute, bombs, mining_scoop, outfit_scan, outfit_scrambles, hail_govts, law_govts, systems,
             law_systems, ranks, law_junk, junk_breeds, commodities);
         for b in bays.iter().flatten() {
@@ -97,6 +97,7 @@ pub(crate) fn for_good(data: &Data) -> Marks {
     let mut m = Marks::default();
     m.add(&ForGood(data));
     m.add(&data.cargo_keys.iter().map(|k| k.0).collect::<Vec<CargoKey>>());
+    m.add(&data.game.weapon_state_statics.iter().map(|k| k.0).collect::<Vec<StaticNo>>());
     m
 }
 
@@ -161,7 +162,7 @@ pub fn left_over(data: &Data, log: &InputLog, room: &World) -> Vec<String> {
     }
     rows!("names" data.names, "id_kinds" data.id_kinds, "cargo_keys" data.cargo_keys, "peers" data.player.peers, "calls" data.player.calls,
         "mission strings" data.missions.strings, "missions" data.missions.defs, "pilots' strings" data.law.strings,
-        "notices" data.law.notices, "carried" data.law.carried, "stellars" data.player.spobs);
+        "notices" data.law.notices, "carried" data.law.carried, "stellars" data.player.spobs, "lacking" data.lacking, "weapon statics" data.weapon_state_statics);
     left
 }
 
@@ -184,10 +185,11 @@ impl Data {
 
     /// All that is neither a table nor made from one, as text, for the checks: reading a log leaves it as it is.
     pub fn for_good_text(&self) -> String {
-        // (The tables are made before there is a room, so they have no number of its own.)
+        // (The tables are made before there is a room, so they have no number of its own: goods, and what the data say of a wëap.)
         let mut m = Marks::default();
         m.add(&ForGoodOfTables(self));
-        assert!(m.only::<CargoKey>(), "the game's tables name a number that a room gives");
+        let theirs = m.of::<StaticNo>().iter().all(|k| k.at() < self.game.weapon_state_statics.len());
+        assert!(theirs && m.only(&[CargoKey::TABLE, StaticNo::TABLE]), "the game's tables name a number that a room gives");
         format!("{:?}{:?}", ForGoodOfTables(self), ForGood(self))
     }
 }

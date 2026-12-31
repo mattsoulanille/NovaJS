@@ -57,7 +57,7 @@ pub fn legacy_ai(w: &mut World, data: &Data) {
         let live = target.is_some_and(|t| w.index_of(t).is_some());
         let (p, spill) = w.ship_parts.split(slot);
         let Some(ws) = p.state_mut(spill) else { continue };
-        for s in ws {
+        for s in ws.iter_mut().filter(|s| !data.is_missing(s.weapon)) {
             if !live && data.weapons[s.weapon as usize].kind == WeaponType::Bay {
                 s.firing = false;
                 continue;

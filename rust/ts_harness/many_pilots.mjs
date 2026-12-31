@@ -106,7 +106,24 @@ if (LOOPS) {
     const earlier = k => `nova:128:npc:${k}`, stamp = () => `@${int3(1, 9)}.${some3(['00000001deadbeef0000000000abcdef', 'ffffffff00000000123456789abcdef0'])}`;
     for (const x of npcs) if (x.components?.PlayerEscort && r3() < 0.7) x.components.EscortIdentity = { id: earlier(int3(1, 12)) + (r3() < 0.6 ? stamp() : '') };
 }
-const scene = { name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && !['--loops', '--session'].includes(a)) } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
+// What saves of another game bring (missing_ids.mjs): on some of the pilots and escorts.
+const r5 = draws(seed * 40503 + 11), odds5 = p => r5() < p, GONE = ['gone:128', 'gone:129', 'gone:130'], gone = () => GONE[Math.floor(r5() * 3)], strange = f => odds5(0.12) ? gone() : f();
+let armedElsewhere = false;
+if (odds5(0.6)) {
+    for (const p of players) {
+        if (odds5(0.4)) p.pilot.SystemLegalRecords.splice(Math.floor(r5() * 3), 0, [gone(), Math.floor(r5() * 60) - 30]);
+        if (odds5(0.4)) p.pilot.ActiveRanksComponent = [gone(), ...(odds5(0.6) ? ['nova:128'] : []), ...(odds5(0.3) ? ['gone:131'] : [])];
+    }
+    for (const x of npcs) {
+        const mark = x.components?.PlayerEscort;
+        if (!mark) continue;
+        if (odds5(0.3)) mark.deal = { kind: 'upgrade', toShip: gone() };
+        if (odds5(0.3)) mark.ammoStock = [['nova:130', 4], [gone(), 3]].slice(Math.floor(r5() * 2));
+        const slot = (reach, more) => ({ count: 1 + Math.floor(r5() * 3), firing: false, fireGroup: odds5(0.7) ? 'primary' : 'secondary', reach, ...(odds5(0.3) ? { turreted: true } : {}), ...(odds5(0.2) ? { suicideReach: 60 } : {}), ...(odds5(0.2) ? { subReach: reach + 100 } : {}), ...more });
+        if (odds5(0.4)) armedElsewhere = !!(x.components.WeaponsStateComponent = [[gone(), slot(150 + Math.floor(r5() * 500), odds5(0.2) ? { ammoOutfits: ['gone:128', 'nova:130'] } : {})], ...(odds5(0.7) ? [['nova:128', slot(100 + Math.floor(r5() * 400))]] : [])].sort(() => r5() - 0.5));
+    }
+}
+const scene = { ...(armedElsewhere ? { oddCounts: true } : {}), name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && !['--loops', '--session'].includes(a)) } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
 
 /** tick -> the records that bring everybody, of a room that begins empty. */
 const COMING = new Map();
@@ -149,11 +166,11 @@ const missionShip = (n, id) => ({ uuid: odds(VALUES ? 0.25 : 0.08) ? target(n) |
 const effects = n => {
     const list = f => VALUES && odds(0.2) ? [] : (l => VALUES && odds(0.4) ? [...l, ...l] : l)(some(int(1, 2), f)), e = {}, may = (k, p, v) => { if (odds(p)) e[k] = v(); };
     may('creditsDelta', 0.5, () => odd(int(-2000, 2000))); may('dateDelta', 0.15, () => VALUES ? pick([0, 1, 400]) : 1); may('bitsSet', 0.3, () => list(() => pick([0, 1, 5, 9999]))); may('bitsCleared', 0.2, () => list(() => pick([0, 1, 5])));
-    may('ranksGranted', 0.15, () => list(() => pick(['nova:128', 'nova:129', 'nova:130']))); may('ranksRevoked', 0.1, () => list(() => pick(['nova:128', 'nova:129'])));
+    may('ranksGranted', 0.15, () => list(() => strange(() => pick(['nova:128', 'nova:129', 'nova:130'])))); may('ranksRevoked', 0.1, () => list(() => strange(() => pick(['nova:128', 'nova:129']))));
     may('suppressGovtsAdded', 0.15, () => list(() => pick(['nova:128', 'nova:129', 'nova:131']))); may('suppressGovtsRemoved', 0.1, () => list(() => pick(['nova:128', 'nova:129'])));
     may('outfitsDelta', 0.35, () => list(() => [pick(['nova:128', 'nova:130', 'nova:138', 'nova:139', 'nova:135', 'nova:153', 'nova:156']), VALUES ? pick([0, 1, -1, -99, 99, 32767]) : int(-2, 3)]));
     may('cargoDelta', 0.25, () => list(() => [pick(['cargo:1', 'cargo:2', 'junk:nova:128']), VALUES ? pick([0, 1, -1, -999, 999]) : int(-5, 5)]));
-    may('recordsDelta', 0.2, () => list(() => [pick(GALAXY), VALUES ? pick([0, 1, -1, 40000, -40000]) : int(-9, 9)]));
+    may('recordsDelta', 0.2, () => list(() => [strange(() => pick(GALAXY)), VALUES ? pick([0, 1, -1, 40000, -40000]) : int(-9, 9)]));
     may('shipChange', 0.12, () => ({ shipId: pick(HULLS) })); may('moveToSystem', 0.06, () => ({ systemId: pick(GALAXY), keepCoordinates: odds(0.5) })); may('shipName', 0.15, () => VALUES ? pick(['', ' ', 'x'.repeat(400), 'Zoë 🚀', '<b>']) : `${n}'s new`);
     if (odds(0.15)) { const id = `nova:${300 + int(0, 5)}`; e.missionsStarted = list(() => [id, { id, shipObjective: { goal: 0, total: 1 } }]); if (odds(0.6)) e.startedMissionShips = some(int(VALUES ? 0 : 1, 2), () => missionShip(n, id)); }
     may('missionsEnded', 0.12, () => list(() => pick([...(c(shipOf(n), 'Missions')?.keys() ?? []), 'nova:999'])));

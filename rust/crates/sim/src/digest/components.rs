@@ -881,9 +881,9 @@ fn weapons_state<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
     let Some(ws) = v.parts.and_then(|p| p.state_in(v.spill)) else { return false };
     s.arr(ws.len() as u32);
     for slot in ws {
-        let st = &v.data.weapon_state_statics[slot.statics as usize];
+        let st = &v.data.weapon_state_statics[slot.statics];
         s.arr(2);
-        s.str(&v.data.weapons[slot.weapon as usize].id);
+        s.str(v.data.weapon_id(slot));
         s.obj();
         if let Some(a) = &st.ammo_outfits {
             s.key("ammoOutfits");
@@ -1743,7 +1743,7 @@ fn legal_records<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
     s.arr(r.len() as u32);
     for &(sys, x) in r {
         s.arr(2);
-        s.str(&v.data.law_systems[sys as usize].id);
+        s.str(v.data.id_text(sys, |k| &v.data.law_systems[k].id));
         s.num(x);
     }
     true
@@ -1762,7 +1762,10 @@ fn combat_rating<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
 /// 'ActiveRanksComponent', 'AggressionSuppressGovtsComponent': Sets.
 fn active_ranks<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
     let Some(r) = pilot(v).and_then(|p| p.ranks.as_ref()) else { return false };
-    string_set(s, r, |i| &v.data.ranks[i].id);
+    s.arr(r.len() as u32);
+    for &id in r {
+        s.str(v.data.id_text(id, |k| &v.data.ranks[k].id));
+    }
     true
 }
 fn suppress_govts<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
@@ -1862,7 +1865,7 @@ fn player_escort<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
         s.arr(a.len() as u32);
         for &(id, n) in a.of(&v.pools::<FleetState>().counts) {
             s.arr(2);
-            s.str(&v.data.outfits[id as usize].id);
+            s.str(v.data.id_text(id, |k| &v.data.outfits[k].id));
             s.num(n);
         }
     }
@@ -1872,7 +1875,7 @@ fn player_escort<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
     s.str(match m.deal { Deal::None => "none", Deal::Sale => "sale", Deal::Upgrade(_) => "upgrade" });
     if let Deal::Upgrade(to) = m.deal {
         s.key("toShip");
-        s.str(&v.data.deal_ships[to as usize]);
+        s.str(v.data.id_text(to, |k| &v.data.deal_ships[k]));
     }
     s.end();
     if let Some(d) = m.detached {
@@ -1991,10 +1994,10 @@ fn bay_fighter<'d, S: Sink<'d>>(v: &View<'_, 'd>, s: &mut S) -> bool {
     s.obj();
     if let Some(o) = b.ammo_outfit {
         s.key("ammoOutfit");
-        s.str(&v.data.outfits[o as usize].id);
+        s.str(v.data.id_text(o, |k| &v.data.outfits[k].id));
     }
     s.key("bayWeaponId");
-    s.str(&v.data.weapons[b.bay as usize].id);
+    s.str(v.data.id_text(b.bay, |k| &v.data.weapons[k].id));
     if b.launch_brake {
         s.key("launchBrake");
         s.boolean(true);

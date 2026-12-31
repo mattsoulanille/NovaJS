@@ -227,7 +227,7 @@ fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd:
 struct Odd {
     /// Lists of rounds.
     rounds: bool,
-    /// How many of each wëap (many_pilots.mjs --values).
+    /// How many of each wëap (many_pilots.mjs --values), or what its wëaps are in another game (missing_ids.mjs).
     counts: bool,
 }
 
@@ -267,7 +267,7 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         // (A scene whose records send lists of rounds that the oütfs do not give says so; that the engine has them as TS has them, `arrival` says.)
         let lists = !(odd.rounds && sent("WeaponsStateComponent"));
         let slot = |s: &WeaponSlot| {
-            let st = &data.weapon_state_statics[s.statics as usize];
+            let st = &data.weapon_state_statics[s.statics];
             (s.weapon, s.count.to_bits(), s.fire_group, [st.reach, st.sub_reach, st.suicide_reach].map(|r| r.map(f64::to_bits)),
                 st.turreted, st.ammo_outfits.clone().filter(|_| lists))
         };
@@ -386,7 +386,8 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
     // What TS's step has made of every wëap's clock: as a rule nothing has fired, and the engine's list is empty until it looks.
     // (Nor has TS made any for a ship whose triggers it does not look at. A point defense gun has gone on to its
     // next exit where a shot was refused.)
-    let idle = !raw["DisabledComponent"].is_null() || !raw["FoldState"].is_null();
+    // (Or for one that came disabled, and whose repair was done later in that step.)
+    let idle = !raw["DisabledComponent"].is_null() || sent("DisabledComponent") || !raw["FoldState"].is_null();
     let clocks = raw["WeaponsComponent"].as_array().map(|l| l.iter().map(|e| {
         let of = e[0].as_str().unwrap_or("?");
         let pd = data.weapon_index(of).is_some_and(|w| matches!(data.weapons[w as usize].guidance, GuidanceKind::PointDefense | GuidanceKind::PointDefenseBeam));
@@ -408,7 +409,7 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         // (By wëap: in TS they lie as they were first asked for, and nothing goes by that.)
         let sorted = |mut l: Vec<(_, _)>| { l.sort_by_key(|c: &(&str, ([Option<u64>; 3], [Option<bool>; 2], bool))| c.0); l };
         same!("WeaponsComponent", p.weapons_local.as_ref().map(|_| sorted(p.state_in(after.spill()).into_iter().flatten().enumerate()
-            .map(|(k, s)| (data.weapons[s.weapon as usize].id.as_str(), clock(k))).collect())), clocks.map(sorted));
+            .map(|(k, s)| (data.weapon_id(s), clock(k))).collect())), clocks.map(sorted));
     }
     let num = |v: &Value| v.as_f64().map(f64::to_bits);
     same!("VulnerableToPD", s.vulnerable_to_pd.is_some(), !raw["VulnerableToPD"].is_null());

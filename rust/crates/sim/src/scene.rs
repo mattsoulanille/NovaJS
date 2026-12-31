@@ -604,6 +604,12 @@ pub(crate) fn blind_spots(v: &Value) -> [bool; 3] {
     [flag(&v["front"]), flag(&v["sides"]), flag(&v["rear"])]
 }
 
+/// `GameTables::missing_weapon`.
+pub(crate) fn missing_weapon() -> WeaponInfo {
+    let w = serde_json::json!({ "name": "\u{0}missing", "exitType": "center", "ammoType": "unlimited" });
+    parse_weapon("", &w, &Default::default()).expect("a wëap")
+}
+
 fn parse_weapon(id: &str, w: &Value, hulls: &crate::collision::HullData) -> Result<WeaponInfo, String> {
     let kind = match w["type"].as_str() {
         Some("ProjectileWeaponData") => WeaponType::Projectile,
@@ -984,7 +990,9 @@ pub(crate) fn parse_combat_components(comps: &Value, name: &str, c: &mut Compone
         let mut o = Vec::with_capacity(entries.len());
         for e in entries {
             let id = e[0].as_str().ok_or("OutfitsState key")?;
-            if let Some(k) = data.named_outfit(name, id)? {
+            // (Out of a save that was made with a plug-in that is not here any more.)
+            let why = |why| if comps.get("PlayerEscort").is_some() { format!("{why}: the escort carries an outfit that isn't in this game's data") } else { why };
+            if let Some(k) = data.named_outfit(name, id).map_err(why)? {
                 o.push((k, num(&e[1]["count"], "outfit count")?));
             }
         }
@@ -1047,7 +1055,9 @@ pub(crate) fn parse_weapons(comps: &Value, name: &str, data: &mut Data, parts: &
         let mut ws = Vec::with_capacity(entries.len());
         for e in entries {
             let id = e[0].as_str().ok_or("WeaponsState key")?;
-            let Some(weapon) = data.named_weapon(name, id)? else { continue };
+            // (One that the data lack is kept: it never fires.)
+            let known = data.weapon_index(id);
+            let weapon = known.or(data.missing_weapon).ok_or_else(|| format!("{}: no such wëap {}", name, id))?;
             let s = &e[1];
             // WeaponState.target: written only by NPC fire control (ai stage).
             let target = genesis_uuid(data, &s["target"], "WeaponState.target")?;
@@ -1068,7 +1078,7 @@ pub(crate) fn parse_weapons(comps: &Value, name: &str, data: &mut Data, parts: &
                     other => return Err(format!("bad fireGroup {:?}", other)),
                 },
                 last_fired: s["lastFired"].as_f64(),
-                statics: crate::digest::intern_weapon_state_static(s, data)?,
+                statics: crate::digest::intern_weapon_state_static(s, known.is_none().then_some(id), data)?,
                 target,
             });
         }
@@ -1084,7 +1094,7 @@ pub(crate) fn parse_weapons(comps: &Value, name: &str, data: &mut Data, parts: &
             return Err(format!("{}: WeaponsComponent is empty", name));
         }
         // The slot alignment WeaponsLocal relies on (see its doc). In TS the entries lie as they were first asked for, which nothing goes by.
-        let ids: Vec<&str> = ws.iter().map(|s| &*data.weapons[s.weapon as usize].id).collect();
+        let ids: Vec<&str> = ws.iter().map(|s| data.weapon_id(s)).collect();
         // A fighter that docks after its bay is gone (bay_plugin.ts `dockFighter`) leaves a clock for it. No wëap reads that one, and a
         // bay that is mounted again starts a new one, as all clocks do; so it is not kept, here and in `bays::dock_fighter`.
         let left = |e: &Value| e[0].as_str().and_then(|id| data.weapon_index(id)).is_some_and(|w| data.weapons[w as usize].kind == WeaponType::Bay)
@@ -1202,7 +1212,7 @@ pub(crate) fn stock_weapons(data: &GameTables, hull: u32) -> impl Iterator<Item 
 /// one check of every ship there is, however it comes into the room.
 pub(crate) fn check_ship_weapons(data: &Data, p: &ShipParts, spill: &crate::spill::Spill) -> Result<(), String> {
     check_outfits(data, p.outfits_in(spill).into_iter().flatten().map(|o| o.0))?;
-    check_mounted(data, p.state_in(spill).into_iter().flatten().map(|s| s.weapon))
+    check_mounted(data, p.state_in(spill).into_iter().flatten().map(|s| s.weapon).filter(|&w| !data.is_missing(w)))
 }
 
 /// Refuses what brings any of `outfits`, if one of them cannot be read or mounts what is not ported. Whoever reads what an

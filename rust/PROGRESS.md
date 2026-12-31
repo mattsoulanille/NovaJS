@@ -220,9 +220,10 @@ Rust does the same. (Rules that change on both sides after the port, without a s
 **Two extensions of NovaJS's stay, whatever the original does** (Matthew, 2026-12-30; undone once by mistake): beams with submunitions, and wëaps that release each other in a loop. A chain releases each wëap at most as often as
 that wëap's own `SubLimit` says, and once at least, unless a wëap releases itself; so every loop ends (`combat/submunition_rule.ts`).
 
-Another bug of TS is **not** copied (the hub's ruling): a ship with an oütf or a wëap that the data do not have. TS flies it without ShipPhysics or WeaponsState; Rust refuses the room at load, by
+Another bug of TS is **not** copied (the hub's ruling): a ship with an oütf that the data do not have, or a table that names such an oütf or wëap. TS flies it without ShipPhysics or WeaponsState; Rust refuses the room at load, by
 name ("... is not in the data"), and an input that brings such a ship falls. This too changes on both sides together: the id then counts as nothing, and the ship gets the rest. In Rust the refusal is in one
-place, `Data::named_outfit` and `named_weapon` (`crates/sim/src/data.rs`).
+place, `Data::named_outfit` and `named_weapon` (`crates/sim/src/tables.rs`). An escort out of a save can bring such an oütf: the refusal says so. A wëap that only the ship's WeaponsState names
+is no such case: TS flies it soundly, and Rust the same (NO_PANIC.md, "What a save names and the data lack").
 
 A late joiner of TS lacked what nothing staged: the wëap of a shot whose firer is gone, the bay of a fighter whose carrier has sold it, the ships of a mission that a set string starts. Repaired on main (#496, #497), and in the oracle
 since 19926c6b. `ts_harness/joiner_lacks.mjs` asks TS itself what a late joiner lacks: it makes one with cold caches from each baseline of a room, and tells every read of a cache that missed.

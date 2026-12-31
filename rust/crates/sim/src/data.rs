@@ -1,7 +1,7 @@
 //! Static (never snapshotted) data of a room: its genesis uuid names, the id prefix, and with
 //! them the game's tables (crate::tables). Built once by `scene::load_bundle`.
 
-use crate::reused::{CargoKey, KindNo, NameNo, Number, PeerNo, Rows, Table, TABLES};
+use crate::reused::{CargoKey, GoneNo, Id, KindNo, NameNo, Number, PeerNo, Rows, StaticNo, Table, TABLES};
 use crate::tables::GameTables;
 use crate::world::{IdKind, Uuid};
 use serde_json::Value;
@@ -414,7 +414,7 @@ pub struct Data {
     /// The room's rules as it was loaded. (Those in force are the world's: `rules::of`.)
     pub rules: crate::systems::travel::RoomRules,
     /// Distinct static WeaponState fields (`WeaponSlot::statics`): `GameTables::weapon_state_statics`, then the room's.
-    pub weapon_state_statics: Vec<crate::digest::WeaponStateStatic>,
+    pub weapon_state_statics: Table<StaticNo, crate::digest::WeaponStateStatic>,
     /// How many rows `forget_after` cut of the two lists that are no `Table`: `freed` counts them too.
     pub(crate) cut: u64,
     /// TS entities the slice does not simulate (planets, the singleton),
@@ -426,6 +426,8 @@ pub struct Data {
     /// CargoComponent keys (commodity / jünk / mission keys), interned at
     /// load: `Cargo` slots index this. `GameTables::cargo_keys`, then the room's.
     pub cargo_keys: Table<CargoKey, String>,
+    /// The ids that pilots brought and the data lack.
+    pub lacking: Table<GoneNo, String>,
     // ---- escorts and fighter bays (crate::systems::bays::load)
     pub escorts: crate::systems::bays::EscortData,
     // ---- encounters and world objects (crate::systems::encounters::load)
@@ -553,7 +555,7 @@ pub struct ShipAiInfo {
 
 /// WeaponState's static fields (ship/weapons_state.ts) that are the same for all: `reach`
 /// (undefined for an unbounded weapon). (`ammoOutfits` is each ship's own: `weapon_state_statics`.)
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct WeaponReach {
     pub reach: Option<f64>,
     /// WeaponState.subReach (submunition wëaps: their children's reach).
@@ -577,7 +579,6 @@ pub struct UuidOrder {
 pub(crate) struct Interned {
     rows: [usize; TABLES],
     animations: usize,
-    weapon_state_statics: usize,
     astral_uuids: bool,
     bombs: bool,
     legacy: bool,
@@ -849,31 +850,58 @@ impl Data {
     pub(crate) fn tables(&self) -> [(&'static str, &dyn Rows); TABLES] {
         [("names", &self.names), ("id_kinds", &self.id_kinds), ("peers", &self.player.peers), ("cargo_keys", &self.cargo_keys),
             ("mission strings", &self.missions.strings), ("missions", &self.missions.defs), ("pilots' strings", &self.law.strings),
-            ("notices", &self.law.notices), ("carried", &self.law.carried), ("calls", &self.player.calls), ("stellars", &self.player.spobs)]
+            ("notices", &self.law.notices), ("carried", &self.law.carried), ("calls", &self.player.calls), ("stellars", &self.player.spobs),
+            ("lacking", &self.lacking), ("weapon statics", &self.weapon_state_statics)]
     }
     pub(crate) fn tables_mut(&mut self) -> [&mut dyn Rows; TABLES] {
         [&mut self.names, &mut self.id_kinds, &mut self.player.peers, &mut self.cargo_keys, &mut self.missions.strings, &mut self.missions.defs,
-            &mut self.law.strings, &mut self.law.notices, &mut self.law.carried, &mut self.player.calls, &mut self.player.spobs]
+            &mut self.law.strings, &mut self.law.notices, &mut self.law.carried, &mut self.player.calls, &mut self.player.spobs, &mut self.lacking, &mut self.weapon_state_statics]
+    }
+
+    /// `id`, which has the place `here` in the table of the data that it is of, or none.
+    pub(crate) fn id(&mut self, here: Option<u16>, id: &str) -> Id {
+        here.map_or_else(|| Id::Gone(self.lacking.number(id.to_string())), Id::Here)
+    }
+    /// The text of `id`; `of`: of one that the data has.
+    pub(crate) fn id_text<'a>(&'a self, id: Id, of: impl FnOnce(usize) -> &'a String) -> &'a str {
+        match id {
+            Id::Here(k) => of(k as usize),
+            Id::Gone(k) => &self.lacking[k],
+        }
+    }
+
+    /// Of a slot of a ship's WeaponsState: as it was sent, not what the data say of the wëap now. (An escort may come out
+    /// of a save that was made with other plug-ins.)
+    #[inline(always)]
+    pub(crate) fn reach_of(&self, s: &crate::components::WeaponSlot) -> WeaponReach {
+        let st = &self.weapon_state_statics[s.statics];
+        WeaponReach { reach: st.reach, sub_reach: st.sub_reach, turreted: st.turreted == Some(true) }
+    }
+    /// The wëap of a slot of a ship's WeaponsState, which may be one that the data lack.
+    pub fn weapon_id(&self, s: &crate::components::WeaponSlot) -> &str {
+        match &self.weapon_state_statics[s.statics].missing {
+            Some(id) => id,
+            None => &self.weapons[s.weapon as usize].id,
+        }
     }
 
     /// What there is now: `forget_after` takes back what comes later. (Since `begin_log`.)
     pub(crate) fn interned(&self) -> Interned {
-        Interned { rows: self.tables().map(|t| t.1.added()), animations: self.animations.len(), weapon_state_statics: self.weapon_state_statics.len(),
+        Interned { rows: self.tables().map(|t| t.1.added()), animations: self.animations.len(),
             astral_uuids: self.astral_uuids, bombs: self.player.any_bombs, legacy: self.ai2.legacy }
     }
 
     /// (`uuid_order` is then to be made again.)
     pub(crate) fn forget_after(&mut self, n: &Interned) {
-        let Interned { rows, animations, weapon_state_statics, astral_uuids, bombs, legacy } = *n;
+        let Interned { rows, animations, astral_uuids, bombs, legacy } = *n;
         let mut some = self.tables_mut().into_iter().zip(rows).map(|(t, n)| t.forget(n)).collect::<Vec<_>>().into_iter();
         if [some.next(), some.next()].contains(&Some(true)) {
             self.uuid_order = None;
         }
         self.escorts.peer_kinds.truncate(self.player.peers.len());
         // (Nobody can have seen these: they came since the log was begun. They are counted so that nothing hangs on that.)
-        self.cut += (self.animations.len() - animations + self.weapon_state_statics.len() - weapon_state_statics) as u64;
+        self.cut += (self.animations.len() - animations) as u64;
         self.animations.truncate(animations);
-        self.weapon_state_statics.truncate(weapon_state_statics);
         (self.astral_uuids, self.player.any_bombs, self.ai2.legacy) = (astral_uuids, bombs, legacy);
         self.strangers.clear();
     }
@@ -955,11 +983,12 @@ mod tests {
         let mut d = Data::default();
         d.begin_log();
         let before = d.interned();
-        d.weapon_state_statics.push(crate::digest::WeaponStateStatic { ammo_outfits: Some(vec!["nova:128".into()]), ..Default::default() });
+        d.weapon_state_statics.number(crate::digest::WeaponStateStatic { ammo_outfits: Some(vec!["nova:128".into()]), ..Default::default() });
+        d.animations.push(Default::default());
         d.forget_after(&before);
-        assert_eq!((d.weapon_state_statics.len(), d.freed()), (0, 1));
+        assert_eq!((d.weapon_state_statics.len(), d.animations.len(), d.freed()), (0, 0, 2));
         d.forget_after(&before);
-        assert_eq!(d.freed(), 1);
+        assert_eq!(d.freed(), 2);
     }
 
     #[test]

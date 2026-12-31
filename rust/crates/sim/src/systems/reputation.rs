@@ -13,7 +13,7 @@
 //! first: a ship nobody flies costs a test.
 
 use detmath as m;
-use crate::reused::{CargoKey, CarriedNo, MissionText, NoticeNo, PilotText, Table};
+use crate::reused::{CargoKey, CarriedNo, Id, MissionText, NoticeNo, PilotText, Table};
 use crate::components::Components;
 use crate::data::Data;
 use crate::snapshot::{Rd, Wr};
@@ -52,13 +52,13 @@ pub struct Scanned {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pilot {
     pub uuid: Uuid,
-    /// 'SystemLegalRecords': (`GameTables::law_systems` index, record). A record may be -0: a new
+    /// 'SystemLegalRecords': (`GameTables::law_systems` index, record). One of a sÿst that is not here is only kept. A record may be -0: a new
     /// pilot's is the negative of the chär's status where the gövt's enemies rule.
-    pub records: Option<Vec<(u16, f64)>>,
+    pub records: Option<Vec<(Id, f64)>>,
     /// 'CombatRating' `.kills`.
     pub kills: Option<f64>,
     /// 'ActiveRanksComponent': `GameTables::ranks` indices.
-    pub ranks: Option<Vec<u16>>,
+    pub ranks: Option<Vec<Id>>,
     /// 'AggressionSuppressGovtsComponent': `Data::govts` indices.
     pub suppress: Option<Vec<u16>>,
     /// 'ContrabandScanned'.
@@ -334,7 +334,7 @@ pub fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, data: &
     };
     if let Some(rows) = list("SystemLegalRecords")? {
         p.records = Some(rows.iter().map(|r| {
-            let sys = r[0].as_str().and_then(|s| data.law_system(s)).ok_or_else(|| bad("record in unknown sÿst", r))?;
+            let sys = r[0].as_str().map(|s| data.id(data.law_system(s), s)).ok_or_else(|| bad("record", r))?;
             let x = r[1].as_f64().filter(|x| x.fract() == 0.0 && x.abs() <= 32767.0).ok_or_else(|| bad("record", r))?;
             Ok((sys, x))
         }).collect::<Result<_, String>>()?);
@@ -343,7 +343,7 @@ pub fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, data: &
         p.kills = Some(v["kills"].as_f64().ok_or_else(|| bad("CombatRating", v))?);
     }
     if let Some(rows) = list("ActiveRanksComponent")? {
-        p.ranks = Some(rows.iter().map(|r| r.as_str().and_then(|s| data.rank(s)).ok_or_else(|| bad("rank", r)))
+        p.ranks = Some(rows.iter().map(|r| r.as_str().map(|s| data.id(data.rank(s), s)).ok_or_else(|| bad("rank", r)))
             .collect::<Result<_, _>>()?);
     }
     if let Some(rows) = list("AggressionSuppressGovtsComponent")? {
@@ -419,15 +419,18 @@ pub fn item_key(data: &Data, i: Item) -> [&str; 2] {
 // ------------------------------------------------------------ records
 
 /// `recordIn`.
-pub fn record_in(data: &Data, records: &[(u16, f64)], sys: u16) -> f64 {
-    records.iter().find(|r| r.0 == sys).map_or(data.law_systems[sys as usize].initial_record, |r| r.1)
+pub fn record_in(data: &Data, records: &[(Id, f64)], sys: u16) -> f64 {
+    records.iter().find(|r| r.0 == Id::Here(sys)).map_or(data.law_systems[sys as usize].initial_record, |r| r.1)
 }
 
 /// `addRecordIn`. (-0 and 0 are 0, -0 and -0 are -0.)
-pub fn add_record(data: &Data, records: &mut Vec<(u16, f64)>, sys: u16, delta: f64) {
-    let x = detmath::js_max(-32767.0, detmath::js_min(32767.0, record_in(data, records, sys) + delta));
-    match records.iter_mut().find(|r| r.0 == sys) {
-        Some(r) => r.1 = x,
+pub fn add_record(data: &Data, records: &mut Vec<(Id, f64)>, sys: Id, delta: f64) {
+    let at = records.iter().position(|r| r.0 == sys);
+    // (A sÿst that is not here has no gövt, and begins with 0.)
+    let was = at.map_or_else(|| sys.here().map_or(0.0, |k| data.law_systems[k as usize].initial_record), |k| records[k].1);
+    let x = detmath::js_max(-32767.0, detmath::js_min(32767.0, was + delta));
+    match at {
+        Some(k) => records[k].1 = x,
         None => records.push((sys, x)),
     }
 }
@@ -544,19 +547,20 @@ pub fn charge_records(w: &mut World, data: &Data, root: Uuid, victim: u16, crime
         for &(sys, jumps) in &data.law.reach {
             let delta = crime_record_change(data, victim, data.law_systems[sys as usize].govt, crimes, jumps);
             if delta != 0 {
-                add_record(data, records, sys, delta as f64);
+                add_record(data, records, Id::Here(sys), delta as f64);
             }
         }
     }
 }
 
 /// rank_logic.ts `revokeRanksForCrime`. Returns whether a rank fell.
-fn revoke_ranks_for_crime(data: &Data, active: &mut Vec<u16>, victim: u16, crime: Crime) -> bool {
-    let mut ids = active.clone();
+fn revoke_ranks_for_crime(data: &Data, active: &mut Vec<Id>, victim: u16, crime: Crime) -> bool {
+    // (One that the data lack has no gövt, and no crime touches it.)
+    let mut ids: Vec<u16> = active.iter().filter_map(|r| r.here()).collect();
     ids.sort_unstable(); // `GameTables::ranks` is in id order
     let mut any = false;
     for id in ids {
-        if !active.contains(&id) {
+        if !active.contains(&Id::Here(id)) {
             continue;
         }
         let r = &data.ranks[id as usize];
@@ -574,13 +578,14 @@ fn revoke_ranks_for_crime(data: &Data, active: &mut Vec<u16>, victim: u16, crime
 }
 
 /// rank_logic.ts `deactivateRank`, of an active rank.
-fn deactivate_rank(data: &Data, active: &mut Vec<u16>, id: u16) {
-    set_remove(active, &id);
+fn deactivate_rank(data: &Data, active: &mut Vec<Id>, id: u16) {
+    set_remove(active, &Id::Here(id));
     let source = &data.ranks[id as usize];
     if !source.drop_others && !source.drop_lower {
         return;
     }
-    active.retain(|&k| {
+    active.retain(|k| {
+        let Some(k) = k.here() else { return true };
         let c = &data.ranks[k as usize];
         let falls = k != id && !c.permanent && source.govt.is_some() && c.govt == source.govt;
         !(falls && (source.drop_others || c.weight < source.weight))
@@ -588,8 +593,8 @@ fn deactivate_rank(data: &Data, active: &mut Vec<u16>, id: u16) {
 }
 
 /// rank_logic.ts `suppressAggressionGovts`: by weight, then id.
-fn suppress_aggression_govts(data: &Data, active: &[u16]) -> Vec<u16> {
-    let mut ranks: Vec<u16> = active.to_vec();
+fn suppress_aggression_govts(data: &Data, active: &[Id]) -> Vec<u16> {
+    let mut ranks: Vec<u16> = active.iter().filter_map(|r| r.here()).collect();
     ranks.sort_by(|&a, &b| {
         let d = data.ranks[b as usize].weight - data.ranks[a as usize].weight;
         d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(&b))
@@ -620,7 +625,7 @@ pub fn enforces_here(data: &Data, me: u16) -> bool {
 }
 
 /// local_law.ts `criminalHere`.
-fn criminal_here(data: &Data, me: u16, records: &[(u16, f64)]) -> bool {
+fn criminal_here(data: &Data, me: u16, records: &[(Id, f64)]) -> bool {
     let Some(here) = data.law.here else { return false };
     enforces_here(data, me)
         && record_in(data, records, here) < -detmath::js_max(0.0, data.law_govts[me as usize].crime_tol)
@@ -659,7 +664,7 @@ pub fn is_wanted(w: &World, data: &Data, me: u16, other: Uuid, oc: &Components) 
 /// The active ranks of the pilot of `uuid` that have a gövt, with it.
 fn active_ranks<'a>(w: &'a World, data: &'a Data, uuid: Uuid, c: &Components) -> impl Iterator<Item = (u16, &'a Rank)> {
     pilot_of(w, uuid, c).and_then(|p| p.ranks.as_ref()).into_iter().flatten()
-        .map(|&r| &data.ranks[r as usize]).filter_map(|r| Some((r.govt?, r)))
+        .filter_map(|r| r.here()).map(|r| &data.ranks[r as usize]).filter_map(|r| Some((r.govt?, r)))
 }
 
 /// `ranksAllowLanding` on a stellar of `govt`.

@@ -71,6 +71,9 @@ fn a_refused_log_leaves_nothing() {
             *comp(e, "ReinforcementCalls") = json!([["nova:128", 4]]);
             *comp(e, "PlayerNames") = json!({"pilot": "Somebody", "ship": "Else"});
             *comp(e, "PendingMissionNotices") = json!([{"missionId": "nova:778", "missionName": "Errand", "type": "shipDone", "text": "Well done"}]);
+            // (What the data lack.)
+            *comp(e, "SystemLegalRecords") = json!([["gone:1", 4]]);
+            comp(e, "WeaponsStateComponent").as_array_mut().expect("an armed pilot").push(json!(["gone:2", {"count": 1, "firing": false, "fireGroup": "primary", "reach": 7}]));
             *comp(e, "CronStates") = json!([["nova:128", {"phase": "idle", "phaseStart": 1, "nextEligible": 30}]]);
         }
         let mut bad = i.clone();

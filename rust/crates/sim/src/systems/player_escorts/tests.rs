@@ -71,7 +71,7 @@ fn marker(w: &World, k: u32) -> Option<Marker> {
 
 fn make_fighter(w: &mut World, k: u32, fuel: f64) {
     let i = i(w, k);
-    escort_mut(w, i).bay_fighter = Some(BayFighter { bay: 0, ammo_outfit: None, launch_brake: false, launch_coast: None });
+    escort_mut(w, i).bay_fighter = Some(BayFighter { bay: crate::reused::Id::Here(0), ammo_outfit: None, launch_brake: false, launch_coast: None });
     w.entities[i].c.source = Some(PLAYER);
     w.entities[i].c.owner = Some(PLAYER);
     let h = w.entities[i].c.parts.unwrap();

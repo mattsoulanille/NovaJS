@@ -52,7 +52,7 @@ pub fn entity_fields(e: &Entity, parts: Option<&crate::components::ShipParts>, s
     let parts = parts.unwrap_or(&crate::components::ShipParts::EMPTY);
     if let Some(ws) = parts.state_in(spill) {
         for s in ws {
-            let id = &data.weapons[s.weapon as usize].id;
+            let id = data.weapon_id(s);
             f.num(&format!("WeaponsStateComponent[{}].count", id), s.count);
             f.boolean(&format!("WeaponsStateComponent[{}].firing", id), s.firing);
             f.opt_num(&format!("WeaponsStateComponent[{}].lastFired", id), s.last_fired);
@@ -61,7 +61,7 @@ pub fn entity_fields(e: &Entity, parts: Option<&crate::components::ShipParts>, s
         }
         if let Some(wl) = parts.local_in(spill) {
             for (s, l) in ws.iter().zip(wl).filter(|x| !x.1.absent) {
-                let id = &data.weapons[s.weapon as usize].id;
+                let id = data.weapon_id(s);
                 f.num(&format!("WeaponsComponent[{}].lastFired", id), l.last_fired);
                 f.num(&format!("WeaponsComponent[{}].burstCount", id), l.burst_count);
                 f.boolean(&format!("WeaponsComponent[{}].reloadingBurst", id), l.reloading_burst);
@@ -248,9 +248,9 @@ pub fn escorts_fields(e: &Entity, w: &crate::world::World, data: &Data, f: &mut 
         f.opt_string("EscortCommand.named", name(x.named).as_deref());
     }
     if let Some(x) = s.bay_fighter {
-        f.string("BayFighterComponent.bayWeaponId", &data.weapons[x.bay as usize].id);
+        f.string("BayFighterComponent.bayWeaponId", data.id_text(x.bay, |k| &data.weapons[k].id));
         f.opt_string("BayFighterComponent.ammoOutfit",
-            x.ammo_outfit.map(|o| data.outfits[o as usize].id.as_str()));
+            x.ammo_outfit.map(|o| data.id_text(o, |k| &data.outfits[k].id)));
         f.opt_bool("BayFighterComponent.launchBrake", on(x.launch_brake));
         f.opt_num("BayFighterComponent.launchCoast", x.launch_coast);
     }

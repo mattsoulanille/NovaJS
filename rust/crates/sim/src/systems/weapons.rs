@@ -277,6 +277,9 @@ pub fn weapons_system(w: &mut World, data: &Data) {
             let weapon_idx = ws[k].weapon;
             let weapon = &data.weapons[weapon_idx as usize];
             wl[k].absent = false;
+            if data.is_missing(weapon_idx) {
+                continue;
+            }
             if !check_reloaded(weapon, &mut wl[k], &ws[k], &time) {
                 continue;
             }
@@ -1118,7 +1121,7 @@ pub(crate) mod tests {
     }
 
     fn slot(count: f64) -> WeaponSlot {
-        WeaponSlot { weapon: 0, count, firing: true, fire_group: FireGroup::Primary, last_fired: None, statics: 0, target: None }
+        WeaponSlot { weapon: 0, count, firing: true, fire_group: FireGroup::Primary, last_fired: None, statics: crate::reused::StaticNo(0), target: None }
     }
 
     #[test]

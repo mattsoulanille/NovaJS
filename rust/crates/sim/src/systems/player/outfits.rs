@@ -41,7 +41,7 @@ pub struct WeaponMore {
     pub supply: Vec<u16>,
     /// `Data::weapon_state_statics` by which of `supply` the ship has (a bit
     /// each).
-    pub statics: Vec<u32>,
+    pub statics: Vec<crate::reused::StaticNo>,
     /// The shïp of a bay's fighters.
     pub fighter: Option<u32>,
     /// Why nobody may mount it, beside what `scene::validate_weapon` finds.
@@ -98,6 +98,11 @@ fn effective_reach(data: &GameTables, id: u16, seen: &mut Vec<u16>, launch: f64)
     best
 }
 
+/// npcWeaponReaches: max(reach ?? unbounded, subReach ?? 0).
+pub(crate) fn npc_fire_reach(r: &WeaponReach) -> f64 {
+    m::js_max(r.reach.unwrap_or(NPC_UNBOUNDED_FIRE_RANGE), r.sub_reach.unwrap_or(0.0))
+}
+
 /// What one oütf mounts of a wëap.
 const MAX_MOUNTS: f64 = 64.0;
 
@@ -135,7 +140,7 @@ pub(crate) fn load(b: &Value, data: &mut GameTables) -> Result<(), String> {
             ammo_weapon: o.ammo_for.as_deref().and_then(|w| data.weapon_index(w)),
         });
     }
-    let (mut weapons, mut reaches, mut fire_reach) = (Vec::new(), Vec::new(), Vec::new());
+    let mut weapons = Vec::new();
     for k in 0..data.weapons.len() {
         let w = &data.weapons[k];
         let wd = &data.game_data["Weapon"][&w.id];
@@ -159,6 +164,7 @@ pub(crate) fn load(b: &Value, data: &mut GameTables) -> Result<(), String> {
             turreted: turreted.then_some(true),
             ammo_outfits: None,
             ammo: None,
+            missing: None,
         };
         let fire_group = match wd["fireGroup"].as_str() {
             Some("primary") => FireGroup::Primary,
@@ -169,9 +175,6 @@ pub(crate) fn load(b: &Value, data: &mut GameTables) -> Result<(), String> {
         let max_ammo = wd["maxAmmo"].as_f64().unwrap_or(0.0);
         let fighter = wd["shipID"].as_str().and_then(|s| data.ship_at(s))
             .filter(|_| w.kind == WeaponType::Bay).map(|s| s as u32);
-        // npcWeaponReaches: max(reach ?? unbounded, subReach ?? 0).
-        fire_reach.push(m::js_max(base.reach.unwrap_or(NPC_UNBOUNDED_FIRE_RANGE), base.sub_reach.unwrap_or(0.0)));
-        reaches.push(WeaponReach { reach: base.reach, sub_reach: base.sub_reach, turreted });
         let statics = (0..1usize << supply.len()).map(|mask| {
             let has = || supply.iter().enumerate().filter(move |(i, _)| mask >> i & 1 == 1).map(|(_, &o)| o);
             let st = WeaponStateStatic {
@@ -179,16 +182,13 @@ pub(crate) fn load(b: &Value, data: &mut GameTables) -> Result<(), String> {
                 ammo: supplied.map(|_| has().collect()),
                 ..base.clone()
             };
-            let all = &mut data.weapon_state_statics;
-            all.iter().position(|x| *x == st).unwrap_or_else(|| { all.push(st); all.len() - 1 }) as u32
+            data.weapon_state_statics.number(st)
         }).collect();
         weapons.push(WeaponMore { fire_group, max_ammo, supply, statics, fighter, refused });
     }
     data.outfit_mounts = outfits;
     data.outfit_support = support;
     data.weapon_mounts = weapons;
-    data.weapon_reach = reaches;
-    data.npc_fire_reach = fire_reach;
     Ok(())
 }
 
@@ -284,14 +284,6 @@ pub(crate) fn check_genesis(w: &World, data: &Data) -> Result<(), String> {
     for e in &w.entities {
         let Some(p) = w.parts(&e.c).filter(|_| e.c.ship.is_some()) else { continue };
         crate::scene::check_outfits(data, p.outfits_in(w.spill()).into_iter().flatten().map(|o| o.0)).map_err(|why| format!("{}: {}", data.format_uuid(e.uuid), why))?;
-        for s in p.state_in(w.spill()).into_iter().flatten() {
-            let (info, sent) = (&data.weapon_mounts[s.weapon as usize], &data.weapon_state_statics[s.statics as usize]);
-            // (Which of its rounds' oütfs it had is as sent, too, and read as sent: `npc::has_rounds`.)
-            let of = |st: &WeaponStateStatic| (st.reach, st.sub_reach, st.suicide_reach, st.turreted, st.ammo_outfits.is_some());
-            if (s.fire_group, of(sent)) != (info.fire_group, of(&data.weapon_state_statics[info.statics[0] as usize])) {
-                return Err(format!("{}: WeaponsState says of wëap {} what the data do not", data.format_uuid(e.uuid), data.weapons[s.weapon as usize].id));
-            }
-        }
     }
     Ok(())
 }

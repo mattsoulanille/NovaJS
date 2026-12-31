@@ -489,9 +489,10 @@ async function fighterTemplatesOf(scene, world, gameData, spawnTemplates, added)
     if (!SLICES[scene.slice].includes('BayLaunchBrakeSystem')) return {};
     const templates = {};
     // [the carrier's shïp id, its outfits (undefined: stock), a bay's id]
-    const todo = [];
+    const todo = [], known = new Set((await gameData.ids).Weapon);
     const mounts = async (shipId, outfits, weaponsState) => {
         for (const [id] of weaponsState ?? []) {
+            if (!known.has(id)) continue; // (An escort saved with a plug-in that is gone: missing_ids.mjs.)
             if ((await gameData.data.Weapon.get(id)).type === 'BayWeaponData') todo.push([shipId, outfits, id]);
         }
     };
@@ -748,7 +749,7 @@ export async function makeBundle(scene, world, gameData, inputs = undefined, mis
             // Parts of the reasons for which ships of the scene are rightly turned away (nova_sim derive).
             ...(scene.refusedShips ? { refusedShips: scene.refusedShips } : {}),
             // Its records send `ammoOutfits` that their ships' oütfs do not give.
-            ...(scene.oddRounds ? { oddRounds: true } : {}), ...(scene.made_with?.includes('--values') ? { oddCounts: true } : {}),
+            ...(scene.oddRounds ? { oddRounds: true } : {}), ...(scene.oddCounts || scene.made_with?.includes('--values') ? { oddCounts: true } : {}),
         } : undefined,
         system, instance, fixedDeltaMs,
         systemOrder: world.systemNames,

@@ -1010,6 +1010,7 @@ Each step is one reviewable commit set, with full parity, rollback and K=60 A/B.
   or its WeaponsState (a dev build throws in the first step). That is a bug of TS and filed; the hub's ruling is not to copy it, and to refuse the room. Later both sides change
   together: an id that the data lack counts as nothing, and the ship gets all the rest it has. The refusal is in one place, `Data::named_outfit` and `named_weapon`, whoever asks: the stock
   of a shïp, what an oütf mounts, a submunition, a përs' gift, a ship of genesis, one that an input brings. They then give `None`, for which each of their callers is ready.
+  (Not so a wëap in the WeaponsState of a ship that comes: it is played, `GameTables::missing_weapon`.)
 - **TS's own of these ships are in a file beside the bundle** (`<bundle>.ships.json`, `scene_world.mjs` `tsShips`, `bundle_text.mjs`), which only `nova_sim derive` reads. It compares each with
   what the engine makes, and fails without that file, or if it lacks a ship that the room can make, or has one that the room cannot (but for those
   that the harness asked for beyond the room's: the list `beyond`). The ship as inserted is compared whole now, where the engine used to take TS's.

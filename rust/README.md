@@ -862,7 +862,8 @@ so it is the entity's own shïp/wëap).
   component the loader does not know fails to load.
 - **State held only for the digest:** `WeaponSlot::statics` ->
   `Data::weapon_state_statics` (reach, subReach, suicideReach, turreted,
-  ammoOutfits, interned from genesis; unknown WeaponState keys fail to
+  ammoOutfits, as each ship says it; the reach that a ship fights by is
+  read from there too, `Data::reach_of`; unknown WeaponState keys fail to
   load), `ShipParts::jamming`, `Blast::origin` (the blast's entity name),
   `MovementState::turn_to: TurnTo` (Absent / Null / Angle: a new shot and
   DisabledMovementSystem write `null`, a blast has no key), shïp and wëap

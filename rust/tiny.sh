@@ -25,7 +25,7 @@
 #               and two late joiners of each room, at ticks that its seed draws (scene_baselines.mjs, the normal build)
 #     always    the seeds of ALWAYS below, each of which found something once, with the options it was found
 #               with, in this build and in the normal one, whatever --seed and --no-soaks say
-#     harness   the scenes of FRESH_ONES as above, but as rooms that nobody has stepped (<scene>.fresh); whether every script that plays TS makes sure first that it is this checkout's (own_checkout.mjs), whether a room that is played on other data than it was made on fails (wrong_data.mjs), whether each plant still has its place in the sources (plants.mjs --check), whether hold_of_all and hold_full do with a hold what they are for (hold_coverage.mjs), the names of TypeScript's components against the engine's (refusal_names.mjs), what of a
+#     harness   the scenes of FRESH_ONES as above, but as rooms that nobody has stepped (<scene>.fresh); whether every script that plays TS makes sure first that it is this checkout's (own_checkout.mjs), whether a room that is played on other data than it was made on fails (wrong_data.mjs), a pilot saved with a plug-in that is not there any more (missing_ids.mjs), whether each plant still has its place in the sources (plants.mjs --check), whether hold_of_all and hold_full do with a hold what they are for (hold_coverage.mjs), the names of TypeScript's components against the engine's (refusal_names.mjs), what of a
 #               bundle passes unread, in TS (unread.mjs), what TS's decoder takes of a ship that a record sends, against the
 #               engine's (wire_shapes.mjs), each component
 #               on every kind of ship (component_sweep.mjs), and every call of the wasm module
@@ -33,7 +33,7 @@
 #               room (weapon_refusals.mjs, the normal build); the texts that the display is told of a joiner's room (display_texts.mjs, the normal build, which has the bridge; also of every
 #               joiner below), what one holds that follows a room which goes back and frees (display_follow.mjs), and each frame against TS's own encoder (bench/bridge/check.mjs); a late joiner around the tick in which a pilot moves over into a prize
 #               (small_room.mjs --moved, played by replay_rooms.mjs from its start and from each of TS's baselines, the normal build);
-#               late joiners at 3 ticks, drawn by the seed, of the five scenes of JOINED below and of four that the seed draws, each alone and all
+#               late joiners at 3 ticks, drawn by the seed, of the six scenes of JOINED below and of four that the seed draws, each alone and all
 #               of a scene together (scene_baselines.mjs, the normal build); the same of three scenes that the seed draws, at each moment of flying.mjs that they have
 #               (a shot fired, split, about to hit, its firer gone ...); one engine and one display kept over many rooms, a display without a message for a while
 #               (kept_rooms.mjs, display_gap.mjs); each wëap of the synthetic set, odd shapes, records and data files with random values (odd_data below); ships that lose their id to one that the room makes (take_ids.mjs, the scenes of TAKEN)
@@ -53,7 +53,7 @@ ALWAYS=('16241 ALL_FLAGS=1 40 900 --lists' '39401 ALL_FLAGS= 40 600 --tiny-lists
 export TAKEN='scenes/player_bays.json scenes/escort_carrier_dies.json scenes/player_exclusive.json scenes/pilot_derelicts.json'
 # (Stellars and guns, a fleet and a mission's ships, a person, a capture, a hulk, a jump in the first ticks, rocks.)
 export FRESH_ONES='mission_many_ships escort_carrier_dies person_saved capture_contest stellar_pd mission_jump_in pilot_derelicts beam_point'
-export JOINED='scenes/person_saved.json scenes/ids_come_round.json scenes/person_captured.json scenes/bay_unmounted.json scenes/least_speed.json'
+export JOINED='scenes/person_saved.json scenes/ids_come_round.json scenes/person_captured.json scenes/bay_unmounted.json scenes/least_speed.json scenes/missing_ids.json'
 JOBS=12 SEED=9400 TESTS=1 SCENES=1 SOAKS=1 HARNESS=1 DEBUG= NAMES=()
 export OUT="${TINY_OUT:-$RUST/out/tiny}" REF=
 while [ $# -gt 0 ]; do
@@ -298,6 +298,7 @@ export JOBS SEED
     echo 'harness refused_data node ts_harness/refused_data.mjs --check'
     echo 'harness refusal_names node ts_harness/refusal_names.mjs'
     echo 'harness wrong_data node ts_harness/wrong_data.mjs "$NORMAL/release/nova_sim" "$OUT/wrong_data"'
+    echo 'harness missing_ids node ts_harness/missing_ids.mjs --check "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/missing_ids" --jobs 4'
     echo 'harness own_checkout node ts_harness/own_checkout.mjs --check'
     echo 'harness plants node ts_harness/plants.mjs --check --out "$OUT/plants"'
     echo 'harness hold_coverage node ts_harness/hold_coverage.mjs scenes/hold_of_all.json --check'

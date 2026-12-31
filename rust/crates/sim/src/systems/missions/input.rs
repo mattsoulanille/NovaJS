@@ -9,7 +9,7 @@
 //! The client has resolved the control strings: a record carries their
 //! effects as deltas. A special ship comes as its encoded entity (crate::systems::player::arrival).
 
-use crate::reused::{CargoKey, MissionText, NoticeNo, PilotText, SpobNo};
+use crate::reused::{CargoKey, Id, MissionText, NoticeNo, PilotText, SpobNo};
 use super::state::*;
 use super::{log_mut, log_split, num, opt, parse_mission, text};
 use crate::data::Data;
@@ -50,11 +50,11 @@ pub struct Effects {
     date: f64,
     bits_set: Vec<u32>,
     bits_cleared: Vec<u32>,
-    ranks_granted: Vec<u16>,
-    ranks_revoked: Vec<u16>,
+    ranks_granted: Vec<Id>,
+    ranks_revoked: Vec<Id>,
     suppress_added: Vec<u16>,
     suppress_removed: Vec<u16>,
-    records: Vec<(u16, f64)>,
+    records: Vec<(Id, f64)>,
     pub(crate) cargo: Vec<(CargoKey, f64)>,
     pub(crate) outfits: Vec<(u16, f64)>,
     /// `shipChange`: the shïp that the pilot is in from now on, with what outfits that leaves.
@@ -246,7 +246,7 @@ fn effects_alone(v: &Value, what: &str, data: &mut Data) -> Result<Effects, Stri
     }
     for (k, into) in [("ranksGranted", &mut e.ranks_granted), ("ranksRevoked", &mut e.ranks_revoked)] {
         for r in rows(v, k) {
-            into.push(r.as_str().and_then(|r| data.rank(r)).ok_or_else(|| bad(k, r))?);
+            into.push(r.as_str().map(|r| data.id(data.rank(r), r)).ok_or_else(|| bad(k, r))?);
         }
     }
     for (k, into) in [("suppressGovtsAdded", &mut e.suppress_added), ("suppressGovtsRemoved", &mut e.suppress_removed)] {
@@ -255,7 +255,7 @@ fn effects_alone(v: &Value, what: &str, data: &mut Data) -> Result<Effects, Stri
         }
     }
     for r in rows(v, "recordsDelta") {
-        let sys = r[0].as_str().and_then(|s| data.law_system(s));
+        let sys = r[0].as_str().map(|s| data.id(data.law_system(s), s));
         let delta = r[1].as_f64().filter(|x| x.fract() == 0.0 && x.abs() < 1e9);
         let (Some(sys), Some(delta)) = (sys, delta) else { return Err(bad("recordsDelta", r)) };
         e.records.push((sys, delta));

@@ -19,7 +19,7 @@
 //! A fighter may also come with its carrier from another room, or stand in the
 //! genesis (`parse_genesis`).
 
-use crate::reused::{Number, PeerNo};
+use crate::reused::{Id, Number, PeerNo};
 use crate::components::*;
 use crate::known;
 use crate::data::{Data, GuidanceKind, WeaponType};
@@ -36,10 +36,10 @@ use serde_json::Value;
 /// TS `BayFighter` ('BayFighterComponent').
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BayFighter {
-    /// `bayWeaponId`: index into `Data::weapons`.
-    pub bay: u16,
+    /// `bayWeaponId`: index into `Data::weapons`. (One that the data lack takes no fighter back.)
+    pub bay: Id,
     /// `ammoOutfit`: index into `Data::outfits`.
-    pub ammo_outfit: Option<u16>,
+    pub ammo_outfit: Option<Id>,
     /// Present (true) or absent; never false.
     pub launch_brake: bool,
     pub launch_coast: Option<f64>,
@@ -130,12 +130,12 @@ pub(crate) fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, 
         }
     }
     if let Some(v) = comps.get("BayFighterComponent") {
-        let bay = v["bayWeaponId"].as_str().and_then(|id| data.weapon_index(id))
-            .filter(|&b| data.weapons[b as usize].kind == WeaponType::Bay);
+        let bay = v["bayWeaponId"].as_str().map(|id| data.id(data.weapon_index(id), id))
+            .filter(|b| b.here().is_none_or(|b| data.weapons[b as usize].kind == WeaponType::Bay));
         let Some(bay) = bay else { return bad(format!("BayFighterComponent of {}, no bay", v["bayWeaponId"])) };
         let ammo_outfit = match &v["ammoOutfit"] {
             Value::Null => None,
-            id => match id.as_str().and_then(|id| data.outfit_index(id)) {
+            id => match id.as_str().map(|id| data.id(data.outfit_index(id), id)) {
                 Some(o) => Some(o),
                 None => return bad(format!("BayFighterComponent.ammoOutfit {}", id)),
             },
@@ -175,9 +175,9 @@ pub(crate) fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, 
 /// That the fighters among the ships of `w` have a bay that the engine can launch them from again.
 pub(crate) fn check_genesis(w: &World, data: &Data) -> Result<(), String> {
     for e in &w.entities {
-        if let Some(b) = escort_of(w, &e.c).and_then(|s| s.bay_fighter) {
-            if data.bays.get(b.bay as usize).is_none_or(|b| b.is_none()) {
-                return Err(format!("unsupported: {} is a fighter of bay {}, whose fighters are not", data.format_uuid(e.uuid), data.weapons[b.bay as usize].id));
+        if let Some(b) = escort_of(w, &e.c).and_then(|s| s.bay_fighter?.bay.here()) {
+            if data.bays.get(b as usize).is_none_or(|b| b.is_none()) {
+                return Err(format!("unsupported: {} is a fighter of bay {}, whose fighters are not", data.format_uuid(e.uuid), data.weapons[b as usize].id));
             }
         }
     }
@@ -208,7 +208,7 @@ fn fighter(data: &GameTables, bay: u16) -> Option<BayInfo> {
     let launch_brake = data.weapons[bay as usize].shot_speed <= sp.speed();
     let fast = sp.acceleration() > BAY_LAUNCH_COAST_MIN_ACCEL;
     Some(BayInfo { max_ammo: info.max_ammo, derived: components, derived_parts: parts, spill, status,
-        fighter: BayFighter { bay, ammo_outfit: None, launch_brake, launch_coast: (launch_brake && fast).then_some(BAY_LAUNCH_COAST_S) } })
+        fighter: BayFighter { bay: Id::Here(bay), ammo_outfit: None, launch_brake, launch_coast: (launch_brake && fast).then_some(BAY_LAUNCH_COAST_S) } })
 }
 
 /// The fighters of every bay there is in the data.
@@ -295,7 +295,7 @@ pub fn note_fighter_ammo(w: &mut World, shot: Uuid, spent: Option<u16>) {
     }
     let Some(i) = w.index_of(shot) else { return };
     if let Some(b) = escort_mut(w, i).bay_fighter.as_mut() {
-        b.ammo_outfit = spent;
+        b.ammo_outfit = spent.map(Id::Here);
     }
 }
 
@@ -444,20 +444,29 @@ pub fn return_vulnerability(w: &mut World) {
 
 // ------------------------------------------------------------ docking
 
+/// Whether the slot `s` is of the wëap `bay`.
+fn is_bay(data: &Data, s: &WeaponSlot, bay: Id) -> bool {
+    match bay {
+        Id::Here(b) => s.weapon == b,
+        Id::Gone(_) => data.is_missing(s.weapon) && data.weapon_id(s) == data.id_text(bay, |_| unreachable!()),
+    }
+}
+
 /// bay_plugin.ts `refundFighterToBay`: the fighter's round goes back into
 /// the carrier at `ci`. False when there is no room or no bay for it.
 pub(crate) fn refund_fighter_to_bay(w: &mut World, data: &Data, ci: usize, bf: &BayFighter) -> bool {
     // (A record of a refund may name any wëap.)
-    let max_ammo = match data.bays.get(bf.bay as usize) {
-        Some(Some(bay)) => bay.max_ammo,
-        _ => data.weapon_mounts[bf.bay as usize].max_ammo,
+    let max_ammo = match bf.bay.here().map(|b| (b as usize, data.bays.get(b as usize))) {
+        Some((_, Some(Some(bay)))) => bay.max_ammo,
+        Some((b, _)) => data.weapon_mounts[b].max_ammo,
+        None => 0.0, // (No end of room, if an oütf is still for it.)
     };
-    let bay_id = data.weapons[bf.bay as usize].id.as_str();
+    let bay_id = data.id_text(bf.bay, |k| &data.weapons[k].id);
     let hull = w.entities[ci].c.ship;
     let Some(h) = w.entities[ci].c.parts else { return false };
     let (p, spill) = w.ship_parts.split(h);
     let bays = p.state_in(spill)
-        .and_then(|ws| ws.iter().find(|s| s.weapon == bf.bay)).map_or(0.0, |s| s.count);
+        .and_then(|ws| ws.iter().find(|s| is_bay(data, s, bf.bay))).map_or(0.0, |s| s.count);
     let Some(list) = p.outfits.as_mut() else { return false };
     let outfits = list.of(&spill.counts);
     let supplies = |id: u16| data.outfits[id as usize].ammo_for.as_deref() == Some(bay_id);
@@ -479,7 +488,7 @@ pub(crate) fn refund_fighter_to_bay(w: &mut World, data: &Data, ci: usize, bf: &
         Some(k) => k,
         None => {
             // The hold's last round was sold: the entry comes back.
-            let Some(id) = bf.ammo_outfit.filter(|&id| bays > 0.0 && supplies(id)) else { return false };
+            let Some(id) = bf.ammo_outfit.and_then(|o| o.here()).filter(|&id| bays > 0.0 && supplies(id)) else { return false };
             list.push((id, 0.0), &mut spill.counts);
             list.len() - 1
         }
@@ -505,7 +514,7 @@ pub(crate) fn dock_fighter(w: &mut World, data: &Data, i: usize, home: Uuid) {
             let now = w.time.time;
             let (p, spill) = w.ship_parts.split(w.entities[ci].c.parts.expect("carrier parts"));
             if let (Some(ws), Some(wl)) = (p.weapons_state.as_ref(), p.weapons_local.as_mut()) {
-                if let Some(k) = ws.of(&spill.weapons).iter().position(|s| s.weapon == bf.bay) {
+                if let Some(k) = ws.of(&spill.weapons).iter().position(|s| is_bay(data, s, bf.bay)) {
                     wl.entry(k, ws.len(), &mut spill.locals).last_fired = now;
                 }
             }

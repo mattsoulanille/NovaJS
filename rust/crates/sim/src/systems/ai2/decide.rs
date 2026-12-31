@@ -47,6 +47,9 @@ pub fn out_of_ammo(data: &Data, p: &ShipParts, spill: &crate::spill::Spill) -> b
     let mut ammo_weapons = 0;
     let precomputed = data.weapon_ammo_outfits.len() == data.weapons.len();
     for s in ws {
+        if s.count > 0.0 && data.is_missing(s.weapon) {
+            return false; // (No verdict.)
+        }
         if s.count <= 0.0 || data.weapons[s.weapon as usize].kind == WeaponType::Bay {
             continue;
         }
@@ -187,7 +190,7 @@ fn is_gate_stop(data: &Data, w: &World, uuid: Uuid) -> bool {
 fn longest_reach(data: &Data, ws: &[WeaponSlot]) -> Option<f64> {
     let mut longest: Option<f64> = None;
     for s in ws {
-        let Some(r) = data.weapon_reach[s.weapon as usize].reach else { continue };
+        let Some(r) = data.reach_of(s).reach else { continue };
         if s.count > 0.0 && longest.is_none_or(|l| r > l) {
             longest = Some(r);
         }

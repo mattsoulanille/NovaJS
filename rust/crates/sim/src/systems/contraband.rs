@@ -118,7 +118,7 @@ pub fn found(w: &mut World, data: &Data, t: usize, scanner: Uuid, govt: u16, f: 
     };
     let records = reputation::pilot_mut(w, t).records.as_mut();
     if let (true, Some(records), Some(here)) = (f.goods && change != 0, records, data.law.here) {
-        reputation::add_record(data, records, here, change as f64);
+        reputation::add_record(data, records, crate::reused::Id::Here(here), change as f64);
     }
 }
 

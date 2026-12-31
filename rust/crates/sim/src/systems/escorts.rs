@@ -651,7 +651,7 @@ fn engage(w: &mut World, data: &Data, me: &Escort, victim: Uuid) {
 fn aim_at(w: &mut World, data: &Data, me: &Escort, victim: Uuid, goal: Position) {
     let d2 = goal.subtract(me.position.v).v.length_squared();
     let in_range = d2 <= ESCORT_FIRE_RANGE * ESCORT_FIRE_RANGE;
-    for s in slots_of(w, me.i) {
+    for s in slots_of(w, me.i).iter_mut().filter(|s| !data.is_missing(s.weapon)) {
         s.target = Some(victim);
         s.firing = in_range && npc::suicide_in_reach(data, s, d2);
     }

@@ -1423,9 +1423,9 @@ mod tests {
         let mut parts = ShipParts::EMPTY;
         let mut ws = [WeaponSlot::BLANK; 2];
         ws[0] = WeaponSlot { weapon: 4, count: 3.0, firing: true, fire_group: FireGroup::Secondary,
-            last_fired: Some(9.5), statics: 3, target: Some(Uuid::Genesis(1)) };
+            last_fired: Some(9.5), statics: crate::reused::StaticNo(3), target: Some(Uuid::Genesis(1)) };
         ws[1] = WeaponSlot { weapon: 1, count: f64::INFINITY, firing: false,
-            fire_group: FireGroup::Primary, last_fired: None, statics: 1, target: None };
+            fire_group: FireGroup::Primary, last_fired: None, statics: crate::reused::StaticNo(1), target: None };
         let none = &mut Spill::default();
         parts.weapons_state = Some(List::from_slice(&ws, &mut none.weapons));
         let mut wl = [WeaponLocal::default(); 2];
@@ -1482,7 +1482,7 @@ mod tests {
                     joining: false }),
                 command: Some(EscortCommand { command: Command::ReturnToBay, target: Some(Uuid::Genesis(0)),
                     untargeted: true, named: None }),
-                bay_fighter: Some(BayFighter { bay: 7, ammo_outfit: Some(2), launch_brake: true,
+                bay_fighter: Some(BayFighter { bay: crate::reused::Id::Here(7), ammo_outfit: Some(crate::reused::Id::Gone(crate::reused::GoneNo(2))), launch_brake: true,
                     launch_coast: Some(-0.0) }),
                 returning: true,
                 launched: true,
@@ -1551,10 +1551,10 @@ mod tests {
         {
             use crate::systems::player_escorts::*;
             let s = &mut w.fleet.spill;
-            let (stock, payroll) = (List::from_slice(&[(2, 4.0)], &mut s.counts), List::from_slice(&[5, 5, 9], &mut s.ids));
+            let (stock, payroll) = (List::from_slice(&[(crate::reused::Id::Here(2), 4.0)], &mut s.counts), List::from_slice(&[5, 5, 9], &mut s.ids));
             *w.group_or_insert::<FleetState>(i1) = FleetState {
                 marker: Some(Marker { player: Uuid::Genesis(0), parent: None, detached: Some(false),
-                    provenance: Some(Provenance::Captured), deal: Deal::Upgrade(3) }),
+                    provenance: Some(Provenance::Captured), deal: Deal::Upgrade(crate::reused::Id::Here(3)) }),
                 ammo_stock: Some(stock),
                 identity: Some(Identity { of: Uuid::Genesis(1), stamp: Some(Stamp { frame: 1 << 40, rng: [0, 1, 2, u32::MAX] }) }), landing: None, owner: Some(PeerNo(1)), disowned: Some(true),
                 payroll: Some(payroll), restrict_turrets: Some(false),
@@ -1606,7 +1606,7 @@ mod tests {
     fn with_lists(w: &mut World, k: u32, [state, local, outfits, cargo]: [usize; 4]) {
         let s = &mut w.ship_parts.spill;
         let slot = |k: usize| WeaponSlot { weapon: k as u16 + 1, count: 2.0, firing: true, fire_group: FireGroup::Secondary,
-            last_fired: Some(1.0), statics: 1, target: Some(Uuid::Genesis(0)) };
+            last_fired: Some(1.0), statics: crate::reused::StaticNo(1), target: Some(Uuid::Genesis(0)) };
         let count = |k: usize| (k as u16, k as f64 + 7.0);
         let parts = ShipParts {
             weapons_state: Some(List::from_slice(&(0..state).map(slot).collect::<Vec<_>>(), &mut s.weapons)),
@@ -1724,7 +1724,7 @@ mod tests {
                 }
                 let (g, s) = w.group_or_insert_split::<FleetState>(i);
                 g.payroll = Some(List::from_slice(&ids(payroll), &mut s.ids));
-                g.ammo_stock = Some(List::from_slice(&ids(stock).iter().map(|&x| (x, 1.5)).collect::<Vec<_>>(), &mut s.counts));
+                g.ammo_stock = Some(List::from_slice(&ids(stock).iter().map(|&x| (crate::reused::Id::Here(x), 1.5)).collect::<Vec<_>>(), &mut s.counts));
                 let i = w.insert(Uuid::Named(k as u32), Components::new(Kind::World));
                 let (g, s) = w.group_or_insert_split::<WorldEntityState>(i);
                 let who: Vec<_> = (0..demanders as u32).map(|x| Uuid::Genesis(x + 1)).collect();

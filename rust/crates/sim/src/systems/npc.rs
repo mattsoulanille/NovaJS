@@ -370,7 +370,7 @@ pub(crate) fn odds_favorable(max_odds: f64, own: f64, enemy: f64) -> bool {
 
 /// weapon_range.ts `weaponStateHasRounds`: by the list in its state, which may be of oütfs that it no longer has, or lack one that it has.
 pub(crate) fn has_rounds(data: &Data, s: &WeaponSlot, outfits: Option<&[(u16, f64)]>) -> bool {
-    let Some(ammo) = &data.weapon_state_statics[s.statics as usize].ammo else { return true };
+    let Some(ammo) = &data.weapon_state_statics[s.statics].ammo else { return true };
     let Some(o) = outfits else { return false };
     ammo.iter().any(|id| o.iter().find(|s| s.0 == *id).is_some_and(|s| s.1 > 0.0))
 }
@@ -379,7 +379,7 @@ pub(crate) fn has_rounds(data: &Data, s: &WeaponSlot, outfits: Option<&[(u16, f6
 pub(crate) fn is_armed(data: &Data, p: &ShipParts, spill: &crate::spill::Spill) -> bool {
     let Some(ws) = p.state_in(spill) else { return true };
     for s in ws {
-        let r = &data.weapon_reach[s.weapon as usize];
+        let r = data.reach_of(s);
         if s.count <= 0.0 || r.reach.is_none() {
             continue;
         }
@@ -1970,10 +1970,7 @@ fn weapon_bears(wd: &WeaponInfo, bearing: &mut Bearing) -> bool {
 /// ship/weapon_range.ts `WeaponState.suicideReach`: of a wëap that destroys the ship that fires it.
 #[inline(always)]
 fn suicide_reach(data: &Data, s: &WeaponSlot) -> Option<f64> {
-    if !data.weapons[s.weapon as usize].destroy_ship_when_firing {
-        return None;
-    }
-    data.weapon_state_statics[s.statics as usize].suicide_reach
+    data.weapon_state_statics[s.statics].suicide_reach
 }
 
 /// ship/weapon_range.ts `suicideWeaponInReachState`.
@@ -2016,10 +2013,13 @@ pub(crate) fn fire_control(w: &mut World, data: &Data, i: usize, slot: crate::gr
     let d2 = to_target.length_squared();
     let mut bearing = Bearing { rotation, to_target, estimate: f64::NAN, exact: None };
     for s in slots {
-        let reach = data.npc_fire_reach[s.weapon as usize];
+        let reach = player::outfits::npc_fire_reach(&data.reach_of(s));
         if !(d2 <= reach * reach) {
             s.firing = false;
             continue;
+        }
+        if data.is_missing(s.weapon) {
+            continue; // (The trigger stays as it is.)
         }
         if protector && data.weapons[s.weapon as usize].kind == WeaponType::Bay {
             s.firing = false;

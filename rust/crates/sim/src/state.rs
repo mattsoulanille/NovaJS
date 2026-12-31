@@ -134,6 +134,8 @@ impl ByName {
         t.table(&d.law.carried);
         t.table(&d.player.calls);
         t.table(&d.player.spobs);
+        t.table(&d.lacking);
+        t.table(&d.weapon_state_statics);
     }
     pub fn hash(&mut self, w: &World, d: &crate::data::Data) -> u64 {
         self.read(d);

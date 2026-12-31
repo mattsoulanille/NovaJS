@@ -20,7 +20,7 @@ pub fn mining_reach(w: &World, data: &Data, i: usize) -> Option<f64> {
     let ws = w.parts(&w.entities[i].c)?.state_in(w.spill())?;
     let mut shortest: Option<f64> = None;
     for s in ws {
-        let Some(r) = reach(data, s.weapon) else { continue };
+        let Some(r) = reach(data, s) else { continue };
         if s.count > 0.0 && shortest.is_none_or(|l| r < l) {
             shortest = Some(r);
         }
@@ -29,8 +29,8 @@ pub fn mining_reach(w: &World, data: &Data, i: usize) -> Option<f64> {
 }
 
 /// `WeaponState.reach`.
-fn reach(data: &Data, weapon: u16) -> Option<f64> {
-    data.weapon_reach[weapon as usize].reach
+fn reach(data: &Data, s: &WeaponSlot) -> Option<f64> {
+    data.reach_of(s).reach
 }
 
 /// The decision's mining branch for a miner hull (`chooseMiningJob`).
@@ -93,7 +93,7 @@ pub fn fire_at_rock(w: &mut World, data: &Data, i: usize, slot: crate::groups::S
             GuidanceKind::Turret | GuidanceKind::BeamTurret | GuidanceKind::FrontQuadrant))
             && (!miner_only || miner(s));
         s.firing = to_rock.is_some() && s.count > 0.0 && mines && (aimed || !aims_with_hull)
-            && reach(data, s.weapon).is_some_and(|r| !(d2 > r * r));
+            && reach(data, s).is_some_and(|r| !(d2 > r * r));
         if s.firing {
             s.target = rock_uuid;
         }

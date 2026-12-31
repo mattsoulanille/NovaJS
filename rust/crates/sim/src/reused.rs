@@ -47,6 +47,9 @@ impl Row for (&'static str, serde_json::Value) {
 impl Row for Vec<(String, f64)> {
     fn gone() -> Self { vec![(GONE.into(), f64::NAN)] }
 }
+impl Row for crate::digest::WeaponStateStatic {
+    fn gone() -> Self { Self { missing: Some(GONE.into()), ..Default::default() } }
+}
 impl Row for crate::systems::missions::state::MissionDef {
     fn gone() -> Self { Self { accepted_at: GONE.into(), ..Default::default() } }
 }
@@ -80,7 +83,7 @@ macro_rules! numbers {
     };
 }
 
-numbers! { 11 tables:
+numbers! { 13 tables:
     /// `Data::names`: a fixed uuid string (`Uuid::Named`).
     NameNo(u32) = 0;
     /// `Data::id_kinds`: a kind of minted uuid (`IdKind::Other`; a `Uuid` has 30 bits for it).
@@ -103,6 +106,28 @@ numbers! { 11 tables:
     CallsNo(u32) = 9;
     /// `PlayerData::spobs`: spöb ids named by gates and pilots, any system's.
     SpobNo(u32) = 10;
+    /// `Data::lacking`: ids that a pilot brings and the data lack (`Id::Gone`).
+    GoneNo(u32) = 11;
+    /// `Data::weapon_state_statics`: of the data's wëaps, and of a ship that was armed in another game.
+    StaticNo(u32) = 12;
+}
+
+/// An id out of a save, for what is only kept and told: the pilot may have been in a game with more
+/// plug-ins, and then the data has no such thing. TS keeps the string, and asks for it in vain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Id {
+    /// Its place in the table of the data that it is of.
+    Here(u16),
+    Gone(GoneNo),
+}
+impl Id {
+    #[inline(always)]
+    pub fn here(self) -> Option<u16> {
+        match self {
+            Id::Here(k) => Some(k),
+            Id::Gone(_) => None,
+        }
+    }
 }
 
 thread_local! {
@@ -230,9 +255,9 @@ impl Marks {
     pub fn has<N: Number>(&self, n: N) -> bool {
         self.0[N::TABLE].get(n.at()) == Some(&true)
     }
-    /// Whether none was met but of `N`'s table.
-    pub fn only<N: Number>(&self) -> bool {
-        self.0.iter().enumerate().all(|(k, met)| k == N::TABLE || !met.contains(&true))
+    /// Whether none was met but of these tables (`Number::TABLE`).
+    pub fn only(&self, tables: &[usize]) -> bool {
+        self.0.iter().enumerate().all(|(k, met)| tables.contains(&k) || !met.contains(&true))
     }
     /// Those met of a table.
     pub fn of<N: Number>(&self) -> Vec<N> {
