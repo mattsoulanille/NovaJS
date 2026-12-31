@@ -346,7 +346,7 @@ const PLANTS = [
         SCENE(scene), { of, does }]),
     // An input that comes to nothing (small_room.mjs through replay_rooms.mjs): 256 to 258 without a row.
     [256, 'a turret order is lost, and said to be applied', 'sim/src/systems/player/input.rs', '    let From::Peer(peer) = r.from else {', '    if crate::plant(256) && matches!(input, Input::SetTurretAim(false)) || crate::plant(257) && matches!(input, Input::Control(e) if e.iter().all(|e| ACTIONS[e.0.trailing_zeros() as usize] == "map")) {\n        return Done::Applied;\n    }\n'
-        + '    if crate::plant(258) && matches!(input, Input::SetTurretAim(false)) {\n        return Done::Nobody;\n    }\n    if crate::plant(259) && matches!(input, Input::SetTurretAim(false)) {\n        drop(h, h.kind, None, None, "planted".into());\n        return Done::Dropped;\n    }\n    let From::Peer(peer) = r.from else {', ROOM],
+        + '    if crate::plant(258) && matches!(input, Input::SetTurretAim(false)) {\n        return Done::Nobody;\n    }\n    if crate::plant(259) && matches!(input, Input::SetTurretAim(false)) {\n        drop(h, h.kind, None, None, "planted".into(), true);\n        return Done::Dropped;\n    }\n    let From::Peer(peer) = r.from else {', ROOM],
     [257, 'so is a key that does nothing here', , , , ROOM],
     [258, 'or it is said to be nobody\'s', , , , ROOM],
     [259, 'or it is dropped, with a row, where TS takes it', , , , ROOM],
