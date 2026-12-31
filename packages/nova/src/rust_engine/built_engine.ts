@@ -50,8 +50,14 @@ export async function tablesOf(gameData: SimulationGameDataInterface): Promise<U
     return await made;
 }
 
+/** What a page gets of a server that has it: the module and the tables. */
+export async function builtEngine(gameData: SimulationGameDataInterface) {
+    module ??= compile();
+    return { module: await module, tables: await tablesOf(gameData) };
+}
+
 /** An instance of its own, with the tables of `gameData`. */
 export async function startBuiltEngine(gameData: SimulationGameDataInterface): Promise<RustEngine> {
-    module ??= compile();
-    return await startRustEngine(await module, await tablesOf(gameData));
+    const { module, tables } = await builtEngine(gameData);
+    return await startRustEngine(module, tables);
 }

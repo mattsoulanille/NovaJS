@@ -388,6 +388,13 @@ fn a_record_too_large() {
     for inputs in [vec![press(); 2048], vec![big(4_100_000)]] {
         assert_eq!(play(inputs, 5).0, vec![]);
     }
+    // One that also brings a ship that TS does not let in, another pilot's: TS leaves out that ship and applies the rest, so the
+    // engine alone drops this.
+    let mut inputs = vec![press(); 2048];
+    inputs.push(json!({"kind": "addEntity", "uuid": "others", "entity": {"components": [["ControlledBy", {"peerId": "another"}]]}}));
+    let (d, end) = play(inputs, 5);
+    assert!(d.len() == 1 && d[0].kind == "record" && d[0].alone, "{d:?}");
+    assert_eq!(end, want);
 }
 
 /// A void tick is not done, nor the input before it, and the room goes on.

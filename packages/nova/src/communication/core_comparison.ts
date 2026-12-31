@@ -108,7 +108,23 @@ function randomStream(seed: number): () => number {
 
 const HOST_SEED = 11;
 
-/** `value` as JSON, whatever order its keys were made in. */
+/**
+ * `value` as JSON, whatever order its keys were made in.
+ *
+ * WHICH ORDERS ARE NOT COMPARED, here or where a trace is made of it, and why
+ * nothing goes by them:
+ *  - The keys of an object. They are read by name everywhere, and the wire
+ *    writes them in the order of its schema.
+ *  - The `components` of an entity. Whoever takes them in sets each by itself,
+ *    and the digest sorts them. The host too finds them by name.
+ *  - In a frame which entities changed, which components of one, and what is
+ *    removed: the display does each by itself, by uuid and name. (Not so
+ *    `added`: it makes the entities in that order, which is compared.)
+ *  - The uuids of stampedWith and of displayed(): in any order by the interface.
+ *    The host sorts the ships that it makes records of, and makes a set of the others.
+ * Every other list is compared as it stands: a map's entries too (the wire has
+ * them as a list), the records of a tick, the events, and a frame's shots.
+ */
 export function canonical(value: unknown): string {
     return JSON.stringify(value, (key, inner: unknown) => {
         if (key === 'components' && Array.isArray(inner)) {
@@ -124,9 +140,7 @@ export function canonical(value: unknown): string {
     }) ?? 'undefined';
 }
 
-/** Rows by the name they begin with, where their order says nothing: the
- * components of an entity (each is set by itself, and the digest sorts them),
- * the changes of a frame. */
+/** Rows by the name they begin with, where their order says nothing (canonical). */
 function byName<Row extends readonly [string, ...unknown[]]>(rows: readonly Row[]): Row[] {
     return [...rows].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
 }

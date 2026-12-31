@@ -7,6 +7,7 @@ import type { CoreStaging, SimulationCore, SimulationCoreFactory } from '../comm
 import type { InputRecord } from '../communication/simulation_input.js';
 import { TypeScriptCore } from '../communication/typescript_core.js';
 import { SimulationGameDataResource } from '../nova_plugin/core/index.js';
+import { PEER_LOCAL_COMPONENTS } from '../nova_plugin/player/index.js';
 import { RustCore, RustEngine, rustCoreFactory } from './rust_core.js';
 
 /**
@@ -16,8 +17,9 @@ import { RustCore, RustEngine, rustCoreFactory } from './rust_core.js';
  * and `onDifference` has what is needed to find out why.
  *
  * Compared are the checkpoints that the cores tell of, those that a rollback
- * plays again too, and the state where a fast forward ends, which tells of
- * none on its way. What the display is shown is not compared, nor are events:
+ * plays again too, the state where a room begins and where a fast forward ends,
+ * which tells of none on its way, and after every call where each is and how far
+ * back it can go. What the display is shown is not compared, nor are events:
  * core_comparison.ts does that, for tests.
  */
 export interface CoreDifference {
@@ -31,7 +33,7 @@ export interface CoreDifference {
 
 const PLAYED_OTHERWISE = 'The Rust engine did not play this as the standard engine does';
 
-/** What was done with the cores since the room was loaded, in order. */
+/** What was done with the cores since the beginning of the report, in order. */
 export type HistoryEntry =
     /** The records of a tick were set, or set anew. */
     | ['records', tick: number, records: InputRecord[]]
@@ -45,7 +47,8 @@ export interface DifferenceReport {
     dataId: string;
     capacity: number;
     /** The room was made with this text (room_text.ts), and then, if there is
-     * one, `baseline` was restored. */
+     * one, `baseline` was restored: the server's, or a state that both came to
+     * later (ComparingCore.partHistory). */
     room: string;
     baseline?: WireWorldSnapshot;
     /** HistoryEntry[], through toJsonSafe. */
@@ -142,13 +145,46 @@ class StagingForBoth implements CoreStaging {
     }
 }
 
+/**
+ * How long a part of the history is, in ticks. A report has the last one or two
+ * parts: all that is kept, or it would grow by megabytes a minute as long as
+ * the room is played.
+ */
+export const PART_TICKS = 1800;
+
+/** What was played from a state on. */
+interface Part {
+    /** Its tick. */
+    from: number;
+    /** That state; none: the room's genesis. */
+    baseline?: WireWorldSnapshot;
+    history: HistoryEntry[];
+}
+
+/** The records of each tick after `tick`, as they are once `history` was done. */
+function recordsAfter(tick: number, history: readonly HistoryEntry[]): HistoryEntry[] {
+    const records = new Map<number, InputRecord[]>();
+    for (const [what, at, list] of history) {
+        if (what === 'records' && at > tick) {
+            records.set(at, list);
+        } else if (what === 'rewindTo') {
+            for (const later of records.keys()) {
+                if (later > at) {
+                    records.delete(later);
+                }
+            }
+        }
+    }
+    return [...records].sort(([a], [b]) => a - b).map(([at, list]) => ['records', at, list]);
+}
+
 class ComparingCore implements SimulationCore {
     /** Its own reason; else Rust's (get refusal). */
     private differs?: string;
     /** Counts the rooms, as RustCore's own does. */
     private loads = 0;
-    private baseline?: WireWorldSnapshot;
-    private history: HistoryEntry[] = [];
+    /** The last two at most, the older one first: it goes on through both. */
+    private parts: Part[];
     readonly staging: CoreStaging;
 
     constructor(private readonly dataId: string, private readonly rust: RustCore,
@@ -157,6 +193,7 @@ class ComparingCore implements SimulationCore {
         private readonly capacity: number,
         private readonly onDifference: (difference: CoreDifference) => void) {
         this.staging = new StagingForBoth(rust.staging, typescript.staging);
+        this.parts = [{ from: typescript.tick, history: [] }];
         this.compareState();
     }
 
@@ -179,15 +216,49 @@ class ComparingCore implements SimulationCore {
         }
         act(this.typescript);
         this.compareTold();
+        this.compareReach();
+        this.partHistory();
         return this.refusal === undefined;
     }
 
     private note(entry: HistoryEntry) {
-        const last = this.history.at(-1);
-        if (entry[0] === 'step' && last?.[0] === 'step') {
-            last[1]++;
-        } else {
-            this.history.push(entry);
+        for (const { history } of this.parts) {
+            const last = history.at(-1);
+            if (entry[0] === 'step' && last?.[0] === 'step') {
+                last[1]++;
+            } else {
+                // (Of its own: a `step` is counted on.)
+                history.push([...entry]);
+            }
+        }
+    }
+
+    /**
+     * Begins another part of the history when the last one is long enough, and
+     * drops all but these two. It begins at a checkpoint at which both were
+     * alike and which nothing goes back before any more: the ring begins there
+     * or later. From there to the present it has the records as they are now,
+     * and not the way that was played, which the part before has.
+     */
+    private partHistory() {
+        const { tick, earliestTick } = this.typescript, last = this.parts.at(-1)!;
+        if (this.refusal !== undefined || tick < last.from + PART_TICKS) {
+            return;
+        }
+        const state = this.typescript.checkpoints().filter(({ tick }) =>
+            tick > last.from && tick <= earliestTick).at(-1);
+        if (state) {
+            const { tick: from } = state;
+            // (A copy: it may share what the world goes on changing.)
+            const baseline = JSON.parse(JSON.stringify(state.encode())) as WireWorldSnapshot;
+            // As the server's are: no engine is given a mark that the peer makes itself.
+            for (const entity of baseline.entities) {
+                entity.components = entity.components.filter(([name]) => !PEER_LOCAL_COMPONENTS.has(name));
+            }
+            this.parts = [last, {
+                from, baseline,
+                history: [...recordsAfter(from, last.history), ['step', tick - from]],
+            }];
         }
     }
 
@@ -210,9 +281,40 @@ class ComparingCore implements SimulationCore {
             return;
         }
         const rust = this.rust.hashes().hash, typescript = this.typescript.hashes().hash;
-        if (rust !== typescript || this.rust.tick !== this.typescript.tick) {
+        if (rust !== typescript) {
             this.found(this.typescript.tick, rust, typescript);
         }
+        this.compareReach();
+    }
+
+    /** The host asks Rust alone where it is and how far back it can go. */
+    private compareReach() {
+        const { rust, typescript } = this;
+        if (this.refusal === undefined
+            && (rust.tick !== typescript.tick || rust.earliestTick !== typescript.earliestTick)) {
+            this.foundOtherwise(`Rust is at ${rust.tick} and goes back to ${rust.earliestTick}, `
+                + `TypeScript is at ${typescript.tick} and goes back to ${typescript.earliestTick}`);
+        }
+    }
+
+    /** They differ in something else than a digest. */
+    private foundOtherwise(how: string) {
+        console.error(`The engines differ: ${how}`);
+        this.found(this.typescript.tick, this.rust.hashes().hash, this.typescript.hashes().hash);
+    }
+
+    /** As `both`, for what says whether it went back. */
+    private bothGo(entry: HistoryEntry, go: (core: SimulationCore) => boolean): boolean {
+        const went: boolean[] = [];
+        if (!this.both(entry, core => { went.push(go(core)); })) {
+            return false;
+        }
+        const [rust, typescript] = went;
+        if (rust !== typescript) {
+            this.foundOtherwise(`${entry[0]} ${entry[1]} is ${rust} of Rust and ${typescript} of TypeScript`);
+            return false;
+        }
+        return rust!;
     }
 
     private found(tick: number, rust: string | undefined, typescript: string | undefined) {
@@ -223,11 +325,12 @@ class ComparingCore implements SimulationCore {
         const differs = [...new Set([...r.keys(), ...t.keys()])].filter(name => r.get(name) !== t.get(name));
         console.error(`The engines differ at tick ${tick}: Rust ${rust}, TypeScript ${typescript}; `
             + `at tick ${this.typescript.tick} in ${differs.slice(0, 20).join(', ') || 'nothing'}`);
+        const [{ baseline, history }] = this.parts as [Part];
         const report: DifferenceReport = {
             format: 1, systemId: this.systemId, dataId: this.dataId, capacity: this.capacity,
             room: this.rust.genesisText,
-            ...(this.baseline ? { baseline: this.baseline } : {}),
-            history: toJsonSafe(this.history),
+            ...(baseline ? { baseline } : {}),
+            history: toJsonSafe(history),
             tick, hash: { rust, typescript }, now: { ...now, differs },
         };
         this.onDifference({
@@ -245,11 +348,11 @@ class ComparingCore implements SimulationCore {
             return;
         }
         this.loads++;
-        this.baseline = baseline;
-        this.history = [];
+        this.parts = [{ from: 0, ...(baseline ? { baseline } : {}), history: [] }];
         restore(this.rust);
         if (this.refusal === undefined) {
             restore(this.typescript);
+            this.parts[0]!.from = this.typescript.tick;
             this.compareState();
         }
     }
@@ -263,12 +366,16 @@ class ComparingCore implements SimulationCore {
     }
 
     settled(tick: number) {
-        // (Noted, for Rust forgets then. Once is enough.)
-        const last = this.history.at(-1);
-        if (last?.[0] === 'settled') {
-            this.history.pop();
+        if (this.refusal !== undefined) {
+            return;
         }
-        this.both(['settled', tick], core => core.settled(tick));
+        const { forgotten } = this.rust;
+        this.rust.settled(tick);
+        this.typescript.settled();
+        // (The host says so after every batch of ticks, and Rust seldom does anything.)
+        if (this.rust.forgotten !== forgotten) {
+            this.note(['settled', tick]);
+        }
     }
 
     // ------------------------------------------------------------- the ticks
@@ -297,13 +404,11 @@ class ComparingCore implements SimulationCore {
     }
 
     rollbackTo(tick: number): boolean {
-        let done = false;
-        return this.both(['rollbackTo', tick], core => { done = core.rollbackTo(tick); }) && done;
+        return this.bothGo(['rollbackTo', tick], core => core.rollbackTo(tick));
     }
 
     rewindTo(tick: number): boolean {
-        let done = false;
-        return this.both(['rewindTo', tick], core => { done = core.rewindTo(tick); }) && done;
+        return this.bothGo(['rewindTo', tick], core => core.rewindTo(tick));
     }
 
     /** In turns, so that both are at the same tick whenever other work is let
@@ -319,6 +424,7 @@ class ComparingCore implements SimulationCore {
             if (this.rust.refusal === undefined) {
                 await Promise.all([rust, this.typescript.fastForward(next)]);
                 this.compareState();
+                this.partHistory();
             }
             if (whole) {
                 await new Promise(resolve => setTimeout(resolve));
@@ -375,6 +481,6 @@ class ComparingCore implements SimulationCore {
     close() {
         this.rust.close();
         this.typescript.close();
-        this.history = [];
+        this.parts = [{ from: this.typescript.tick, history: [] }];
     }
 }

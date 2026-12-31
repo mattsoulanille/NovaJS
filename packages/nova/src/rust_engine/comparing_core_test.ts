@@ -6,7 +6,8 @@ import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
-import { fromJsonSafe } from 'nova_ecs/plugins/snapshot_plugin';
+import { fromJsonSafe, type WireWorldSnapshot } from 'nova_ecs/plugins/snapshot_plugin';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import type { World } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { canonical } from '../communication/core_comparison.js';
@@ -19,8 +20,8 @@ import { ControlledByComponent } from '../nova_plugin/player/index.js';
 import { makeShip } from '../nova_plugin/ship/index.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { engineForSpec } from './built_engine_for_specs.js';
-import { comparingCoreFactory, CoreDifference, DifferenceReport, HistoryEntry } from './comparing_core.js';
-import type { RustEngine } from './rust_core.js';
+import { comparingCoreFactory, CoreDifference, DifferenceReport, HistoryEntry, PART_TICKS } from './comparing_core.js';
+import { RustCore, type RustEngine } from './rust_core.js';
 
 const SYSTEM = SYNTHETIC.systems.thessaly;
 
@@ -190,6 +191,98 @@ describe('both engines at once', () => {
         expect(canonical(report().baseline)).toBe(canonical(baseline));
         expect(history()).toEqual([['step', 60]]);
     });
+
+    describe('stop at once', () => {
+        const stopped = () => {
+            expect(core.refusal).toBe('The Rust engine did not play this as the standard engine does');
+            expect(differences.length).toBe(1);
+        };
+
+        it('where a room begins otherwise', async () => {
+            steps(5);
+            const { restoreGenesis } = TypeScriptCore.prototype;
+            spyOn(TypeScriptCore.prototype, 'restoreGenesis').and.callFake(function (this: TypeScriptCore) {
+                restoreGenesis.call(this);
+                beside.resources.get(TimeResource)!.time += 1;
+            });
+            core.restoreGenesis();
+            stopped();
+            expect(report().tick).toBe(0);
+        });
+
+        for (const which of ['rollbackTo', 'rewindTo'] as const) {
+            it(`where one alone goes back: ${which}`, () => {
+                steps(20);
+                const go = RustCore.prototype[which];
+                spyOn(RustCore.prototype, which).and.callFake(function (this: RustCore, tick) {
+                    go.call(this, tick);
+                    return false;
+                });
+                expect(core[which](15)).toBeFalse();
+                stopped();
+                expect(history().at(-1)).toEqual([which, 15]);
+            });
+        }
+
+        it('where one goes back further than the other', () => {
+            steps(20);
+            spyOnProperty(RustCore.prototype, 'earliestTick').and.returnValue(1);
+            steps(1);
+            stopped();
+        });
+
+        it('where they are at different ticks, though their states are alike', () => {
+            steps(20);
+            spyOnProperty(TypeScriptCore.prototype, 'tick').and.returnValue(22);
+            steps(1);
+            stopped();
+        });
+    });
+
+    it('keep the last parts of a long history, from a state that both came to', async () => {
+        const rows = () => core['parts' as never] as unknown as { from: number, baseline?: WireWorldSnapshot, history: HistoryEntry[] }[];
+        let most = 0;
+        for (let i = 0; i < 3 * PART_TICKS + 700; i++) {
+            const tick = core.tick + 1;
+            if (i % 7 === 0) {
+                // (Now and then late, and one that is not here yet.)
+                const at = i % 70 === 0 && i > 0 ? tick - 40 : tick + (i % 21 === 0 ? 3 : 0);
+                core.setInputs(at, [record(at, { kind: 'control', events: [{ action: 'turnLeft', state: i % 2 ? 'start' : false }] })]);
+                if (at < tick) {
+                    expect(core.rollbackTo(at - 1)).toBeTrue();
+                }
+            }
+            core.step();
+            core.settled(core.tick - 60);
+            most = Math.max(most, rows()[0]!.history.length);
+        }
+        expect(core.refusal).toBeUndefined();
+        const parts = rows();
+        expect(parts.length).toBe(2);
+        expect(parts[0]!.from).toBeGreaterThan(core.tick - 2 * PART_TICKS - 200);
+        expect(most).withContext('entries').toBeLessThan(2 * PART_TICKS);
+        // Each is played again from its baseline alone, and comes to the same.
+        const end = core.hashes(), { tick } = core;
+        const replays = parts.map(({ baseline, history }) => ({ baseline: baseline!, history: [...history] }));
+        core.close();
+        for (const { baseline, history } of replays) {
+            const other = await emptyWorld();
+            core = (await comparingCoreFactory(engine, await emptyWorld(), () => Promise.resolve(other),
+                difference => differences.push(difference)))(options());
+            await core.staging.baseline(baseline);
+            core.restoreBaseline(baseline);
+            for (const [what, n, list] of history) {
+                if (what === 'records') { core.setInputs(n, list); }
+                else if (what === 'step') { steps(n); }
+                else { await core[what](n); }
+            }
+            expect(core.refusal).toBeUndefined();
+            expect(core.tick).toBe(tick);
+            expect(core.hashes()).toEqual(end);
+            core.close();
+        }
+        expect(differences).toEqual([]);
+    }, 120_000);
 
     it('stage in both worlds: neither makes an entry of a weapon that nobody staged', async () => {
         const warn = spyOn(console, 'warn');

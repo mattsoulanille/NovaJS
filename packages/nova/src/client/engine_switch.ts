@@ -106,11 +106,11 @@ export interface EngineSwitchDeps {
     readonly arrivalLineMs?: number;
 }
 
-/** A reason within a sentence: no capital at its start but a name's, and no
- * full stop. */
-function within(reason: string): string {
+/** A reason within a sentence: no capital at its start but that of the engine's
+ * name, the one name that any begins with, and no full stop. */
+export function within(reason: string): string {
     return reason.trim().replace(/[.\s]+$/, '')
-        .replace(/^(The|This|There|These|It|A|An|No|Your)(?= )/, word => word.toLowerCase());
+        .replace(/^(?!Rust )[A-Z](?=[a-z]* )/, letter => letter.toLowerCase());
 }
 
 const LABELS: Record<EngineKind, string> = {

@@ -189,7 +189,10 @@ new SimulationBridgeHost(world, gameData, { makeCore });
 
 One engine is kept from system to system and plays one room at a time. `world` is
 the system as `makeSystem` made it. It is not stepped: it gives the room's
-beginning, and new data (ships that come in, for one) is loaded with it.
+beginning, and new data (ships that come in, for one) is loaded with it. The next room
+can only be asked for once the core of the last one is closed (`close()`): until
+then the engine refuses, in the player's words. A closed core still answers, from
+what it kept. A maker whose room another has replaced before it made a core refuses too.
 
 - **The records stay in TypeScript.** The wasm gets those of one tick just before
   it plays it (`set_records`). It is never given the whole log.
@@ -213,7 +216,13 @@ played again too.
   ticks the core takes out what the host may ask for (stamps and wire forms of all
   entities), and answers from there: `tick` is then up to 15 ticks earlier, and
   the records after it are all still to come. Ships that died in between are left
-  out. The next room gets a new instance.
+  out. While nothing is kept yet the answers are the genesis world's, or the
+  baseline's that the room was loaded from: never an empty fleet, which would lose the
+  player's ships. A rollback goes back in what is kept first, so that a trap in it
+  never answers from the way that is left. The next room gets a new instance.
+- **It throws all the same** (a fault of the wrapper). `communication/guarded_core.ts` stands
+  between the host and every such core: whatever it throws is a refusal as in a
+  breakdown, and it is played no more.
 
 ### What the player reads
 
@@ -242,8 +251,18 @@ sources with what the player reads; `refusal_words_test.ts` goes through the sam
 
 `comparing_core.ts` has Rust play what the player sees and TypeScript the same
 beside it, and compares the digests at every checkpoint, after every rollback to
-one and at the end of a fast forward. At the first difference it refuses and hands
-over a JSON with the beginning, the records and both digests. To play that again:
+one and at the end of a fast forward. It also compares after every call where both are, how far
+back they can go, and what a rollback answered. At the first difference it refuses
+and hands over a JSON with the beginning, the records and both digests.
+
+The history does not grow with the room. After 1,800 ticks a new part of it begins at a
+checkpoint of TypeScript's that both had agreed on, and the last two parts are kept. So a
+report may begin at a baseline and not at the room's start. With four pilots who
+steer all the time it is 2 to 3 MB, however long they stay. A new part costs some 4 ms (13 at most
+in 40,000 ticks), once in about 1,600 ticks: 0.003 ms a tick. Which orders are not
+compared, and why, is at `canonical` in `communication/core_comparison.ts`.
+
+To play a report again:
 
 ```sh
 cd rust && node ts_harness/replay_difference.mjs <file> [--wasm]
@@ -263,11 +282,16 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   (in `packages/nova`). `both` runs each host on both engines at once. `replay` gives
   what TypeScript's host was given to both, and compares state, frames, events and
   answers after every tick. It lists the specs that can't be run so, and why.
+* A breakdown at any moment: `rust_engine/breakdown_test.ts` puts a trap into every
+  export of the wasm (it asks the wasm which there are) at every moment of a room, at the core and
+  at the host: each must end on TypeScript with the same ships and pilots.
+* What the worker makes of `?engine=`: `communication/browser_worker_entry_test.ts`.
 * Rooms at random, with late records: `node scripts/late_inputs_fuzz.mjs <from> <to>
   --cores=scripts/lib/rust_cores.mjs` (or `both_cores.mjs`).
 * One engine kept through many systems: `node scripts/kept_engine_check.mjs`.
 * Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
-  into the wrapper, one at a time.
+  into the wrapper, the comparison and the worker, one at a time, and names the check
+  that must notice each.
 * Headless: `scripts/rust_switch_browser.mjs` (made-up data and pilots): the page
   without the switch, each way to the standard engine with its sentence, the way
   back at a tick of a seed (a core of TypeScript's that refuses in Rust's place),

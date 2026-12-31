@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { engineTexts, filled } from '../test_support/engine_refusals.js';
+import { within } from '../client/engine_switch.js';
 import { playersWords, RefusedPart } from './refusal_words.js';
 
 const PARTS: RefusedPart[] = ['game', 'system', 'tick'];
@@ -77,6 +78,12 @@ describe('what the player reads of a refusal', () => {
         });
         // (A text that goes on in the next line ends with a space.)
         expect(said.length).toBeGreaterThan(20);
+        // (Whole sentences stand after a colon on the page, and within others.)
+        for (const text of [...said.map(([, text]) => text), ...PARTS.map(part => playersWords(gone, part, nameOf)),
+            playersWords('hail: x', 'tick', nameOf), playersWords('jettisonCargo: x', 'tick', nameOf)]) {
+            expect(within(text)).toMatch(/^([a-z]|Rust )/);
+        }
+        expect(within('Your pilot is not here. ')).toBe('your pilot is not here');
         expect(said.filter(([, text]) => wrong(text.trimEnd()).length > 0)).toEqual([]);
     });
 });

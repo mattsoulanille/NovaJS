@@ -16,6 +16,7 @@ import { RollbackRelay } from '../communication/rollback_relay.js';
 import { RoomArchive } from '../communication/room_archive.js';
 import { SimulationBridgeHost } from '../communication/simulation_bridge_host.js';
 import type { CoreOptions, SimulationCore } from '../communication/simulation_core.js';
+import type { EntityFrame } from '../communication/simulation_frame.js';
 import type { InputRecord, SimulationInput } from '../communication/simulation_input.js';
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
 import { TypeScriptCore } from '../communication/typescript_core.js';
@@ -27,7 +28,7 @@ import { ArmorComponent, makeShip, ShieldComponent, ShipComponent } from '../nov
 import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { FinishJumpEvent, JUMP_DISTANCE } from '../nova_plugin/travel/index.js';
-import { breaksDown, engineForSpec } from './built_engine_for_specs.js';
+import { breaksDown, engineForSpec, trapped } from './built_engine_for_specs.js';
 import { EngineRefusal, RustCore, RustEngine, rustCoreFactory } from './rust_core.js';
 
 /** Without asteroids or traffic: what a spec puts in is all there is. */
@@ -305,6 +306,73 @@ describe('the Rust engine behind the host\'s interface', () => {
         throw new Error('the escort lives');
     }
 
+    it('has the records and the ring that the standard one has', async () => {
+        const ring = (core: SimulationCore) => ({ from: core.earliestTick, tick: core.tick, coming: core.futureInputs(),
+            had: Array.from({ length: 80 }, (_, tick) => core.getInputs(core.earliestTick + tick)) });
+        const alike = (what: string) => {
+            expect(ring(rust)).withContext(what).toEqual(ring(standard));
+            expect(rust.hashes()).withContext(what).toEqual(standard.hashes());
+        };
+        const early = record(4, ME, { kind: 'jettisonCargo' });
+        // A room that nobody has played on yet, and its records.
+        both(core => { core.setInputs(4, [early]); core.restoreGenesis(); });
+        expect(rust.futureInputs()).toEqual([]);
+        alike('an untouched room anew');
+        await fleet();
+        const turns = record(31, ME, { kind: 'control', events: [{ action: 'turnLeft', state: 'start' }] });
+        const later = record(45, ME, { kind: 'jettisonCargo' });
+        both(core => { core.setInputs(31, [turns]); steps(core, 40); core.setInputs(45, [later]); });
+        alike('steps');
+        // The record is taken off its tick, and the engine is to have it no more.
+        both(core => { core.setInputs(31, []); core.rollbackTo(30); });
+        alike('a record taken away');
+        both(core => core.rewindTo(35));
+        expect(rust.futureInputs()).toEqual([]);
+        alike('going back for good');
+        await Promise.all(both(core => core.fastForward(200)));
+        alike('a fast forward');
+        for (const tick of [140, 141]) {
+            expect(rust.rollbackTo(tick)).withContext(`${tick}`).toBe(standard.rollbackTo(tick));
+        }
+        alike('back to the oldest state');
+        both(core => steps(core, 3));
+        alike('and on');
+    });
+
+    it('has the engine forget what is settled, of the oldest state there is, and not before', async () => {
+        await fleet();
+        const { asked, sound } = trapped(rust['calls'], () => false), forgotten = () => asked.filter(name => name === 'forget_unused').length;
+        await Promise.all(both(core => core.fastForward(720)));
+        rust.settled(600);
+        expect(forgotten()).withContext('the ring goes back to before it').toBe(0);
+        rust.settled(700);
+        expect(forgotten()).toBe(1);
+        rust.settled(710);
+        expect(forgotten()).withContext('once in a while').toBe(1);
+        sound();
+        expect(rust.rollbackTo(rust.earliestTick)).toBeTrue();
+        both(core => steps(core, 5));
+        expect(rust.hashes()).toEqual(standard.hashes());
+    });
+
+    it('has the engine start over when its strings run out, and the display does not notice', async () => {
+        await fleet();
+        both(core => { steps(core, 20); core.frame(); });
+        const { asked, sound } = trapped(rust['calls'], () => false);
+        const out = spyOnProperty(rust['decoder'], 'stringsRunOut').and.returnValue(true);
+        both(core => steps(core, 1));
+        const [first, wanted] = both(core => core.frame()) as EntityFrame[];
+        expect(asked).toContain('bridge_reset');
+        out.and.returnValue(false);
+        for (const frame of [first!, wanted!]) {
+            expect(frame.added).toEqual([]);
+            expect(frame.removed).toEqual([]);
+        }
+        const names = ({ changed }: EntityFrame) => changed.map(([uuid]) => uuid).sort();
+        expect(names(first!)).toEqual(names(wanted!));
+        sound();
+    });
+
     it('tells events with the next frame, and none of before a fast forward or of its way', async () => {
         // (simulation_core.ts, frame: the host drops them.)
         const died = await escortDies();
@@ -394,6 +462,43 @@ describe('the Rust engine behind the host\'s interface', () => {
             expectBroken(asked, died, ['escort']);
         });
 
+        it('has who died on a way that was left, or in the room before', async () => {
+            const entered = new Map<number, InputRecord[]>(), { setInputs } = rust;
+            rust.setInputs = (tick, records) => { entered.set(tick, records); setInputs.call(rust, tick, records); };
+            const died = await escortDies();
+            rust.setInputs = setInputs;
+            // The other way it is taken out before, and comes back whole and far off.
+            const other: InputRecord[] = [record(died - 20, ME, { kind: 'removeEntity', uuid: 'escort' }),
+                record(died - 18, ME, { kind: 'addEntity', uuid: 'escort', entity: encode(world, await shipOf(world, ME, 900, 'ship')) })];
+            const otherwise = (core: SimulationCore) => other.forEach(entry => core.setInputs(entry.tick, [entry]));
+            steps(rust, died);
+            expect(told.rust.filter(([what]) => what === 'died')).toEqual([['died', 'escort']]);
+            both(otherwise);
+            expect(rust.rollbackTo(died - 21)).toBeTrue();
+            expect(standard.rollbackTo(died - 21)).toBeTrue();
+            breaksDown(rust, () => rust.tick === died);
+            steps(rust, 1);
+            expect(rust.tick).withContext('else this shows nothing').toBeLessThan(died);
+            expect(rust.stampedWith(new Set([ME])).sort()).toEqual(['escort', 'ship']);
+            expectBroken([], died);
+
+            // The same in a room that is played anew.
+            rust.close();
+            rust = (await rustCoreFactory(engine, world))(coreOptions([]));
+            const played = [...entered];
+            const again = () => played.forEach(([tick, records]) => rust.setInputs(tick, records));
+            again();
+            steps(rust, died);
+            expect(rust.stampsOf('escort')).toBeUndefined();
+            rust.restoreGenesis();
+            again();
+            otherwise(rust);
+            breaksDown(rust, () => rust.tick === died);
+            steps(rust, died + 1);
+            expect(rust.tick).withContext('else this shows nothing').toBeLessThan(died);
+            expect(rust.stampedWith(new Set([ME])).sort()).toEqual(['escort', 'ship']);
+        });
+
         it('is another instance for the next session', async () => {
             await fleet();
             breaksDown(rust, () => rust.tick === 20);
@@ -413,12 +518,20 @@ describe('the Rust engine behind the host\'s interface', () => {
     it('is kept from session to session, and plays one at a time', async () => {
         await fleet();
         both(core => steps(core, 40));
-        const first = rust;
-        const second = (await rustCoreFactory(engine, world))(coreOptions([]));
+        const first = rust, refused = [EngineRefusal, 'The Rust engine is playing another system'] as const;
+        await expectAsync(rustCoreFactory(engine, world)).toBeRejectedWithError(...refused);
+        // (Nothing of that one was put into it.)
+        both(core => steps(core, 1));
+        expect(first.hashes()).toEqual(standard.hashes());
+        first.close();
+        // Of two that were asked for before either was made the latter is in there.
+        const early = await rustCoreFactory(engine, world), late = await rustCoreFactory(engine, world);
+        expect(() => early(coreOptions([]))).toThrowError(...refused);
+        const second = late(coreOptions([]));
+        expect(() => early(coreOptions([]))).toThrowError(...refused);
         expect(second['calls']).toBe(first['calls']);
         first.step();
-        expect(first.tick).toBe(40);
-        expect(first.refusal).toMatch(/another system/);
+        expect(first.tick).toBeLessThanOrEqual(41);
         rust = second;
         const again = new TypeScriptCore(await emptyWorld(), await getSyntheticGameData(), coreOptions([]));
         standard = again;
@@ -431,9 +544,11 @@ describe('the Rust engine behind the host\'s interface', () => {
     });
 
     it('is not to be had with more states than it has slots, or with shots as entities', async () => {
+        rust.close();
         const make = await rustCoreFactory(engine, world);
         expect(() => make(coreOptions([], 512))).toThrowError(EngineRefusal);
         const other = await rustCoreFactory(engine, world);
+        // (That one got no core, and stands in nobody's way.)
         expect(() => other({ ...coreOptions([]), packProjectiles: false })).toThrowError(EngineRefusal);
         expect(() => other(coreOptions([]))).toThrowError(/one session alone/);
     });
