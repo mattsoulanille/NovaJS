@@ -109,7 +109,7 @@ function randomStream(seed: number): () => number {
 const HOST_SEED = 11;
 
 /** `value` as JSON, whatever order its keys were made in. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
     return JSON.stringify(value, (key, inner: unknown) => {
         if (key === 'components' && Array.isArray(inner)) {
             return byName(inner as [string, ...unknown[]][]);

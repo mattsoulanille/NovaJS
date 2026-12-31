@@ -73,6 +73,8 @@ await each(run, async dir => {
             back = Math.min(back, t);
         }
         const end = Math.min(present, room.ticks);
+        // (Nothing more is to come: what waited for that is compared now.)
+        if (present === news.length - 1) back = Math.min(back, at + 1);
         if (back < end) {
             if (end - back >= RING) throw new Error(`--late ${late} is more than the ring has`);
             ok('restore', x.restore(back % RING));
