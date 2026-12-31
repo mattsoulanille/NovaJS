@@ -2397,6 +2397,107 @@ describe('a socket reconnect mid-game (#354)', () => {
             expectInLockstep(a, relay.tick - 330);
         }, SPEC_MS);
 
+        it('steers at once before, with and after an action the room puts off, '
+            + 'and a tap ends after it began', async () => {
+            const a = await makePeer('a', 100, { hostOptions: lead });
+            await step(120);
+            await behind(a, () => a.client.setTarget(a.shipUuid));
+            const steer = (state: 'start' | false) => a.client.controlEvents([
+                { action: 'accelerate', state }]);
+            /** How many ticks on each record of the next step is, by kind. */
+            const next = (act: () => void) => {
+                const first = a.host['nextSeq'], tick = a.host.status().tick;
+                act();
+                a.host.step(1);
+                return [...a.host['sentRecords']].filter(([seq]) => seq >= first)
+                    .map(([seq, at]) => [a.host['rollback'].getInputs(at)!
+                        .find(record => record.seq === seq)!.inputs
+                        .map(({ kind }) => kind).join(), at - tick]);
+            };
+            const putOff = a.host['lastLoggedTick'] - a.host.status().tick;
+            expect(putOff).toBeGreaterThan(10);
+            expect(next(() => steer('start'))).toEqual([['control', 1]]);
+            expect(next(() => a.client.setTarget(null)))
+                .toEqual([['setTarget', putOff - 1]]);
+            // (The key goes down and up again before a tick: the release is
+            // held back for the next one.)
+            expect(next(() => {
+                steer(false);
+                a.client.setTarget(a.shipUuid);
+            })).toEqual([['control', 1], ['setTarget', putOff - 2]]);
+            expect(next(() => {
+                a.client.setTarget(null);
+                steer('start');
+                steer(false);
+                steer('start');
+            })).toEqual([['setTarget', putOff - 3], ['control', 1]]);
+            expect(next(() => undefined)).toEqual([['control', 1]]);
+            await settle();
+            const own = relay.inputLog.filter(({ peerId, seq }) =>
+                peerId === a.communicator.uuid && seq !== undefined);
+            expect(own.map(({ tick }) => tick))
+                .toEqual(own.map(({ tick }) => tick).sort((x, y) => x - y));
+            expect(own.map(({ seq }) => seq))
+                .toEqual(own.map(({ seq }) => seq).sort((x, y) => x! - y!));
+            expect(desyncs).toEqual([]);
+            expectInLockstep(a, relay.tick - 330);
+        }, SPEC_MS);
+
+        it('puts nothing off for what an earlier room logged', async () => {
+            const a = await makePeer('a', 100);
+            await step(300);
+            a.client.setTarget(a.shipUuid);
+            await step(20);
+            expect(a.host['lastLoggedTick']).toBeGreaterThan(300);
+            await stopServer(); desyncs = []; reports = [];
+            await startServer(port);
+            await reconnect(a);
+            a.host.step();
+            await until(() => !resyncing(a), 'the new room');
+            await step(5);
+            const seq = a.host['nextSeq'], tick = a.host.status().tick;
+            expect(tick).toBeLessThan(100);
+            a.client.setTarget(null);
+            a.host.step(1);
+            expect(a.host['sentRecords'].get(seq)! - tick).toBeLessThan(30);
+        }, SPEC_MS);
+
+        it('plays the ticks again that it takes the steering after an action '
+            + 'from', async () => {
+            const a = await makePeer('a', 100, { hostOptions: lead });
+            const b = await makePeer('b', -100);
+            await step(120);
+            const speed = () => a.world.entities.get(a.shipUuid)!.components
+                .get(MovementStateComponent)!.velocity.length;
+            await behind(a, () => a.client.setTarget(a.shipUuid));
+            const first = a.host['nextSeq'];
+            const tickOf = (seq: number) => a.host['sentRecords'].get(seq)!;
+            // An action put off, and steering at once after it; the room is
+            // later still with both, and this page plays past that.
+            a.client.setTarget(null);
+            a.host.step(1);
+            a.client.controlEvents([{ action: 'accelerate', state: 'start' }]);
+            a.host.step(1);
+            const steered = tickOf(first + 1);
+            expect(steered).toBeLessThan(tickOf(first));
+            relay.advanceTicks(5);
+            a.host.step(relay.tick + 4 - a.host.status().tick);
+            const before = speed();
+            await until(() => a.host['remoteInputs'].length > 1, 'both echoes');
+            const rest = a.host['remoteInputs'].splice(1);
+            a.host.step(0);
+            expect(tickOf(first + 1)).toBe(tickOf(first));
+            expect(tickOf(first + 1)).toBeGreaterThan(steered);
+            expect(tickOf(first + 1)).toBeLessThanOrEqual(a.host.status().tick);
+            expect(speed()).withContext('for a few ticks only').toBeLessThan(before / 2);
+            a.host['remoteInputs'].unshift(...rest);
+            b.host.step(relay.tick - b.host.status().tick);
+            const from = relay.tick;
+            await settle();
+            expect(desyncs).toEqual([]);
+            expectInLockstep(a, from + 60);
+        }, SPEC_MS);
+
         it('keeps the fleet when its re-insertion is not applied yet', async () => {
             const a = await makePeer('a', 100, { hostOptions: lead });
             await addEscort(a, 'escort a', 150);

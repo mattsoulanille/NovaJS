@@ -349,6 +349,24 @@ function onlySteering(inputs: readonly SimulationInput[]): boolean {
         || kind === 'analogControl' || kind === 'setTurretAim');
 }
 
+/**
+ * `inputs` in their order, the steering in records of its own: an action the
+ * room puts off (keepOrderAfter) then takes no steering with it. The relay
+ * logs both on one tick, in this order, when it moves them.
+ */
+function apartFromSteering(inputs: SimulationInput[]): SimulationInput[][] {
+    const parts: SimulationInput[][] = [];
+    for (const input of inputs) {
+        const last = parts.at(-1);
+        if (last && onlySteering(last) === onlySteering([input])) {
+            last.push(input);
+        } else {
+            parts.push([input]);
+        }
+    }
+    return parts;
+}
+
 export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private queuedEvents: EncodedSimulationBridgeEvent[] = [];
     /**
@@ -1007,34 +1025,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // is gone once `base` (local tick or room clock) moves
                 // past it — a steady per-tick input stream after a
                 // catch-up is stamped at `base` again, not carried ahead.
-                // Nor before one the relay moved on, wherever it was
-                // stamped (keepOrderAfter).
                 const tick = Math.max(base, carriesHeldBack
-                    ? this.lastRecordTick + 1 : this.lastRecordTick,
-                    onlySteering(inputs) ? -Infinity : this.lastLoggedTick);
+                    ? this.lastRecordTick + 1 : this.lastRecordTick);
                 this.lastRecordTick = tick;
-                const communicator = this.world.resources.get(CommunicatorResource);
-                const peerId = communicator?.uuid;
-                const record: InputRecord = {
-                    peerId,
-                    tick,
-                    seq: this.nextSeq++,
-                    // An insertion stamped with one of this peer's OLD
-                    // ids (scheduled before a reconnect landed) is
-                    // re-stamped to the id the record goes out under:
-                    // the room applies it under that id, and so must we.
-                    inputs: peerId === undefined ? inputs
-                        : inputs.map(
-                            input => this.restampInput(input, peerId)),
-                };
-                this.addRecord(tick, record);
-                this.noteInsertedSinceDrop(record.inputs);
-                this.sentRecords.set(record.seq!, tick);
-                // (Only a record carrying our id can be recognised in
-                // its echo.)
-                if (this.publishInputs(record) && peerId !== undefined) {
-                    this.unconfirmedRecords.set(record.seq!, tick);
-                    this.publishDirect(record);
+                for (const part of apartFromSteering(inputs)) {
+                    // Nor an action before one the relay moved on, wherever
+                    // it was stamped (keepOrderAfter). Not kept in
+                    // lastRecordTick: no steering waits for an action.
+                    this.recordInputs(part, onlySteering(part) ? tick
+                        : Math.max(tick, this.lastLoggedTick));
                 }
             }
             this.rollback.step();
@@ -1056,6 +1055,31 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.pruneRelayed();
         this.publishStateHashes();
+    }
+
+    /** Records this peer's `inputs` for `tick`, and publishes them. */
+    private recordInputs(inputs: SimulationInput[], tick: number) {
+        const communicator = this.world.resources.get(CommunicatorResource);
+        const peerId = communicator?.uuid;
+        const record: InputRecord = {
+            peerId,
+            tick,
+            seq: this.nextSeq++,
+            // An insertion stamped with one of this peer's OLD ids
+            // (scheduled before a reconnect landed) is re-stamped to the id
+            // the record goes out under: the room applies it under that id,
+            // and so must we.
+            inputs: peerId === undefined ? inputs
+                : inputs.map(input => this.restampInput(input, peerId)),
+        };
+        this.addRecord(tick, record);
+        this.noteInsertedSinceDrop(record.inputs);
+        this.sentRecords.set(record.seq!, tick);
+        // (Only a record carrying our id can be recognised in its echo.)
+        if (this.publishInputs(record) && peerId !== undefined) {
+            this.unconfirmedRecords.set(record.seq!, tick);
+            this.publishDirect(record);
+        }
     }
 
     /**
@@ -1867,8 +1891,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * one's tick, so they go on that tick too, where it will log them unless
      * it has to move them further (their echoes say).
      *
-     * Steering is never put off for it: a record of nothing else is moved only
-     * within the past, and otherwise waits for its echo.
+     * Steering is never put off for it: its records (apartFromSteering) are
+     * moved only within the past, and otherwise wait for their echoes.
      */
     private keepOrderAfter(moved: InputRecord, correct: (tick: number) => void) {
         for (const [seq, tick] of [...this.sentRecords]) {
