@@ -52,7 +52,7 @@ if (await alike(SCENE, DIR)) {
     // (A ship that the engine does not take is judged as an input of the room is; one that TS cannot decode is TS's to refuse.)
     const ships = await sh(NATIVE, 'derive', B), rest = ships.text.trim().split('\n').slice(1), REFUSED = /^NOT EXPECTED: REFUSED (addEntity of|mission ship) (.*?): (.*)$/;
     out.derive = ships.text.trim().slice(0, 700);
-    const turned = rest.map(l => l.match(REFUSED)).filter(Boolean).map(([, by, uuid, why]) => ({ kind: by === 'mission ship' ? 'acceptMission' : 'addEntity', uuid, why })).filter(d => d.why !== 'TS cannot decode it');
+    const turned = rest.map(l => l.match(REFUSED)).filter(Boolean).map(([, by, uuid, why]) => ({ kind: by === 'mission ship' ? 'acceptMission' : 'addEntity', uuid, why, alone: true })).filter(d => d.why !== 'TS cannot decode it');
     if (!/^derive: \d+ ships, 0 differences$/m.test(ships.text) || rest.some(l => !REFUSED.test(l))) bad('ships', ships.text);
     for (const w of refusedAlone(turned, JSON.parse(fs.readFileSync(SCENE)).made_with).wrong) bad('ships', w);
     await check('native rollback', sh(NATIVE, 'rollback', B, I)); await check('names again', sh(NATIVE, 'reuse', B, I)); if (!QUICK) await check('lists', sh(NATIVE, 'lists', B, I));
