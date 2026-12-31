@@ -270,6 +270,11 @@ describe('the routes of the Rust engine', () => {
             fs.writeFileSync(path.join(dir, manifest.file), wrong);
             expect(await fetchEngine(server.url)).withContext(`${wrong.length}`).toEqual({ reason });
         }
+        // A page that cannot hash (http, from another machine) counts.
+        spyOnProperty(globalThis.crypto, 'subtle').and.returnValue(undefined as unknown as SubtleCrypto);
+        expect((await fetchEngine(server.url)).module).toBeDefined();
+        fs.writeFileSync(path.join(dir, manifest.file), WASM.slice(0, 8));
+        expect(await fetchEngine(server.url)).toEqual({ reason });
     });
 
     it('know the sources that lie beside this build', () => {

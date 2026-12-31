@@ -1,4 +1,3 @@
-import { sha256Hex } from 'novaparse/data_fingerprint';
 import {
     asEngineManifest, EngineManifest, engineManifestPath, engineMisfit, enginePrefix, engineNeeds,
 } from './engine_manifest.js';
@@ -45,8 +44,16 @@ export async function fetchEngine(baseUrl = '',
 }
 
 async function isWhole({ bytes, sha256 }: EngineManifest, wasm: ArrayBuffer): Promise<boolean> {
-    // (Only a page of https or of this machine can hash: the size is all
-    // that another can compare.)
-    return wasm.byteLength === bytes
-        && (!globalThis.crypto?.subtle || await sha256Hex(wasm) === sha256);
+    if (wasm.byteLength !== bytes) {
+        return false;
+    }
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle) {
+        // Only a page of https or of this machine can hash: the size is
+        // all that another can compare.
+        return true;
+    }
+    // (Not novaparse's sha256Hex: the parser has no place in the client.)
+    return Array.from(new Uint8Array(await subtle.digest('SHA-256', wasm)),
+        byte => byte.toString(16).padStart(2, '0')).join('') === sha256;
 }
