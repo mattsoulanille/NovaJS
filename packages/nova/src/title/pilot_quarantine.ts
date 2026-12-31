@@ -152,8 +152,8 @@ export const LOAD_ANYWAY_NOT_RECORDED_NOTICE = 'The game could not keep the '
  * {@link LoadAnywayNotRecordedError} when it cannot be (sure_storage.ts). It used to be only
  * logged, but the session's first save overwrites the stored one, so
  * without the checkpoint what was left off is gone for good, and the notice
- * has just promised the player the opposite. An entry that lands after the
- * time limit is one more checkpoint, which the next try finds there.
+ * has just promised the player the opposite. One that still lands
+ * after the time limit is found there by the next try.
  *
  * Of a damaged history the readable first part is added to, and its text is
  * set aside with it (pilot_history.ts writeHistory).

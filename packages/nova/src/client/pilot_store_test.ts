@@ -18,10 +18,11 @@ import {
     isSideKey, MAX_BACKUPS_PER_KEY, PilotStoreBackend, RESIDENT_MARKS_KEY,
     setCurrentPilotStore,
     StorageFullError,
-    storageFullReason, StoreWrite,
+    storageFullReason, StoreWrite, SureWrite,
 } from './pilot_store.js';
 import {
-    decodeValue, encodeValue, fallBackWithoutStore, isWellFormed,
+    decodeValue, encodeValue, fallBackWithoutStore, IndexedDbPilotBackend,
+    isWellFormed,
     STORE_IN_USE_KEY,
 } from './pilot_store_browser.js';
 import { clientStorage, installClientStorage } from './client_storage.js';
@@ -117,8 +118,12 @@ class MemoryBackend implements PilotStoreBackend {
             this.rows.delete(key);
         }
     }
-    write(writes: readonly StoreWrite[]): Promise<void> {
+    write(writes: readonly StoreWrite[], sure?: SureWrite): Promise<void> {
         this.writeCalls.push([...writes]);
+        if (sure && (!sure.wanted() || writes.some(
+            w => (this.rows.get(w.key)?.seq ?? 0) > w.seq))) {
+            return Promise.reject(new Error('superseded'));
+        }
         if (this.hold) {
             return new Promise(() => undefined);
         }
@@ -1541,6 +1546,172 @@ describe('the pilot history on a full disk (issue #515)', () => {
         } finally {
             setActiveSaveKey(undefined);
         }
+    });
+
+    it('never replaces play newer than the rewind, whatever the rewind had '
+        + 'to wait for', async () => {
+            const { backend, store } = await flown();
+            const write = backend.write.bind(backend);
+            let release = () => { /* set below */ };
+            backend.write = writes => new Promise((resolve, reject) => {
+                release = () => void write(writes).then(resolve, reject);
+            });
+            // An ordinary write is stuck, and the rewind behind it.
+            store.setItem(`${KEY}:discovery`, 'x');
+            await new Promise(resolve => setTimeout(resolve, 1));
+            const rewound = rewindPilotSave(KEY, 0);
+            const before = store.getItem(HISTORY);
+            store.setItem(KEY, save(60));
+            backend.write = write;
+            release();
+            expect(await rewound).toBeFalse();
+            await store.flush();
+            for (const get of [(key: string) => store.getItem(key),
+                (key: string) => backend.value(key)]) {
+                expect([get(KEY), get(HISTORY)]).toEqual([save(60), before]);
+            }
+        });
+
+    for (const where of ['database', 'localStorage'] as const) {
+        it(`rewinds nothing when the save in the ${where} is written again `
+            + 'while the transaction waits', async () => {
+                const { local, backend, store } = await flown();
+                if (where === 'localStorage') {
+                    backend.failKeys.add(KEY);
+                    store.setItem(KEY, save(10));
+                    await store.flush();
+                    backend.failKeys.clear();
+                }
+                const before = store.getItem(HISTORY);
+                const write = backend.write.bind(backend);
+                let release = () => { /* set below */ };
+                backend.write = (writes, sure) =>
+                    new Promise((resolve, reject) => {
+                        release = () => void write(writes, sure)
+                            .then(resolve, reject);
+                    });
+                const rewound = rewindPilotSave(KEY, 0);
+                await new Promise(resolve => setTimeout(resolve, 1));
+                backend.write = write;
+                store.setItem(KEY, save(60));
+                release();
+                expect(await rewound).toBeFalse();
+                await store.flush();
+                expect([store.getItem(KEY), store.getItem(HISTORY),
+                    backend.value(HISTORY)]).toEqual([save(60), before, before]);
+                expect(where === 'database' ? backend.value(KEY)
+                    : local.getItem(KEY)).toBe(save(60));
+            });
+    }
+
+    it('writes a history and the copy of what it replaces in one transaction, '
+        + 'retried or not', async () => {
+            const { backend, store } = await damaged('database');
+            // A write of another key in the batch fails it.
+            backend.failKeys.add(KEY);
+            store.setItem(KEY, save(9));
+            checkpoint(store, 1);
+            backend.writeCalls = [];
+            await store.flush();
+            const together = backend.writeCalls.filter(call =>
+                call.some(w => w.key === HISTORY || w.key === ASIDE));
+            expect(together.length).toBe(2);
+            for (const call of together) {
+                expect(call.map(w => w.key))
+                    .toEqual(jasmine.arrayContaining([HISTORY, ASIDE]));
+            }
+            expect(backend.value(ASIDE)).toBe(DAMAGED);
+        });
+
+    describe('in IndexedDB', () => {
+        /** As much of a database as one write needs; answers when told to. */
+        function database(seqs: Record<string, number>) {
+            const rows = new Map(Object.entries(seqs)
+                .map(([key, seq]) => [key, { key, seq }]));
+            const asked: Array<() => void> = [];
+            const tx = {
+                oncomplete: () => { /* set by the backend */ },
+                onabort: () => { /* set by the backend */ },
+                error: null, aborted: false,
+                abort() { this.aborted = true; this.onabort(); },
+                objectStore: () => ({
+                    get(key: string) {
+                        const request = { result: rows.get(key),
+                            onsuccess: () => { /* set by the backend */ } };
+                        asked.push(() => request.onsuccess());
+                        return request;
+                    },
+                    put(row: { key: string, seq: number }) {
+                        rows.set(row.key, row);
+                    },
+                }),
+            };
+            const Backend = IndexedDbPilotBackend as unknown as
+                new (db: unknown) => IndexedDbPilotBackend;
+            const limit = new AbortController();
+            const sure = { signal: limit.signal, wanted: () => true,
+                pause: <T>(own: Promise<T>) => own };
+            return { rows, tx, limit, sure,
+                backend: new Backend({ transaction: () => tx }),
+                async answer() {
+                    while (asked.length < 2) {
+                        await new Promise(resolve => setTimeout(resolve, 1));
+                    }
+                    asked.forEach(each => each());
+                    if (!tx.aborted) { tx.oncomplete(); }
+                },
+                seqs: () => [HISTORY, KEY].map(key => rows.get(key)?.seq),
+            };
+        }
+        const WRITES = [{ key: HISTORY, seq: 5, value: 'h' },
+            { key: KEY, seq: 6, value: 's' }];
+
+        for (const [newer, seqs] of [
+            ['history', [9, 1]], ['save', [1, 9]]] as const) {
+            it(`writes neither when the ${newer} there is newer`, async () => {
+                const db = database({ [HISTORY]: seqs[0], [KEY]: seqs[1] });
+                const written = db.backend.write(WRITES, db.sure);
+                void db.answer();
+                await expectAsync(written).toBeRejected();
+                expect(db.seqs()).toEqual([...seqs]);
+            });
+        }
+
+        it('writes neither when one was written again in the meantime, and '
+            + 'both otherwise', async () => {
+                const db = database({ [HISTORY]: 1, [KEY]: 1 });
+                let asked = 0;
+                const written = db.backend.write(WRITES,
+                    { ...db.sure, wanted: () => ++asked < 2 });
+                void db.answer();
+                await expectAsync(written).toBeRejected();
+                expect(db.seqs()).toEqual([1, 1]);
+                const other = database({ [HISTORY]: 1, [KEY]: 1 });
+                const both = other.backend.write(WRITES, other.sure);
+                void other.answer();
+                await both;
+                expect(other.seqs()).toEqual([5, 6]);
+            });
+
+        it('cancels the transaction at the time limit', async () => {
+            const db = database({ [HISTORY]: 1, [KEY]: 1 });
+            const written = db.backend.write(WRITES, db.sure);
+            setTimeout(() => db.limit.abort(), 20);
+            await expectAsync(written).toBeRejected();
+            expect(db.tx.aborted).toBeTrue();
+        });
+    });
+
+    it('does not count its own work towards the time limit', async () => {
+        const { backend, store } = await open();
+        const write = backend.write.bind(backend);
+        backend.write = async (writes, sure) => {
+            await sure?.pause(new Promise<void>(
+                resolve => setTimeout(resolve, 60)));
+            await write(writes, sure);
+        };
+        await store.commit(new Map([[HISTORY, 'entry']]), 30);
+        expect(backend.value(HISTORY)).toBe('entry');
     });
 
     it('replays a journal with the copy, or leaves it', async () => {

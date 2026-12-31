@@ -7,37 +7,25 @@ import { currentPilotStore } from '../client/pilot_store.js';
 import type { KeyValueStorage } from '../client/client_storage.js';
 
 /**
- * How long such a write waits for the browser's storage, in ms, before it
- * counts as refused. Nothing is on screen meanwhile.
+ * How long such a write waits for the browser's storage in all, in ms, before
+ * it counts as refused. Nothing is on screen meanwhile.
  */
 export const SURE_WRITE_TIME_LIMIT_MS = 10_000;
 
 /**
  * Stores `entries` in `store`, all or none, and resolves once they are
  * STORED; rejects otherwise. With the browser's pilot store in use, stored
- * means committed to IndexedDB in one transaction (PilotStore.commit), and a
- * store that does not answer within `timeLimitMs` counts as a refusal; the
- * entries may still land after that. In a plain localStorage, `entries` are
- * written in their order, and put back when one is refused.
+ * means committed to IndexedDB in one transaction (PilotStore.commit), which
+ * is cancelled once it has waited for the database for `timeLimitMs`. In a
+ * plain localStorage, `entries` are written in their order, and put back when
+ * one is refused.
  */
 export async function storeForSure(store: KeyValueStorage,
     entries: ReadonlyMap<string, string>,
     timeLimitMs = SURE_WRITE_TIME_LIMIT_MS): Promise<void> {
     const pilotStore = currentPilotStore();
     if (store === pilotStore) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-            await Promise.race([
-                pilotStore.commit(entries),
-                new Promise<never>((_, reject) => {
-                    timer = setTimeout(() => reject(new Error(
-                        `The storage did not answer within ${timeLimitMs} `
-                        + 'ms.')), timeLimitMs);
-                }),
-            ]);
-        } finally {
-            clearTimeout(timer);
-        }
+        await pilotStore.commit(entries, timeLimitMs);
     }
     const before = new Map([...entries.keys()]
         .map(key => [key, store.getItem(key)] as const));

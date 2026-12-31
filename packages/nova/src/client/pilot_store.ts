@@ -194,6 +194,16 @@ export interface BackendContents {
     readonly side: ReadonlyMap<string, number>;
 }
 
+/** What a backend asks and tells the store during {@link PilotStore.commit}. */
+export interface SureWrite {
+    /** Asked in the transaction, right before anything is put. */
+    wanted(): boolean;
+    /** Aborted at the time limit: the transaction is then, if it still can. */
+    readonly signal: AbortSignal;
+    /** `own` work (packing, unpacking): the time limit does not count it. */
+    pause<T>(own: Promise<T>): Promise<T>;
+}
+
 /**
  * The database under the store: IndexedDB in the browser
  * (pilot_store_browser.ts), an in-memory map in specs.
@@ -203,11 +213,14 @@ export interface PilotStoreBackend {
     /**
      * Writes `writes` in ONE transaction. Each is skipped when the stored
      * record's sequence number is already higher (a newer write won).
-     * Rejects if the transaction fails; then nothing was written.
+     * Rejects if the transaction fails; then nothing was written. With
+     * `sure` it writes all of them or, when one is to be skipped, none, and
+     * rejects.
      */
-    write(writes: readonly StoreWrite[]): Promise<void>;
+    write(writes: readonly StoreWrite[], sure?: SureWrite): Promise<void>;
     /** Reads one record back (undefined: absent or deleted). */
-    read(key: string): Promise<{ seq: number, value: string } | undefined>;
+    read(key: string, sure?: SureWrite):
+        Promise<{ seq: number, value: string } | undefined>;
     /** Deletes records outright (side records: no sequence check). */
     remove(keys: readonly string[]): Promise<void>;
     close(): void;
@@ -492,10 +505,49 @@ export class PilotStore implements KeyValueStorage {
      * in localStorage by such a fallback moves back to the database with this
      * write.
      *
-     * The writes take their place in the order NOW. One that lands late, its
-     * caller long gone, never replaces a newer write of the key.
+     * The writes take their place in the order NOW: if any of the keys is
+     * written again before they land, none of them does. It rejects too when
+     * the database has kept it waiting for `timeLimitMs` in all (the store's
+     * own work, packing and unpacking, does not count), and then cancels the
+     * transaction. Only one that is already completing can still land.
      */
-    async commit(entries: ReadonlyMap<string, string>): Promise<void> {
+    async commit(entries: ReadonlyMap<string, string>,
+        timeLimitMs = Infinity): Promise<void> {
+        const limit = new AbortController();
+        const refused = new Promise<never>((_, reject) => {
+            limit.signal.onabort = () => reject(limit.signal.reason);
+        });
+        let left = timeLimitMs;
+        let since = 0;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const stop = () => {
+            clearTimeout(timer);
+            left -= performance.now() - since;
+        };
+        const start = () => {
+            since = performance.now();
+            if (left < Infinity) {
+                timer = setTimeout(() => limit.abort(new Error('The storage '
+                    + `did not answer within ${timeLimitMs} ms.`)), left);
+            }
+        };
+        start();
+        try {
+            await Promise.race([this.land(entries, limit.signal, async own => {
+                stop();
+                try {
+                    return await own;
+                } finally {
+                    start();
+                }
+            }), refused]);
+        } finally {
+            stop();
+        }
+    }
+
+    private async land(entries: ReadonlyMap<string, string>,
+        signal: AbortSignal, pause: SureWrite['pause']): Promise<void> {
         const writes = [...entries].map(([key, value]) => ({
             key, seq: this.nextSeq(), value,
             // What localStorage holds now, if the key lives there.
@@ -503,17 +555,25 @@ export class PilotStore implements KeyValueStorage {
         }));
         const rows: StoreWrite[] =
             writes.map(({ key, seq, value }) => ({ key, seq, value }));
+        const sure: SureWrite = {
+            signal, pause,
+            wanted: () => !signal.aborted && !writes.some(({ key, seq }) =>
+                (this.known.get(key)?.seq ?? 0) > seq || (this.resident.has(key)
+                    && (this.residentMarks()[key] ?? 0) > seq)),
+        };
         await this.flush();
         for (const { key } of writes) {
             // Still waiting for the copy of what it replaces: that goes along.
             const copy = this.stranded.get(this.keeping.get(key)?.aside ?? '');
-            if (copy && !entries.has(copy.key)) {
+            if (copy && !entries.has(copy.key)
+                && (await this.backend.read(copy.key, sure))?.value
+                    !== copy.value) {
                 rows.unshift(copy);
             }
         }
-        await this.backend.write(rows);
+        await this.backend.write(rows, sure);
         for (const { key, value } of rows) {
-            if ((await this.backend.read(key))?.value !== value) {
+            if ((await this.backend.read(key, sure))?.value !== value) {
                 throw new Error(`'${key}' does not read back from IndexedDB as `
                     + 'it was written.');
             }
