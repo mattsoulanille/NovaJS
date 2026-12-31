@@ -51,24 +51,23 @@ const SYNTHETIC = path.join(NOVA, 'test_fixtures/synthetic/Nova Files/Synthetic 
 
 /** The made-up data, with what the title screen cannot be without: its
  * background, for which one of that data's own pictures does. */
-async function dataFolder(work) {
-    const dir = path.join(work.dir, 'data');
-    if (!fs.existsSync(dir)) {
-        const { data } = (await readResourceFork(SYNTHETIC, false)).PICT[700];
-        fs.mkdirSync(path.join(dir, 'Nova Files'), { recursive: true });
-        fs.mkdirSync(path.join(dir, 'Plug-ins'));
-        fs.copyFileSync(SYNTHETIC, path.join(dir, 'Nova Files/Synthetic Data.ndat'));
-        fs.writeFileSync(path.join(dir, 'Nova Files/Title.ndat'), new Uint8Array(buildResourceFork([{
-            type: 'PICT', id: 8000, name: 'Title',
-            data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice(),
-        }])));
-    }
+async function makeDataFolder(dir) {
+    const { data } = (await readResourceFork(SYNTHETIC, false)).PICT[700];
+    fs.mkdirSync(path.join(dir, 'Nova Files'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'Plug-ins'));
+    fs.copyFileSync(SYNTHETIC, path.join(dir, 'Nova Files/Synthetic Data.ndat'));
+    fs.writeFileSync(path.join(dir, 'Nova Files/Title.ndat'), new Uint8Array(buildResourceFork([{
+        type: 'PICT', id: 8000, name: 'Title',
+        data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice(),
+    }])));
     return dir;
 }
+/** (One for all the servers of a check.) */
+const dataFolder = work => work.data ??= makeDataFolder(path.join(work.dir, 'data'));
 
 /** The server of the build in `nova`, on the made-up data. */
-export async function serve(work, port, { nova = NOVA, env } = {}) {
-    env ??= { NOVA_DATA_PATH: await dataFolder(work) };
+export async function serve(work, port, { nova = NOVA, env, data = env === undefined } = {}) {
+    env = { ...env, ...(data ? { NOVA_DATA_PATH: await dataFolder(work) } : {}) };
     const cwd = fs.mkdtempSync(path.join(work.dir, 'cwd'));
     const { NOVA_BYO_ONLY, NOVA_DATA_PATH, NODE_ENV, ...rest } = process.env;
     const server = spawn(process.execPath, [path.join(nova, 'dist/server.js')],
@@ -85,7 +84,7 @@ export async function serve(work, port, { nova = NOVA, env } = {}) {
         await wait(100);
     }
     return {
-        url: `http://127.0.0.1:${port}`, log: () => log,
+        url: `http://127.0.0.1:${port}`, log: () => log, cwd,
         stop: () => new Promise(resolve => { server.on('exit', resolve); server.kill(); }),
     };
 }

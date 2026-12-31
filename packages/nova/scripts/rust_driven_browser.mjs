@@ -1,0 +1,212 @@
+/**
+ * The same session of the real client on the standard engine, on Rust and on
+ * both, in headless Chrome with made-up data (docs/rust_engine.md). The player's
+ * inputs come on the same ticks in each (lib/driven.mjs), so every checkpoint's
+ * hash and the save at the end have to be the same.
+ *
+ *   [PORT=17600] [OUT=<dir>] [ENGINES=ts,rust,both] [REFUSE=...]
+ *       node scripts/rust_driven_browser.mjs trade|travel|fight|wreck
+ *   (from packages/nova, after `npm run build` and `npm run build:rust`)
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { checks, launch, records, wait, words, workFolder } from './lib/rust_switch.mjs';
+import { compare, drivenServer, drivenSession, drivenWorker, incidents } from './lib/driven.mjs';
+
+const PORT = Number(process.env.PORT ?? 17600);
+const OUT = process.env.OUT;
+const NAME = process.argv[2] ?? 'trade';
+const work = workFolder(`nova-driven-${NAME}-`);
+const { check, failures } = checks();
+
+async function board(s, wanted) {
+    const ships = await s.ships();
+    await s.page.evaluate((a, b) => window.board(a, b), ships.find(x => x.mine).uuid, ships.find(wanted).uuid);
+    await s.after('alongside', 2);
+}
+
+async function jump(s, shot, to) {
+    const { page } = s;
+    await s.press('KeyM');
+    await page.waitForFunction(() => window.novaStarmap?.systemGraph, { timeout: 10000 });
+    await s.slot();
+    await page.evaluate(id => window.novaStarmap.systemGraph.onClickSystem(id, false), to);
+    await s.slot();
+    await shot('map');
+    await s.press('Escape');
+    await s.slot();
+    await s.hold(['ArrowUp'], 2);
+    await page.keyboard.down('KeyJ');
+    await s.after('addEntity');
+    await page.keyboard.up('KeyJ');
+    await s.slot();
+    await shot('arrived');
+}
+
+/** Everything of these is on slots (GRID ticks each) of the room's own clock. */
+const SCENARIOS = {
+    /** A new pilot's first hour: flies, shoots, talks, trades, takes a mission
+     * and flies it, jumps, and is shot at until the ship is lost. */
+    trade: { seed: 59011, query: '&system=nova:128', async play(s, shot) {
+        const { page } = s;
+        const land = async stellar => {
+            await page.evaluate(id => window.novaAutopilot.navigateTo(`planet ${id}`), stellar);
+            await s.after('removeEntity', 1);
+        };
+        const leave = async () => {
+            await s.click('Button:Leave');
+            await s.after('addEntity', 1);
+        };
+        await s.hold(['ArrowUp', 'ArrowLeft'], 1);
+        await s.hold(['Space'], 2);
+        await s.press('Tab');
+        await s.slot();
+        await s.press('KeyY');
+        await s.slot();
+        await shot('hail');
+        await s.press('Escape');
+        await s.slot();
+        await land('nova:128');
+        // The mission computer's first: a cargo to the moon.
+        await s.press('KeyN');
+        await s.slot();
+        await shot('missions');
+        await s.press('KeyA');
+        await s.slot();
+        await shot('accepted');
+        for (const name of ['Button:Okay', 'Button:OK']) {
+            if ((await s.stage(`^${name}$`)).length > 0) { await s.click(name); }
+        }
+        await s.slot();
+        if (await s.kind() === 'landed') { await s.press('Escape'); }
+        await s.slot();
+        await s.press('KeyO');
+        await s.slot();
+        await s.click('Fuel Tank');
+        await s.slot();
+        await s.press('KeyB');
+        await s.slot();
+        await shot('bought');
+        await s.press('Escape');
+        await s.slot();
+        await s.press('KeyT');
+        await s.slot();
+        await s.click('Button:No');
+        await s.slot();
+        await s.press('KeyB');
+        await s.slot();
+        await shot('traded');
+        await s.press('Escape');
+        await s.slot();
+        await leave();
+        await land('nova:129');
+        await shot('moon');
+        await leave();
+        await shot('left');
+    } },
+
+    /** Jumps into the raiders' system at twice the speed, and is shot at there
+     * until the ship is lost and the pilot has another. */
+    travel: { seed: 59011, query: '&system=nova:128&twice', async play(s, shot) {
+        const { page } = s;
+        await jump(s, shot, 'nova:129');
+        for (let i = 0; i < 30 && !(await s.told()).some(m => /Death|Respawn/.test(m.event)); i++) {
+            await s.slot(2);
+        }
+        await shot('lost');
+        await s.slot(6);
+        await shot('after');
+    } },
+
+    /** A cruiser among raiders: launches its fighters, shoots one raider down to
+     * a hulk, plunders and captures it, orders its escorts about, and jumps with
+     * all of them. */
+    fight: { seed: 59127, query: '&system=nova:130&ship=nova:130', async play(s, shot) {
+        const { page } = s;
+        await s.press('KeyR');
+        await s.slot();
+        for (const key of ['KeyA', 'ArrowUp', 'Space']) { await page.keyboard.down(key); }
+        await s.slot();
+        await s.press('KeyW');
+        await page.keyboard.down('ControlLeft');
+        await s.slot(3);
+        await page.keyboard.up('ArrowUp');
+        await s.slot(7);
+        for (const key of ['KeyA', 'Space', 'ControlLeft']) { await page.keyboard.up(key); }
+        await shot('fought');
+        await board(s, x => x.ship === 'nova:129');
+        await shot('boarded');
+        await s.click('Button:Capture Ship');
+        await s.slot();
+        await shot('captured');
+        await s.click('Button:Use As Escort');
+        await s.slot();
+        // Its escorts hold, and come back into formation.
+        await s.press('KeyV');
+        await s.slot();
+        await s.press('KeyC');
+        await s.slot();
+        await jump(s, shot, 'nova:128');
+        await shot('home');
+    } },
+
+    /** Boards a wreck, which has a mission to give, and takes it in flight. */
+    wreck: { seed: 59127, query: '&system=nova:130&ship=nova:130', async play(s, shot) {
+        await board(s, x => x.name === 'Hollow Wreck');
+        await shot('wreck');
+        await s.click('Button:Yes');
+        await s.slot();
+        await s.click('Button:Okay');
+        await s.slot();
+        await shot('accepted');
+        await s.hold(['ArrowUp', 'Space'], 2);
+        await s.slot(2);
+    } },
+};
+
+async function play(name, { engine, refuse }, port) {
+    const scenario = SCENARIOS[NAME];
+    const server = await drivenServer(work, port, scenario.seed);
+    const s = await drivenSession(browser, server, { engine, query: scenario.query, worker: await drivenWorker({ refuse }) });
+    // (A slot of its own: it takes long.)
+    const shot = async at => {
+        if (OUT) { await s.page.screenshot({ path: path.join(OUT, `${NAME}_${name}_${at}.png`) }); }
+        await s.slot(2);
+    };
+    let error;
+    try {
+        await s.enter();
+        await scenario.play(s, shot);
+    } catch (e) {
+        error = String(e.stack ?? e).slice(0, 600);
+        await shot('failed');
+    }
+    const status = await s.page.evaluate(() => window.novaSim.status());
+    await s.page.evaluate(() => window.novaSaveNow?.());
+    const saved = await records(s.page);
+    const result = { name, error, late: s.late, status, saved, told: await s.told(), said: await words(s.page),
+        errors: s.page.errors, complaints: s.complaints, log: server.log(), incidents: incidents(server) };
+    await s.page.browserContext().close();
+    await server.stop();
+    return result;
+}
+
+if (OUT) { fs.mkdirSync(OUT, { recursive: true }); }
+const browser = await launch(work);
+const engines = (process.env.ENGINES ?? 'ts,rust,both').split(',');
+const results = await Promise.all(engines.map((name, i) =>
+    play(name, { engine: name.replace(/^ts/, '').replace(/\d$/, '') }, PORT + i)));
+await browser.close();
+for (const r of results) {
+    if (OUT) { fs.writeFileSync(path.join(OUT, `${NAME}_${r.name}.json`), JSON.stringify(r, null, 1)); }
+    check(!r.error, `${r.name}: played to its end${r.error ? `: ${r.error}` : ''}`);
+    check(r.late.length === 0, `${r.name}: the script was never late: ${r.late.join('; ')}`);
+    check(r.errors.length === 0, `${r.name}: no errors on the page: ${r.errors.join('; ')}`);
+    check(r.incidents.length === 0 && r.status.desyncCount === 0, `${r.name}: no incident on the server`);
+    console.log(r.name, r.said, r.status.rollbackEvents);
+}
+for (const r of results.slice(1)) {
+    for (const [ok, what] of compare(results[0], r)) { check(ok, `${r.name}: ${what}`); }
+}
+console.log(failures.length ? `${failures.length} FAILED` : 'ALL PASSED');
+process.exit(failures.length ? 1 : 0);
