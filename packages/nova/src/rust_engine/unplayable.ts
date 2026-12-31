@@ -1,6 +1,6 @@
 import { DEFAULT_MISSILE_GUIDANCE } from '../nova_plugin/combat/index.js';
 import { ENGINE_LIMITS } from '../nova_plugin/core/index.js';
-import type { EngineLoader } from './engine_loader.js';
+import { EngineBrokenError, EngineLoader } from './engine_loader.js';
 import { engineJson, jsonSafe } from './engine_json.js';
 
 /**
@@ -19,32 +19,50 @@ import { engineJson, jsonSafe } from './engine_json.js';
  */
 
 /** What the engine says of data that does not hold together. TypeScript
- * cannot fly such a ship either, and only a room that has it is refused. */
+ * cannot fly such a ship either, and only a room that has it is refused.
+ * (It names the first thing wrong and no more, hence `withoutGaps`.) */
 const MISSING = /is not in the data|: no such shïp|TS throws/;
 
 interface Named { name?: string }
 interface Tables {
     dataId: string;
     systems: Record<string, unknown>;
-    gameData: Record<'Ship' | 'Weapon' | 'Outfit', Record<string, Named>>;
+    gameData: {
+        Ship: Record<string, Named & { outfits?: Record<string, number> }>,
+        Weapon: Record<string, Named>,
+        Outfit: Record<string, Named & { weapons?: Record<string, number> }>,
+    };
+    outfitOrder: Record<string, string[]>;
+    weaponOrder: Record<string, string[]>;
 }
 
-/** Why, in words for the player. */
+/** Words that are not ours (the engine's, a plug-in's name): one line, and not all of a long one. */
+function briefly(words: string): string {
+    const line = words.replace(/\s+/g, ' ').trim();
+    return line.length > MAX_WORDS ? line.slice(0, MAX_WORDS - 1) + '…' : line;
+}
+const MAX_WORDS = 160;
+
+/** Why, in a sentence for the player. */
 function inPlainWords(why: string, { gameData }: Tables): string {
     const weapon = (id: string) => {
-        const name = gameData.Weapon[id]?.name;
+        const name = briefly(gameData.Weapon[id]?.name ?? '');
         return name ? `the weapon "${name}" (${id})` : `the weapon ${id}`;
     };
     const fighter = /wëap (.+) submunitions into a bay/.exec(why);
     if (fighter) {
-        return `${weapon(fighter[1]!)} releases a fighter where its shot ends`;
+        return `This game's data has ${weapon(fighter[1]!)}, which releases a fighter where its shot ends`;
     }
     const chain = /submunition chains of (.+): \d+, at most (\d+)/.exec(why);
     if (chain) {
-        return `${weapon(chain[1]!)} releases weapons that release others, more than ${chain[2]} kinds in a chain`;
+        return `This game's data has ${weapon(chain[1]!)}, which releases weapons that release others, more than ${chain[2]} kinds in a chain`;
     }
-    // Rarer ones, limits against broken data: the engine's own words.
-    return `it does not take this game: ${why}`;
+    if (/^system order /.test(why)) {
+        // (It goes on with every system of both.)
+        return 'The Rust engine was made for another version of this game (its systems are others)';
+    }
+    // Rarer ones, limits against broken data.
+    return `This game's data has more of something than the Rust engine takes (${briefly(why)})`;
 }
 
 /** An empty system where `ships` may appear, and a person who gives `outfits`. */
@@ -76,52 +94,145 @@ function roomWith({ dataId, systems }: Tables, ships: readonly string[],
     });
 }
 
+/** `row`'s `list` without what `there` has not, and its place in `order` with it. */
+function prune<L extends string>(rows: Record<string, { [list in L]?: Record<string, number> }>, list: L,
+    order: Record<string, string[]>, there: object): boolean {
+    let gaps = false;
+    for (const [id, row] of Object.entries(rows)) {
+        const named = Object.entries<number>(row[list] ?? {});
+        const kept = named.filter(([name]) => Object.hasOwn(there, name));
+        if (kept.length < named.length) {
+            gaps = true;
+            rows[id] = { ...row, [list]: Object.fromEntries(kept) };
+            if (order[id]) {
+                order[id] = order[id].filter(name => Object.hasOwn(there, name));
+            }
+        }
+    }
+    return gaps;
+}
+
+/**
+ * The tables without the oütfs that a shïp and the wëaps that an oütf only
+ * names, or undefined if there are none. Of a shïp that lacks a part the
+ * engine says just that, whatever else it mounts.
+ */
+function withoutGaps(tables: Tables): Tables | undefined {
+    const { gameData, outfitOrder, weaponOrder } = tables;
+    const whole = {
+        ...tables,
+        gameData: { ...gameData, Ship: { ...gameData.Ship }, Outfit: { ...gameData.Outfit } },
+        outfitOrder: { ...outfitOrder }, weaponOrder: { ...weaponOrder },
+    };
+    const gaps = [
+        prune(whole.gameData.Outfit, 'weapons', whole.weaponOrder, gameData.Weapon),
+        prune(whole.gameData.Ship, 'outfits', whole.outfitOrder, gameData.Outfit),
+    ];
+    return gaps.includes(true) ? whole : undefined;
+}
+
+/** The tables with every shïp as its bare hull. */
+function withBareHulls(tables: Tables): Tables {
+    const Ship = Object.fromEntries(Object.entries(tables.gameData.Ship)
+        .map(([id, ship]) => [id, { ...ship, outfits: {} }]));
+    return { ...tables, gameData: { ...tables.gameData, Ship }, outfitOrder: {} };
+}
+
 /**
  * Loads the tables into `engine` and asks it for every shïp and oütf in them.
- * Why the game can't be played on it, for the player to read ("the weapon
- * ... releases ..."), or undefined: then the tables are loaded, and there is a room
- * of no use in it. Before the first room, or on an instance of its own.
+ * Why the game can't be played on it, in a sentence for the player, or
+ * undefined: then the tables are loaded, and there may be a room of no use
+ * on it. Before the first room, or on an instance of its own.
  *
- * Not told: what a single room is refused for (a shïp whose parts are in no
- * file, more rocks or planets than fit).
+ * An oütf that nobody has or sells refuses the game as well. That is meant:
+ * a crön, a mission or a plug-in's next version may give it, and a game that
+ * stops in the middle is worse than one played on TypeScript.
+ *
+ * Not told: what a single room is refused for when it is entered, and that
+ * room is then TypeScript's to play. A shïp whose parts are in no file, more
+ * rocks or planets than fit, and a wëap that only an armed stellar has: the
+ * tables have no row of a stellar.
  */
 export function whatRustCannotPlay(engine: EngineLoader, tables: Uint8Array): string | undefined {
     const read = JSON.parse(new TextDecoder().decode(tables)) as Tables;
+    /** What it says, or undefined if it takes it. A broken one is told as it is. */
     const refusal = (load: () => void): string | undefined => {
         try {
             load();
             return undefined;
         } catch (e) {
+            if (e instanceof EngineBrokenError) {
+                throw e;
+            }
             return e instanceof Error ? e.message : String(e);
         }
     };
-    const refused = refusal(() => engine.loadTables(tables));
-    if (refused !== undefined) {
-        return inPlainWords(refused, read);
+    const ask = () => {
+        const refused = refusal(() => engine.loadTables(tables));
+        if (refused !== undefined) {
+            return inPlainWords(refused, read);
+        }
+        let changed = false;
+        const loadChanged = (others: Tables) => {
+            changed = true;
+            return refusal(() => engine.loadTables(new TextEncoder().encode(engineJson(others))));
+        };
+        const whole = withoutGaps(read);
+        const why = (whole && loadChanged(whole)) ?? whatOfAny(whole ?? read,
+            room => refusal(() => engine.loadRoom(room)), loadChanged);
+        if (changed) {
+            engine.loadTables(tables);
+        }
+        return why === undefined ? undefined : inPlainWords(why, read);
+    };
+    try {
+        return ask();
+    } catch (e) {
+        if (e instanceof EngineBrokenError) {
+            return e.message;
+        }
+        throw e;
     }
-    // One room for all of them, and two of half where something in it is
-    // only missing: what is left at last is that thing alone, passed over.
-    const sound: string[] = [];
-    const ask = (some: readonly string[], roomOf: (some: readonly string[]) => string): string | undefined => {
+}
+
+/**
+ * The first thing that the engine has against a shïp or oütf of `tables`,
+ * which are loaded. `refusal` is of a room; `load` puts other tables there.
+ */
+function whatOfAny(tables: Tables, refusal: (room: string) => string | undefined,
+    load: (others: Tables) => string | undefined): string | undefined {
+    /** One room for all of them, and two of half where something in it is
+     * only missing: what is left at last is that thing alone, passed over. */
+    const ask = (some: readonly string[], roomOf: (some: readonly string[]) => string,
+        sound: string[] = []): string | undefined => {
         if (some.length === 0) {
             return undefined;
         }
-        const why = refusal(() => engine.loadRoom(roomOf(some)));
+        const why = refusal(roomOf(some));
         if (why === undefined) {
             sound.push(...some);
             return undefined;
         }
         if (!MISSING.test(why)) {
-            return inPlainWords(why, read);
+            return why;
         }
         const half = some.length >> 1;
         return half === 0 ? undefined
-            : ask(some.slice(0, half), roomOf) ?? ask(some.slice(half), roomOf);
+            : ask(some.slice(0, half), roomOf, sound) ?? ask(some.slice(half), roomOf, sound);
     };
-    const ofShips = ask(Object.keys(read.gameData.Ship), ships => roomWith(read, ships, [], ''));
-    if (ofShips !== undefined || sound.length === 0) {
-        return ofShips;
+    const sound: string[] = [];
+    const askShips = () =>
+        ask(Object.keys(tables.gameData.Ship), ships => roomWith(tables, ships, [], ''), sound);
+
+    let why = askShips();
+    if (why === undefined && sound.length === 0) {
+        // Somebody must give the oütfs: a bare hull does.
+        why = load(withBareHulls(tables)) ?? askShips();
+    }
+    if (why !== undefined || sound.length === 0) {
+        // (Without one hull that flies there is no game, in either engine.)
+        return why;
     }
     const giver = sound[0]!;
-    return ask(Object.keys(read.gameData.Outfit), outfits => roomWith(read, [], outfits, giver));
+    return ask(Object.keys(tables.gameData.Outfit), outfits => roomWith(tables, [], outfits, giver));
 }
