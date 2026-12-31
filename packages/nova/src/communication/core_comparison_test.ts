@@ -10,10 +10,12 @@ import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { Subject } from 'rxjs';
 import { makeSystem, SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
-import { FormationComponent } from '../nova_plugin/npc/index.js';
+import { DeathAIComponent, FormationComponent } from '../nova_plugin/npc/index.js';
 import { ControlledByComponent, NO_DEAL, PlayerEscortComponent } from '../nova_plugin/player/index.js';
 import { makeShip } from '../nova_plugin/ship/index.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
+import { breaksDown, engineForSpec } from '../rust_engine/built_engine_for_specs.js';
+import { rustCoreFactory } from '../rust_engine/rust_core.js';
 import {
     FeedRecorder, firstDifference, HostFeed, HostTrace, playFeed, strayed, VirtualClock,
 } from './core_comparison.js';
@@ -178,6 +180,7 @@ async function playRoom(makeCore?: SimulationCoreFactory,
                     provenance: 'hired', deal: NO_DEAL });
                 escort.components.set(FormationComponent, {
                     leader: `ship ${uuid}`, slot: 0 });
+                escort.components.set(DeathAIComponent, undefined);
                 escort.components.get(MovementStateComponent)!.position = new Position(x, 80);
                 await completeEntity(world, escort);
                 await host.addEntity(`escort ${uuid}`,
@@ -379,6 +382,19 @@ describe('Two simulation cores under one bridge host', () => {
 
     it('finds the same core the same, whoever makes it', async () => {
         expect(firstDifference(standard, await play(core => core))).toBeUndefined();
+    }, 60_000);
+
+    it('finds the Rust engine the same', async () => {
+        const gameData = await getSyntheticGameData();
+        const engine = await engineForSpec(gameData);
+        const makeWorld = () => makeSystem(SYSTEM, gameData, 'worker');
+        // (It has no states of checkpoints to give.)
+        const options = { makeWorld, gameData, states: false };
+        const typescript = await playFeed(feed, options);
+        const rust = await playFeed(feed, { ...options,
+            prepareCore: world => rustCoreFactory(engine, world) });
+        expect(firstDifference(typescript, rust)).toBeUndefined();
+        expect(rust.counts['wire forms']).toBeGreaterThan(20);
     }, 60_000);
 
     it('takes the events of a core that holds them until its frame', async () => {
@@ -610,13 +626,40 @@ describe('Two simulation cores under one bridge host', () => {
             { call: 'step', at: 13850, room: { outage: 6000, idLate: 400 } },
     };
     for (const [when, { call, at, inJoin, room: options }] of Object.entries(REFUSALS)) {
-        it(`goes back into the room on the TypeScript core when another cannot go on, ${when}`,
+        // (The Rust engine does not refuse here, it breaks down, in that call.)
+        for (const rust of [false, true]) {
+        it(`goes back into the room on the TypeScript core when ${rust ? 'the Rust engine' : 'another'} cannot go on, ${when}`,
             async () => {
             const gameData = await getSyntheticGameData();
             const other = await makeSystem(SYSTEM, gameData, 'worker');
             other.resources.set(CommunicatorResource, new MockCommunicator('a'));
+            const makeRust = rust ? await rustCoreFactory(await engineForSpec(gameData), other) : undefined;
             let refused = false, closed = 0, asked = 0, ghost = 0;
             const back = await playRoom(options => {
+                if (makeRust) {
+                    const core = makeRust(options);
+                    let within = 0;
+                    breaksDown(core, () => within > 0 && performance.now() >= at, ['step', 'load_room']);
+                    const during = (...args: unknown[]): unknown => {
+                        if (closed) { asked++; }
+                        within++;
+                        const result = (core[call] as (...args: unknown[]) => unknown).apply(core, args);
+                        if (!(result instanceof Promise)) {
+                            within--;
+                            return result;
+                        }
+                        return result.finally(() => { within--; });
+                    };
+                    return withOverrides(core, { [call]: during,
+                        frame: () => {
+                            const frame = core.frame();
+                            return ghost++ ? frame : { ...frame,
+                                added: [...frame.added, ['ghost', { components: [] }]] };
+                        },
+                        displayed: () => [...core.displayed(), ...ghost ? ['ghost'] : []],
+                        close: () => { closed++; core.close(); },
+                    });
+                }
                 const core = new TypeScriptCore(other, gameData, options);
                 const play = (name: keyof SimulationCore, refuse: (tick: number) => unknown) =>
                     (...args: unknown[]): unknown => {
@@ -669,7 +712,7 @@ describe('Two simulation cores under one bridge host', () => {
             const { rollbackEvents, coreRefusal, resyncFailed } = back.status;
             const events = rollbackEvents!;
             expect(resyncFailed).toBeUndefined();
-            expect(coreRefusal).toBe(REASON);
+            expect(coreRefusal).toMatch(rust ? /^The Rust engine broke down/ : REASON);
             expect(events['coreRefused']).toBe(1);
             expect([closed, asked]).toEqual([1, 0]);
             // The page is told while it lasts, and what it waits for.
@@ -711,6 +754,7 @@ describe('Two simulation cores under one bridge host', () => {
             expect([...shown].filter(uuid => !back.entities.includes(uuid)))
                 .toEqual([]);
         }, 60_000);
+        }
     }
 
     it('ends, and says why, soon after its connection is back if its new id never comes', async () => {

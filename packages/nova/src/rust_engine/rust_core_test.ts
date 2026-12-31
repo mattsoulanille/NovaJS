@@ -27,8 +27,7 @@ import { ArmorComponent, makeShip, ShieldComponent, ShipComponent } from '../nov
 import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { FinishJumpEvent, JUMP_DISTANCE } from '../nova_plugin/travel/index.js';
-import { engineForSpec } from './built_engine_for_specs.js';
-import type { EngineExports } from './engine_calls.js';
+import { breaksDown, engineForSpec } from './built_engine_for_specs.js';
 import { EngineRefusal, RustCore, RustEngine, rustCoreFactory } from './rust_core.js';
 
 /** Without asteroids or traffic: what a spec puts in is all there is. */
@@ -92,39 +91,6 @@ const dying = (ship: Entity) => {
 let seq = 0;
 const record = (tick: number, peerId: string, ...inputs: SimulationInput[]): InputRecord =>
     ({ tick, peerId, seq: seq++, inputs });
-
-/**
- * From when `when` says so in a tick, `core`'s wasm is as after a trap: the
- * call throws, and what is in there is not to be asked anything more. Returns
- * the calls that were made all the same.
- */
-function breaksDown(core: RustCore, when: () => boolean): string[] {
-    const calls = core['calls'], real = calls.exports, after: string[] = [];
-    let broken = false;
-    const exports = new Proxy({}, {
-        get(_, name) {
-            const value: unknown = Reflect.get(real, name);
-            if (typeof value !== 'function') {
-                return value;
-            }
-            return (...args: number[]): unknown => {
-                if (broken) {
-                    after.push(String(name));
-                }
-                if (broken || name === 'step' && when()) {
-                    broken = true;
-                    // (Half a tick is done.)
-                    (real as unknown as EngineExports).step();
-                    throw new WebAssembly.RuntimeError('unreachable');
-                }
-                return Reflect.apply(value, undefined, args);
-            };
-        },
-    });
-    Object.defineProperty(calls, 'exports', { value: exports });
-    Object.defineProperty(calls, 'instance', { value: { exports } });
-    return after;
-}
 
 /** What a host asks of a state. */
 function answers(core: SimulationCore, uuids: string[]) {

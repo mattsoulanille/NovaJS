@@ -24,7 +24,6 @@ const CHECKS = {
     // What a player of a room with late records was given, on both cores: state, frames, events after every step.
     fuzz: ['scripts/late_inputs_fuzz.mjs', '50005', '50005', '--cores=scripts/lib/rust_cores.mjs'],
     kept: ['scripts/kept_engine_check.mjs', '--systems', '24', '--refuse', '10'],
-    // Jumps of a player's own ship: it goes with the event, its mark on it.
     comparing: jasmine('rust_engine/comparing_core_test'),
 };
 
