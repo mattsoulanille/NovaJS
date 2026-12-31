@@ -157,16 +157,19 @@ const STAGING_CALLS = ['baseline', 'records', 'entities', 'setString', 'weapons'
 /** `core`, whose staging calls go to `call` with what does them. */
 function withStaging(core: SimulationCore, call: (method: string,
     act: () => Promise<unknown>) => Promise<unknown>,
-    offOldClock: (result: unknown) => void = () => { }): SimulationCore {
+    answered: (method: string, result: unknown) => void = () => { }): SimulationCore {
     const inner = core.staging;
     const staging = Object.fromEntries(STAGING_CALLS.map(method => [method,
         (...args: unknown[]) => call(method, () => (inner[method] as
             (...args: unknown[]) => Promise<unknown>).apply(inner, args))]));
-    staging['offOldClock'] = (...args: unknown[]) => {
-        const result = inner.offOldClock(...args as Parameters<CoreStaging['offOldClock']>);
-        offOldClock(result);
-        return result as never;
-    };
+    for (const method of ['offOldClock', 'decodes'] as const) {
+        staging[method] = (...args: unknown[]) => {
+            const result = (inner[method] as (...args: unknown[]) => unknown)
+                .apply(inner, args);
+            answered(method, result);
+            return result as never;
+        };
+    }
     return new Proxy(core, {
         get(target, property) {
             if (property === 'staging') {
@@ -506,7 +509,7 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
         }
         row('staged', [method, digest(result)]);
         return result;
-    }, result => row('offOldClock', result));
+    }, row);
 
     const hashes = () => {
         const { hash, ...parts } = core.hashes();

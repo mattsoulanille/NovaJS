@@ -26,7 +26,7 @@ const cannot = why => { console.error(why); process.exit(2); };
 if (!file) cannot('replay_difference.mjs <difference.json> [--wasm <engine.wasm>] [--data <module>]');
 const report = JSON.parse(fs.readFileSync(file, 'utf8'));
 if (report.format !== 1) cannot(`a report of format ${report.format}: this reads 1`);
-const history = fromJsonSafe(report.history), baseline = report.baseline && fromJsonSafe(report.baseline);
+const history = fromJsonSafe(report.history), { baseline } = report;
 console.log(`${report.systemId}, ${baseline ? 'from a baseline' : 'from its start'}: at tick ${report.tick} Rust had ${report.hash.rust}, TypeScript ${report.hash.typescript}; `
     + `noticed at tick ${report.now.rust.tick}, where ${report.now.differs.join(', ') || 'nothing'} differed`);
 

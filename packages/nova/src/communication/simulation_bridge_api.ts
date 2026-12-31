@@ -139,6 +139,16 @@ export interface SimulationStatus {
      * (simulation_core.ts SimulationCore.refusal), once it could not: the
      * rest of the session is played on the TypeScript one. */
     coreRefusal?: string;
+    /** Set from then until the room is joined again on the TypeScript engine.
+     * Until it is, the frames are empty: there is nothing to play on. */
+    recovery?: {
+        /** Date.now() as it began. */
+        since: number;
+        /** 'connection' while there is none, however long that takes; 'room'
+         * while the room is asked for and its state rebuilt, which ends in
+         * `resyncFailed` if it cannot be done. */
+        waitingFor: 'connection' | 'room';
+    };
     /** Recent worker-side log lines, newest last (worker entry only). */
     logs?: string[];
     /**

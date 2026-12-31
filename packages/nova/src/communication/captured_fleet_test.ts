@@ -1,14 +1,17 @@
 import 'jasmine';
 import { Entity } from 'nova_ecs/entity';
 import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
+import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { EncodedEntity, SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
+import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { makeSystem } from '../nova_plugin/make_system.js';
 import { FormationComponent } from '../nova_plugin/npc/index.js';
 import {
-    ControlledByComponent, MissionShipComponent, NO_DEAL, PlayerEscortComponent,
+    ControlledByComponent, CreditsComponent, MissionShipComponent, NO_DEAL,
+    PlayerEscortComponent,
 } from '../nova_plugin/player/index.js';
 import {
     FiringGroupComponent, makeShip, OwnerComponent,
@@ -17,7 +20,12 @@ import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { fleetAmong } from './captured_fleet.js';
 import { classifyPeerDeparture } from './peer_departure.js';
 import { entityStamps } from './peer_identity.js';
+<<<<<<< HEAD
 import { newHost } from './host_for_specs.js';
+=======
+import { SimulationBridgeHost } from './simulation_bridge_host.js';
+import { InputRecord, SimulationInput } from './simulation_input.js';
+>>>>>>> forgejo/rust-main-506
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 
 describe('the fleet among a peer\'s captured entities', () => {
@@ -116,5 +124,115 @@ describe('the fleet among a peer\'s captured entities', () => {
         expect(captured()).toEqual({ player: true, escort: true, fighter: true, npc: false });
         // Players' ships first.
         expect([...host['captureOwnFleet']().keys()][0]).toBe('player');
+    });
+
+    describe('with records to come', () => {
+        let host: SimulationBridgeHost;
+        let seq: number;
+
+        beforeEach(async () => {
+            world.resources.set(CommunicatorResource, new MockCommunicator('me'));
+            host = new SimulationBridgeHost(world, await getSyntheticGameData());
+            seq = 0;
+        });
+
+        async function ship(credits = 0, owner = 'me') {
+            const gameData = await getSyntheticGameData();
+            const made = makeShip((await gameData.data.Ship.get(SYNTHETIC.ships.skiff))!);
+            made.components.set(MultiplayerData, { owner });
+            made.components.set(CreditsComponent, { credits });
+            await completeEntity(world, made);
+            return made;
+        }
+
+        function comes(inputs: SimulationInput[], { after = 5, peerId = 'me' } = {}) {
+            const core = host['core'];
+            const tick = core.tick + after;
+            const record: InputRecord = { tick, seq: seq++, peerId, inputs };
+            core.setInputs(tick, [...core.getInputs(tick) ?? [], record]);
+            return record;
+        }
+
+        const add = async (uuid: string, credits = 0): Promise<SimulationInput & { kind: 'addEntity' }> =>
+            ({ kind: 'addEntity', uuid, entity: encode(await ship(credits)) });
+        const remove = (uuid: string): SimulationInput => ({ kind: 'removeEntity', uuid });
+        const creditsIn = (entity: EncodedEntity) => entity.components.find(
+            ([name]) => name === CreditsComponent.name)?.[1] as { credits: number };
+        const creditsOf = (entity: EncodedEntity) => creditsIn(entity).credits;
+        const captured = () => Object.fromEntries([...host['captureOwnFleet']()]
+            .map(([uuid, { entity }]) => [uuid, creditsOf(entity)]));
+
+        it('has a ship as it goes in, not as the room has it now', async () => {
+            world.entities.set('a', await ship(1));
+            world.entities.set('b', await ship(2));
+            comes([await add('a', 10)]);
+            expect(captured()).toEqual({ a: 10, b: 2 });
+        });
+
+        it('leaves out what the client has taken out, be it in the room, to '
+            + 'come or lifted off and docked again, but not what it put back', async () => {
+            const encoded = encode(await ship(2));
+            for (const uuid of ['a', 'b', 'c']) { world.entities.set(uuid, await ship(1)); }
+            comes([await add('new', 2)]);
+            host.removeEntity('a');
+            host.removeEntity('new');
+            host.removeEntity('b');
+            await host.addEntity('b', encoded);
+            // A refused core may stay where all of these are still to come.
+            comes(host['pendingInputs'].splice(0));
+            expect(captured()).toEqual({ b: 2, c: 1 });
+        });
+
+        it('leaves another peer\'s records alone', async () => {
+            world.entities.set('a', await ship(1));
+            comes([await add('a', 10), await add('b', 10)], { peerId: 'another' });
+            comes([remove('a')], { peerId: 'another' });
+            expect(captured()).toEqual({ a: 1 });
+        });
+
+        it('leaves out what waits in the queue to go in', async () => {
+            for (const uuid of ['a', 'b', 'c']) { world.entities.set(uuid, await ship(1)); }
+            host['pendingInputs'].push(await add('a', 2), await add('new', 2));
+            expect(captured()).toEqual({ b: 1, c: 1 });
+        });
+
+        it('takes the room\'s copy of a ship whose insertion cannot be '
+            + 'decoded, as the room will', async () => {
+            const broken = async (uuid: string) => {
+                const input = await add(uuid, 5);
+                input.entity.components.find(([name]) =>
+                    name === MovementStateComponent.name)![1] = { broken: true };
+                return input;
+            };
+            world.entities.set('a', await ship(1));
+            comes([await broken('a')]);
+            comes([await broken('new')]);
+            expect(captured()).toEqual({ a: 1 });
+        });
+
+        it('is a copy, and says when it was', async () => {
+            world.entities.set('a', await ship(1));
+            host.step(3);
+            const input = await add('b', 2);
+            comes([input]);
+            const fleet = host['captureOwnFleet']();
+            creditsIn(fleet.get('b')!.entity).credits = 100;
+            fleet.get('b')!.entity.components.pop();
+            expect(creditsOf(input.entity)).toBe(2);
+            expect(captured()).toEqual({ a: 1, b: 2 });
+            const { time } = world.resources.get(TimeResource)!;
+            expect(time).toBeGreaterThan(0);
+            expect([...fleet.values()].map(({ leftAt }) => leftAt)).toEqual([time, time]);
+        });
+
+        it('has the client take a prize out by its old id, though the new room '
+            + 'has a ship of its own by that', async () => {
+            const npc = await ship(1);
+            npc.components.delete(MultiplayerData);
+            world.entities.set('old', npc);
+            host['queuedReinsertions'].set('fresh', { captured: 'old' } as never);
+            host.removeEntity('old');
+            expect(host['pendingInputs']).toEqual([remove('fresh')]);
+        });
     });
 });

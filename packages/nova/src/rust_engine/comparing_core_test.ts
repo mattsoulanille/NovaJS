@@ -9,6 +9,7 @@ import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { fromJsonSafe } from 'nova_ecs/plugins/snapshot_plugin';
 import type { World } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
+import { canonical } from '../communication/core_comparison.js';
 import type { SimulationCore } from '../communication/simulation_core.js';
 import type { InputRecord, SimulationInput } from '../communication/simulation_input.js';
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
@@ -186,7 +187,7 @@ describe('both engines at once', () => {
         turnABit();
         steps(60);
         expectStopped(120);
-        expect(fromJsonSafe(report().baseline)).toEqual(baseline);
+        expect(canonical(report().baseline)).toBe(canonical(baseline));
         expect(history()).toEqual([['step', 60]]);
     });
 

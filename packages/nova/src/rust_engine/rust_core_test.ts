@@ -44,12 +44,12 @@ async function emptyWorld(peerId = ME) {
     return world;
 }
 
-function coreOptions(told: Told[], capacity = 60): CoreOptions {
+function coreOptions(told: Told[], capacity = 60, heard: string[] = []): CoreOptions {
     return {
         capacity, packProjectiles: true,
         listener: {
             wantsEvents: () => true,
-            event: () => { },
+            event: ({ name }) => { heard.push(name); },
             died: uuids => told.push(['died', ...uuids]),
             checkpoint: (tick, hash) => told.push(['checkpoint', tick, hash]),
         },
@@ -144,6 +144,7 @@ describe('the Rust engine behind the host\'s interface', () => {
     let rust: RustCore;
     let standard: TypeScriptCore;
     let told: { rust: Told[], standard: Told[] };
+    let heard: { rust: string[], standard: string[] };
 
     beforeAll(async () => {
         engine = await engineForSpec(await getSyntheticGameData());
@@ -152,9 +153,10 @@ describe('the Rust engine behind the host\'s interface', () => {
     beforeEach(async () => {
         world = await emptyWorld();
         told = { rust: [], standard: [] };
-        rust = (await rustCoreFactory(engine, world))(coreOptions(told.rust));
+        heard = { rust: [], standard: [] };
+        rust = (await rustCoreFactory(engine, world))(coreOptions(told.rust, 60, heard.rust));
         const beside = await emptyWorld();
-        standard = new TypeScriptCore(beside, await getSyntheticGameData(), coreOptions(told.standard));
+        standard = new TypeScriptCore(beside, await getSyntheticGameData(), coreOptions(told.standard, 60, heard.standard));
         spyOn(console, 'error');
     });
     afterEach(() => rust?.close());
@@ -262,6 +264,66 @@ describe('the Rust engine behind the host\'s interface', () => {
         expect(warn.calls.allArgs().map(String).join()).toContain('Inputs of tick 20 are dropped');
     });
 
+    it('goes back to the room\'s beginning, also while it is on its way to a tick', async () => {
+        await fleet();
+        const begin = answers(standard, UUIDS), began = standard.hashes();
+        both(core => steps(core, 20));
+        both(core => core.restoreGenesis());
+        expect(answers(rust, UUIDS)).toEqual(begin);
+        expect(rust.hashes()).toEqual(began);
+        expect(comingTicks()).toEqual([]);
+        await fleet();
+        // (The host never does this; TypeScript's would go on in the old room.)
+        const forward = rust.fastForward(50, 10);
+        rust.restoreGenesis();
+        await forward;
+        expect(rust.tick).toBe(0);
+        expect(rust.hashes()).toEqual(began);
+        await fleet();
+        both(core => steps(core, 70));
+        expect(rust.hashes()).toEqual(standard.hashes());
+    });
+
+    /** An escort that a stranger shoots; returns the tick in which it dies. */
+    async function escortDies(): Promise<number> {
+        await fleet();
+        // (In front of the stranger.)
+        const entity = encode(world, await shipOf(world, ME, -240, 'ship', ship => {
+            dying(ship);
+            ship.components.get(MovementStateComponent)!.position = new Position(-240, 10);
+        }));
+        both(core => {
+            core.setInputs(6, [record(6, ME, { kind: 'removeEntity', uuid: 'escort' })]);
+            core.setInputs(7, [record(7, ME, { kind: 'addEntity', uuid: 'escort', entity }),
+                record(7, OTHER, { kind: 'control', events: [{ action: 'firePrimary', state: 'start' }] })]);
+        });
+        for (let tick = 1; tick <= 600; tick++) {
+            standard.step();
+            if (told.standard.some(([what, uuid]) => what === 'died' && uuid === 'escort')) {
+                return tick;
+            }
+        }
+        throw new Error('the escort lives');
+    }
+
+    it('tells events with the next frame, and none of before a fast forward or of its way', async () => {
+        // (simulation_core.ts, frame: the host drops them.)
+        const died = await escortDies();
+        steps(rust, died);
+        expect(heard.rust).toEqual([]);
+        rust.frame();
+        expect(heard.rust.length).toBeGreaterThan(0);
+        expect(heard.rust).toEqual(heard.standard);
+        heard.rust.length = 0;
+        rust.rewindTo(died - 30);
+        steps(rust, 30);
+        await rust.fastForward(died + 100);
+        rust.frame();
+        steps(rust, 1);
+        rust.frame();
+        expect(heard.rust).toEqual([]);
+    });
+
     describe('that breaks down', () => {
         /** The answers are of `tick`, a few before the present, less who died since. */
         function expectBroken(asked: string[], before: number, dead: string[] = []) {
@@ -303,6 +365,16 @@ describe('the Rust engine behind the host\'s interface', () => {
             expect(comingTicks()).toEqual([36, 38]);
         });
 
+        it('after it went back: those of the way it is on', async () => {
+            await fleet();
+            both(core => { steps(core, 50); core.rewindTo(20); });
+            both(core => core.setInputs(21, [record(21, ME, { kind: 'jettisonCargo' })]));
+            const asked = breaksDown(rust, () => rust.tick === 24);
+            steps(rust, 10);
+            both(core => steps(core, 4));
+            expectBroken(asked, 24);
+        });
+
         it('in a fast forward', async () => {
             await fleet();
             both(core => core.setInputs(190, [record(190, ME, { kind: 'jettisonCargo' })]));
@@ -314,29 +386,13 @@ describe('the Rust engine behind the host\'s interface', () => {
         });
 
         it('leaves out who died since', async () => {
-            await fleet();
-            // (In front of the stranger, who shoots.)
-            const entity = encode(world, await shipOf(world, ME, -240, 'ship', ship => {
-                dying(ship);
-                ship.components.get(MovementStateComponent)!.position = new Position(-240, 10);
-            }));
-            both(core => {
-                core.setInputs(6, [record(6, ME, { kind: 'removeEntity', uuid: 'escort' })]);
-                core.setInputs(7, [record(7, ME, { kind: 'addEntity', uuid: 'escort', entity }),
-                    record(7, OTHER, { kind: 'control', events: [{ action: 'firePrimary', state: 'start' }] })]);
-            });
-            let died: number | undefined;
-            for (let tick = 1; tick <= 600 && died === undefined; tick++) {
-                standard.step();
-                died = told.standard.some(([what, uuid]) => what === 'died' && uuid === 'escort') ? tick : undefined;
-            }
-            expect(died).withContext('when the escort dies').toBeDefined();
+            const died = await escortDies();
             // (After its death, and before the next answers.)
             const asked = breaksDown(rust, () => rust.tick === died);
-            steps(rust, died! + 1);
+            steps(rust, died + 1);
             expect(told.rust.filter(([what]) => what === 'died')).toEqual([['died', 'escort']]);
-            expect(rust.tick).withContext('else this shows nothing').toBeLessThan(died!);
-            expectBroken(asked, died!, ['escort']);
+            expect(rust.tick).withContext('else this shows nothing').toBeLessThan(died);
+            expectBroken(asked, died, ['escort']);
         });
 
         it('is another instance for the next session', async () => {

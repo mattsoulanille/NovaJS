@@ -45,10 +45,10 @@ export interface DifferenceReport {
     dataId: string;
     capacity: number;
     /** The room was made with this text (room_text.ts), and then, if there is
-     * one, `baseline` was restored. Both, and the records, in the form of
-     * toJsonSafe. */
+     * one, `baseline` was restored. */
     room: string;
-    baseline?: unknown;
+    baseline?: WireWorldSnapshot;
+    /** HistoryEntry[], through toJsonSafe. */
     history: unknown;
     /** The checkpoint, or the end of a fast forward, and what each had there. */
     tick: number;
@@ -222,7 +222,7 @@ class ComparingCore implements SimulationCore {
         const report: DifferenceReport = {
             format: 1, systemId: this.systemId, dataId: this.dataId, capacity: this.capacity,
             room: this.rust.genesisText,
-            ...(this.baseline ? { baseline: toJsonSafe(this.baseline) } : {}),
+            ...(this.baseline ? { baseline: this.baseline } : {}),
             history: toJsonSafe(this.history),
             tick, hash: { rust, typescript }, now: { ...now, differs },
         };
