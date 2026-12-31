@@ -278,7 +278,7 @@ export JOBS SEED
   [ -n "$SCENES" ] && [ ${#NAMES[@]} = 0 ] && { node ts_harness/hull_changes.mjs --names "$SEED" 6; for s in player player_escorts missions; do echo "random.$s"; done; } | sed "s/^/hulled $SEED /"
   [ -n "$HARNESS" ] && {
     echo 'weapon_refusals'; echo moved_room; echo display_texts; echo first_run; echo kept_engine; echo odd_data
-    echo "many_pilots $((SEED + 900))"; echo "many_pilots $((SEED + 901)) --values"; echo "many_pilots $((SEED + 902)) --anything"; echo "many_pilots $((SEED + 903)) --anything --values"
+    echo "many_pilots $((SEED + 900))"; echo "many_pilots $((SEED + 901)) --values"; echo "many_pilots $((SEED + 902)) --anything"; echo "many_pilots $((SEED + 903)) --anything --values"; echo "many_pilots $((SEED + 904)) --loops"
     echo 'harness ids node ts_harness/take_ids.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/ids" --seed "$SEED" --no-baselines --jobs 2 $TAKEN'
     echo 'harness joiners node ts_harness/scene_baselines.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/joiners" --seed "$SEED" --jobs 2 --draw 4 --joined 1 $JOINED'
     echo 'harness flying node ts_harness/scene_baselines.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/flying" --at flying --seed "$SEED" --jobs 2 --draw 3'

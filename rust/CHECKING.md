@@ -18,7 +18,7 @@ cargo build --release -p sim_wasm --features bridge --target wasm32-unknown-unkn
 
 ## One scene in both engines
 
-A scene is a JSON file (`scenes/`, 326 of them, on the synthetic game data of `packages/nova/test_fixtures/synthetic`): ships, their outfits, inputs, what of the data is patched, how many ticks.
+A scene is a JSON file (`scenes/`, 328 of them, on the synthetic game data of `packages/nova/test_fixtures/synthetic`): ships, their outfits, inputs, what of the data is patched, how many ticks.
 
 ```
 DIGEST_EVERY=1 ./parity.sh scenes/<name>.json <out dir>
@@ -40,7 +40,7 @@ if all is equal. In the out dir: `bundle.json` (what the engine loads), `inputs.
 | how short an edge may be before the two engines part, and that data has none so short (`NO_PANIC.md`) | `node ts_harness/short_edge.mjs <nova_sim>` |
 | one engine and one display kept over many rooms, with rollbacks and refusals of all kinds, against TypeScript at every message | `node ts_harness/kept_rooms.mjs <sim_wasm.wasm> <dir of rooms> --seed 1`; each room from `record_inputs.mjs` and `kept_ref.mjs` (see `kept_engine` in `tiny.sh`) |
 | a display that hears nothing for a while; one that has been told as many strings as it may | `node ts_harness/display_gap.mjs <sim_wasm.wasm> <out dir of parity.sh> ...`; `node ts_harness/display_many_strings.mjs <sim_wasm.wasm> <out dir of parity.sh>` |
-| three to eight pilots, the rare things that befall them in one tick; with `--values` numbers at their ends, with `--anything` records that name any thing of the room | `node ts_harness/many_pilots.mjs <seed> <scene.json> [--values] [--anything]`, then `node ts_harness/many_check.mjs <nova_sim> <sim_wasm.wasm> <scratch dir> <scene.json> --joiners 100,200,300`; what the engine alone refuses fails it, or is on the list of `ts_harness/refused_alone.mjs` and counted |
+| three to eight pilots, the rare things that befall them in one tick; with `--values` numbers at their ends, with `--anything` records that name any thing of the room | `node ts_harness/many_pilots.mjs <seed> <scene.json> [--values] [--anything] [--loops]`, then `node ts_harness/many_check.mjs <nova_sim> <sim_wasm.wasm> <scratch dir> <scene.json> --joiners 100,200,300`; what the engine alone refuses fails it, or is on the list of `ts_harness/refused_alone.mjs` and counted. Every ship that comes in is held against the one TypeScript completed (`nova_sim derive`), and any difference fails the room. With `--loops`: weapons that release each other |
 | texts that are '' and numbers that are 0 in the data, which TypeScript counts as not there; where it does so | `fuzz_data.mjs` as above with `--empty`, or `--every-text` for each text field in turn; `node ts_harness/truth_tests.mjs` |
 | in what two starts of one room differ | `node ts_harness/two_states.mjs <sim_wasm.wasm> <start> <later start> <tick> <out dir>`, then `diff` |
 | everything that has no scene of its own | `./tiny.sh --no-scenes --seed <n>` (some 20 minutes) |

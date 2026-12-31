@@ -19,8 +19,9 @@ use crate::spill::Spill;
 use crate::known;
 use crate::state::{self, first_difference};
 use crate::systems::player::arrival::{self, Arrival, By};
+use crate::systems::player::control::STRICT_PLAY_SPEED_FACTOR;
 use crate::systems::travel::{decayed_speed_cap, OVERSPEED_DECAY_FACTOR};
-use crate::systems::{bays, derive, ship, spawn};
+use crate::systems::{bays, derive, ionization, ship, spawn, travel};
 use crate::world::{IdKind, Time, World};
 use detmath::{self as m, Random};
 use serde_json::Value;
@@ -140,7 +141,7 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
             r.differences.push(format!("{}: {} hulk {}, TS has {} hulk {}", name, mine, ours.hulk, theirs, hulk));
         }
         let ours = half(its, data);
-        ship(&mut r, data, &name, ours, false, Some((ts, &t["provided"])), Some(None), &|_| false);
+        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"])), Some(None), &|_| false);
     }
     for (bay, t) in ts["fighterTemplates"].as_object().into_iter().flatten() {
         let name = format!("fighter template {}", bay);
@@ -165,13 +166,13 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
         }
         let ours = half(parsed, data);
         let carrier = t["carrierSpeed"].as_f64().ok_or_else(|| format!("{}: carrierSpeed", name))?;
-        ship(&mut r, data, &name, ours, false, Some((ts, &t["provided"])), Some(Some(carrier)), &|_| false);
+        ship(&mut r, data, &name, ours, Odd::default(), Some((ts, &t["provided"])), Some(Some(carrier)), &|_| false);
     }
     data.strangers.clear();
     data.begin_log();
     for (list, by, comps) in [("added", By::AddEntity, "derived"), ("missionShips", By::Mission, "components")] {
         for v in ts[list].as_array().into_iter().flatten() {
-            arrival(&mut r, data, v, by, comps, ts["oddRounds"] == true)?;
+            arrival(&mut r, data, v, by, comps, Odd { rounds: ts["oddRounds"] == true, counts: ts["oddCounts"] == true })?;
         }
     }
     let of = |v: &Value| v.as_object().map_or(0, |o| o.len()) + v.as_array().map_or(0, |a| a.len());
@@ -184,7 +185,7 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
 
 /// A ship that an input brings: `v.entity` as the engine reads it of the record against `v[comps]`, the same as TypeScript
 /// decodes and derives it, all of it; and an entrant's first step.
-fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd_rounds: bool) -> Result<(), String> {
+fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd: Odd) -> Result<(), String> {
     let uuid = v["uuid"].as_str().ok_or("a ship without a uuid")?;
     let name = format!("{} {}", if by == By::Mission { "mission ship" } else { "addEntity of" }, uuid);
     let a = match crate::intake::check(&v["entity"]) {
@@ -200,7 +201,10 @@ fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd_
     }
     let ours = a.ship.expect("it is not refused");
     let mut load = |half: &str| {
-        let w = arrival::load(uuid, v["name"].clone(), v[half].clone(), &format!("{}, {}", name, half), data);
+        let mut c = v[half].clone();
+        // (A fighter called home sets out in that step. What it is caught by, no room reads.)
+        crate::scene::take_hurt_hull(&mut c, &v["uuid"])?;
+        let w = arrival::load(uuid, v["name"].clone(), c, &format!("{}, {}", name, half), data);
         data.strangers.clear();
         w
     };
@@ -213,8 +217,17 @@ fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd_
     }
     // (What the record sends of it nobody derives: it may be of outfits, or of a hull, that the ship no longer has.)
     let sent = |what: &str| v["entity"]["components"].as_array().into_iter().flatten().any(|c| c[0] == what);
-    ship(r, data, &name, ours, odd_rounds, provided.map(|w| (w, &v["provided"])), None, &sent);
+    ship(r, data, &name, ours, odd, provided.map(|w| (w, &v["provided"])), None, &sent);
     Ok(())
+}
+
+/// What a scene says of its records: that they send a ship what its oütfs do not give. `arrival` compares it as it was sent.
+#[derive(Clone, Copy, Default)]
+struct Odd {
+    /// Lists of rounds.
+    rounds: bool,
+    /// How many of each wëap (many_pilots.mjs --values).
+    counts: bool,
 }
 
 fn hull<'a>(data: &'a Data, c: &Components) -> &'a str {
@@ -224,7 +237,7 @@ fn hull<'a>(data: &'a Data, c: &Components) -> &'a str {
 /// `provided`: the ship one step later as TS has it, and the bundle's own components of it, for what the engine
 /// makes anew and so does not read (`known::PROVIDED`). `template`: of a template's ship; of a
 /// fighter, how fast its carrier flew in that step. `sent`: whether a record sent it that component.
-fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd_rounds: bool, provided: Option<(World, &Value)>, template: Option<Option<f64>>, sent: &dyn Fn(&str) -> bool) {
+fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provided: Option<(World, &Value)>, template: Option<Option<f64>>, sent: &dyn Fn(&str) -> bool) {
     r.ships += 1;
     let of = hull(data, &w.entities[0].c).to_string();
     let mut differs = |what: &str, ours: &dyn std::fmt::Debug, ts: &dyn std::fmt::Debug| {
@@ -251,7 +264,7 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd_rounds: bool,
             same!("JammingComponent", Some(d.jamming.map(f64::to_bits)), p.jamming.map(|j| j.map(f64::to_bits)));
         }
         // (A scene whose records send lists of rounds that the oütfs do not give says so; that the engine has them as TS has them, `arrival` says.)
-        let lists = !(odd_rounds && sent("WeaponsStateComponent"));
+        let lists = !(odd.rounds && sent("WeaponsStateComponent"));
         let slot = |s: &WeaponSlot| {
             let st = &data.weapon_state_statics[s.statics as usize];
             (s.weapon, s.count.to_bits(), s.fire_group, [st.reach, st.sub_reach, st.suicide_reach].map(|r| r.map(f64::to_bits)),
@@ -259,7 +272,7 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd_rounds: bool,
         };
         // (A launcher that is its own round leaves its wëap when it is gone: what a record sends of such a ship is as it was.)
         let own_round = |s: &WeaponSlot| data.weapon_mounts[s.weapon as usize].supply.iter().any(|&o| data.outfit_mounts[o as usize].weapons.iter().any(|m| m.0 == s.weapon));
-        if !(sent("WeaponsStateComponent") && p.state_in(w.spill()).into_iter().flatten().any(own_round)) {
+        if !(sent("WeaponsStateComponent") && (odd.counts || p.state_in(w.spill()).into_iter().flatten().any(own_round))) {
             same!("WeaponsStateComponent", Some(d.weapons_state.iter().map(slot).collect::<Vec<_>>()),
                 p.state_in(w.spill()).map(|s| s.iter().map(slot).collect::<Vec<_>>()));
         }
@@ -270,7 +283,14 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd_rounds: bool,
         same!("IffComponent", Some(d.caps.iff), s.iff);
     }
     let Some((ts, raw)) = provided else { return };
-    let launched = w.entities[0].c.movement.map_or(0.0, |m| m.velocity.length());
+    let mut launched = w.entities[0].c.movement.map_or(0.0, |m| m.velocity.length());
+    // A ship on its way out, one that was let go say, has no jump under way when it comes in: it begins one in that step, and
+    // brakes for it before its top speed is looked at. The engine's own systems say by how much.
+    if raw["JumpSequence"].is_object() && !sent("JumpSequence") {
+        let (jump, speed) = travel::first_step_of_a_departure(&mut w, data, 0);
+        same!("JumpSequence", Ok(jump), travel::parse_jump(&raw["JumpSequence"], name));
+        launched = speed;
+    }
     derive::complete(&mut w, data);
     // (An entrant comes in the scene it is of, where the digest has all of it.)
     if template.is_some() {
@@ -293,13 +313,22 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd_rounds: bool,
         let (own, acceleration) = base.map_or((p.max_velocity, p.acceleration), |x| (x.speed(), x.acceleration()));
         p.max_velocity = m::js_max(decayed_speed_cap(own, launched, acceleration * OVERSPEED_DECAY_FACTOR, 1.0 / 60.0), speed + own);
     }
-    // (One that a record sends may be of the outfits or the hull it had. EffectiveMovementPhysicsSystem has made it anew in that step.)
-    let own = w.parts(a).and_then(|p| p.ship_physics.as_ref()).map(crate::systems::ship::get_ship_movement_physics);
+    // (One that a record sends may be of the outfits or the hull it had. EffectiveMovementPhysicsSystem has made it anew in that step.
+    // A ship that comes with an ion charge has lost a step's worth of it by then.)
+    let mut s = status(&w);
+    ionization::ionization_recharge_at(&mut s, 1.0 / 60.0);
+    let uncharged = w.parts(a).and_then(|p| p.ship_physics.as_ref()).map(crate::systems::ship::get_ship_movement_physics);
+    let own = uncharged.zip(w.parts(a).and_then(|p| p.ship_physics.as_ref())).map(|(own, p)| {
+        let (acceleration, turn) = ionization::ion_slowdown(s.ionization.as_ref(), p.turn_rate());
+        // (And a pilot of strict play has a lower top speed.)
+        let strict = if w.group::<PlayerState>(a).is_some_and(|p| p.strict == Some(true)) { STRICT_PLAY_SPEED_FACTOR } else { 1.0 };
+        MovementPhysics { acceleration: own.acceleration * acceleration, turn_rate: own.turn_rate * turn, max_velocity: own.max_velocity * strict, ..own }
+    });
     // (And whoever comes out of hyperspace faster than its top speed slows down to it, as a fighter thrown out does.)
     let slowing = own.zip(w.parts(a).and_then(|p| p.ship_physics.as_ref())).map(|(p, x)| MovementPhysics {
         max_velocity: decayed_speed_cap(p.max_velocity, launched, x.acceleration() * OVERSPEED_DECAY_FACTOR, 1.0 / 60.0), ..p });
     // (Whom no record sent any has what is its own.)
-    if template.is_none() && (own == b.physics || slowing == b.physics) && (a.physics == own || sent("MovementPhysics")) {
+    if template.is_none() && (own == b.physics || slowing == b.physics) && (a.physics == uncharged || sent("MovementPhysics")) {
         physics = b.physics;
     }
     same!("MovementPhysics", physics, b.physics);
@@ -351,7 +380,6 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd_rounds: bool,
         same!("WeaponsComponent", p.weapons_local.as_ref().map(|_| sorted(p.state_in(w.spill()).into_iter().flatten()
             .map(|s| (data.weapons[s.weapon as usize].id.as_str(), blank.clone())).collect())), clocks.map(sorted));
     }
-    let s = status(&w);
     let num = |v: &Value| v.as_f64().map(f64::to_bits);
     same!("VulnerableToPD", s.vulnerable_to_pd.is_some(), !raw["VulnerableToPD"].is_null());
     let ion = &raw["Ionization"];

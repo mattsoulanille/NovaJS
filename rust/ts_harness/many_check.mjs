@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // One room of many_pilots.mjs through every check: node ts_harness/many_check.mjs <nova_sim> <sim_wasm.wasm> <scratch dir> <scene.json> [--seed N] [--joiners "5,90"]
-// TS, native and wasm at every tick (digests); native and wasm rollbacks; overlapping rollbacks, and one log of theirs as it stood in the middle, in TS as well; joiners at these ticks.
+// TS, native and wasm at every tick (digests); native and wasm rollbacks; overlapping rollbacks, and one log of theirs as it stood in the middle, in TS as well; joiners at these ticks. And every ship as TS completed it (nova_sim derive).
 // Prints one JSON line: {scene, ok, refusedAlone, ...}. What the engine alone refuses fails the check: every such input in a room of what a client sends, and in one that
 // many_pilots.mjs made with --anything or --values (its `made_with`) those whose reason is not on the list of refused_alone.mjs. The listed ones are taken from TS too, and counted.
 import { createHash } from 'node:crypto';
@@ -49,7 +49,12 @@ if (await alike(SCENE, DIR)) {
     const one = p => createHash('sha256').update(oneNaN(fs.readFileSync(f(p), 'latin1'))).digest('hex');
     for (const x of ['trace', 'digest']) if (one(`wasm_${x}.jsonl`) !== one(`rust_${x}.jsonl`)) bad(`wasm ${x}`, 'is not that of native');
     if (!fs.readFileSync(f('wasm_dropped.jsonl')).equals(fs.readFileSync(f('dropped.jsonl')))) bad('wasm dropped', 'is not that of native');
-    out.derive = (await sh(NATIVE, 'derive', B)).text.trim().slice(0, 700);
+    // (A ship that the engine does not take is judged as an input of the room is; one that TS cannot decode is TS's to refuse.)
+    const ships = await sh(NATIVE, 'derive', B), rest = ships.text.trim().split('\n').slice(1), REFUSED = /^NOT EXPECTED: REFUSED (addEntity of|mission ship) (.*?): (.*)$/;
+    out.derive = ships.text.trim().slice(0, 700);
+    const turned = rest.map(l => l.match(REFUSED)).filter(Boolean).map(([, by, uuid, why]) => ({ kind: by === 'mission ship' ? 'acceptMission' : 'addEntity', uuid, why })).filter(d => d.why !== 'TS cannot decode it');
+    if (!/^derive: \d+ ships, 0 differences$/m.test(ships.text) || rest.some(l => !REFUSED.test(l))) bad('ships', ships.text);
+    for (const w of refusedAlone(turned, JSON.parse(fs.readFileSync(SCENE)).made_with).wrong) bad('ships', w);
     await check('native rollback', sh(NATIVE, 'rollback', B, I)); await check('names again', sh(NATIVE, 'reuse', B, I)); if (!QUICK) await check('lists', sh(NATIVE, 'lists', B, I));
     for (const m of ['--rollback-many', '--rollback-ring']) await check(`wasm ${m}`, node('run_wasm.mjs', WASM, B, I, '-', m));
     const o = await check('overlap', node('overlap_log.mjs', WASM, DIR, '--seed', SEED, '--guess', f('guess.json')), /OVERLAP OK/); out.overlap = JSON.parse(o.match(/OK (\{.*\})/)?.[1] ?? '{}');

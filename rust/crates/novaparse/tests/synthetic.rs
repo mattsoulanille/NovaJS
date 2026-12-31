@@ -5,7 +5,8 @@
 //! non-ship parsers.
 
 use novaparse::json::{Json, Obj};
-use novaparse::{parse_dir, parse_dir_with, FsSource};
+use novaparse::source::{Fork, SourceError};
+use novaparse::{parse_dir, parse_dir_with, DataSource, FsSource};
 
 fn root() -> String {
     format!("{}/../../../packages/nova/test_fixtures/synthetic", env!("CARGO_MANIFEST_DIR"))
@@ -76,6 +77,41 @@ fn a_beam_has_the_submunitions_of_its_file() {
     assert_eq!(rec(&o, "Weapon", "nova:164").get("type"), Some(&Json::from("BeamWeaponData")));
     assert_eq!(sub("nova:164"), [Json::from("nova:165"), 2.into(), 40f64.to_radians().into(), 3.into(), Json::Bool(false), Json::Bool(true)].map(Some));
     assert_eq!(sub("nova:165"), [Json::from("nova:164"), 1.into(), 0.into(), 2.into(), Json::Bool(true), Json::Bool(true)].map(Some));
+}
+
+/// The set, with the guidance of the beam 164 that the file has as 0 changed to `guidance`.
+struct OfGuidance(i16);
+
+impl DataSource for OfGuidance {
+    fn is_directory(&self, p: &str) -> Result<bool, SourceError> {
+        FsSource.is_directory(p)
+    }
+    fn readdir(&self, p: &str) -> Result<Vec<String>, SourceError> {
+        FsSource.readdir(p)
+    }
+    fn read_file(&self, p: &str, fork: Fork) -> Result<Vec<u8>, SourceError> {
+        let mut b = FsSource.read_file(p, fork)?;
+        // Reload, duration, armor damage, shield damage, guidance, speed, ammo type and graphic: how the wëap begins.
+        let begins: Vec<u8> = [45i16, 12, 1, 2, 0, 0, -1, -1].iter().flat_map(|n| n.to_be_bytes()).collect();
+        let at: Vec<usize> = b.windows(begins.len()).enumerate().filter(|(_, w)| *w == begins).map(|(i, _)| i).collect();
+        if p.ends_with("Synthetic Data.ndat") && fork == Fork::Data {
+            assert_eq!(at.len(), 1, "{p}");
+            b[at[0] + 8..at[0] + 10].copy_from_slice(&self.0.to_be_bytes());
+        }
+        Ok(b)
+    }
+}
+
+/// Of every kind of beam, though the set has a plain one only.
+#[test]
+fn a_beam_of_each_kind_has_them() {
+    for (code, guidance) in [(0, "beam"), (3, "beamTurret"), (10, "pointDefenseBeam")] {
+        let Json::Obj(o) = parse_dir_with(&OfGuidance(code), &root(), true, false).expect("it loads").to_json() else { unreachable!() };
+        let w = rec(&o, "Weapon", "nova:164");
+        assert_eq!((w.get("type"), w.get("guidance")), (Some(&Json::from("BeamWeaponData")), Some(&Json::from(guidance))));
+        assert_eq!(w.get("submunitions"), rec(&parsed(), "Weapon", "nova:164").get("submunitions"), "{guidance}");
+        assert!(matches!(w.get("submunitions"), Some(Json::Arr(a)) if a.len() == 1), "{guidance}");
+    }
 }
 
 #[test]
