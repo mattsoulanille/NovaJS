@@ -1,5 +1,6 @@
 import 'jasmine';
 import express from 'express';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import { AddressInfo } from 'net';
@@ -11,6 +12,7 @@ import { getSyntheticGameData } from '../communication/simulation_test_fixture.j
 import { EngineManifest, engineMisfit, engineNeeds } from '../rust_engine/engine_manifest.js';
 import { fetchEngine } from '../rust_engine/fetch_engine.js';
 import { makeGameTables } from '../rust_engine/game_tables.js';
+import { alteredGameData } from '../test_support/altered_game_data.js';
 import { registerEngineRoutes } from './engine_routes.js';
 import { setupRoutes } from './setup_routes.js';
 
@@ -72,6 +74,52 @@ describe("the route of the Rust engine's tables", () => {
         expect(asked.length).toBe(times);
     });
 
+    it('lets the rooms have their turn while it makes them', async () => {
+        const synthetic = await getSyntheticGameData();
+        await makeGameTables(synthetic);
+        // Turns that others had by the time each row was asked for, each
+        // of which holds the thread for a while.
+        let turns = 0;
+        const seen: number[] = [];
+        const data = Object.fromEntries(Object.entries(synthetic.data).map(([type, table]) => [type, {
+            get: async (id: string) => {
+                const until = performance.now() + 1;
+                while (performance.now() < until) { /* As parsing a sprite sheet does. */ }
+                seen.push(turns);
+                return table.get(id);
+            },
+        }]));
+        const url = await serve({ data, ids: synthetic.ids } as unknown as GameDataInterface);
+        const other = setInterval(() => { turns++; }, 0);
+        try {
+            expect((await fetch(url)).status).toBe(200);
+        } finally {
+            clearInterval(other);
+        }
+        expect(seen.length).toBeGreaterThan(50);
+        // (Every third row or so; all in one turn without.)
+        expect(new Set(seen).size).toBeGreaterThan(seen.length / 10);
+    });
+
+    it('answers 500 while a row fails for a moment, and keeps nothing of that', async () => {
+        const synthetic = await getSyntheticGameData();
+        let failures = 3;
+        const url = await serve(alteredGameData(synthetic, {
+            Weapon: { 'nova:128': row => {
+                if (failures-- > 0) {
+                    throw new Error('EMFILE: too many open files');
+                }
+                return row;
+            } },
+        }) as unknown as GameDataInterface);
+        spyOn(console, 'warn');
+        const failed = await fetch(url);
+        expect(failed.status).toBe(500);
+        expect(failed.headers.get('etag') ?? '').not.toContain(await (await makeGameTables(synthetic)).dataId.slice(0, 16));
+        const tables = await (await fetch(url)).json() as { gameData: { Weapon: object } };
+        expect(Object.keys(tables.gameData.Weapon)).toContain('nova:128');
+    });
+
     it('lets nobody keep them past a change of the data', async () => {
         const url = await serve((await game()).gameData);
         const response = await fetch(url);
@@ -110,8 +158,9 @@ describe("the route of the Rust engine's tables", () => {
 });
 
 describe('the routes of the Rust engine', () => {
-    /** The smallest wasm there is: a module of nothing. */
-    const WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+    /** A wasm of nothing, but for 400 bytes that a compiler passes over (a section of no meaning, by the name "x"). */
+    const WASM = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 0, 0x92, 3, 1, 0x78, ...new Array<number>(400).fill(7)]);
+    const sha256 = createHash('sha256').update(WASM).digest('hex');
     let dir: string;
     let server: { url: string, close(): Promise<void> };
     let manifest: EngineManifest;
@@ -123,7 +172,7 @@ describe('the routes of the Rust engine', () => {
         app.use('/', (_req, res) => { res.status(200).send('the page'); });
         server = await listen(app);
         manifest = {
-            file: 'rust_engine_0123.wasm', bytes: WASM.length, sha256: '0123', rustc: 'rustc',
+            file: 'rust_engine_0123.wasm', bytes: WASM.length, sha256, rustc: 'rustc',
             ...await engineNeeds(),
         };
     });
@@ -147,6 +196,12 @@ describe('the routes of the Rust engine', () => {
         expect(wasm.headers.get('content-type')).toBe('application/wasm');
         expect(wasm.headers.get('cache-control')).toContain('immutable');
         await WebAssembly.compileStreaming(wasm);
+        // It has some megabytes.
+        for (const encoding of ['br', 'gzip']) {
+            const sent = await fetch(`${server.url}/rust/${manifest.file}`, { headers: { 'Accept-Encoding': encoding } });
+            expect(sent.headers.get('content-encoding')).toBe(encoding);
+            expect(new Uint8Array(await sent.arrayBuffer())).toEqual(WASM);
+        }
         expect((await fetchEngine(server.url)).module).toBeInstanceOf(WebAssembly.Module);
     });
 
@@ -191,8 +246,30 @@ describe('the routes of the Rust engine', () => {
         expect(engineMisfit(engine, needs)).toBeUndefined();
         expect(engineMisfit({ ...engine, sources: 'theirs' }, needs)).toMatch(/other sources/);
         expect(engineMisfit({ ...engine, systems: 'theirs' }, needs)).toMatch(/other systems/);
+        const asked: string[] = [];
+        for (const [others, reason] of [[{ sources: 'theirs' }, /other sources/], [{ systems: 'theirs' }, /other systems/]] as const) {
+            const theirServer = async (url: unknown) => {
+                asked.push(String(url));
+                return new Response(JSON.stringify({ engine: { ...manifest, ...others } }));
+            };
+            const got = await fetchEngine('', theirServer as typeof fetch);
+            expect(got.module).toBeUndefined();
+            expect((got as { reason: string }).reason).toMatch(reason);
+        }
+        // (And the wasm is not even asked for.)
+        expect(asked).toEqual(['/rust/engine.json', '/rust/engine.json']);
         // A build without the Rust sources can't know which would fit.
         expect(engineMisfit({ ...engine, sources: '' }, { ...needs, sources: '' })).toMatch(/without/);
+    });
+
+    it('leave a page without one that is not the wasm of the manifest', async () => {
+        const reason = 'the Rust engine did not arrive as the server has it';
+        const other = WASM.slice();
+        other[100] = 8;
+        for (const wrong of [WASM.slice(0, 8), WASM.slice(0, 200), other]) {
+            fs.writeFileSync(path.join(dir, manifest.file), wrong);
+            expect(await fetchEngine(server.url)).withContext(`${wrong.length}`).toEqual({ reason });
+        }
     });
 
     it('know the sources that lie beside this build', () => {

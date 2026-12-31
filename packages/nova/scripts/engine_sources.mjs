@@ -23,18 +23,20 @@ function filesUnder(dir) {
         .map(entry => path.join(entry.parentPath, entry.name));
 }
 
-/** The hash; '' where there is no rust/ (a build of this package alone, docker/). */
+/**
+ * The hash; '' where there is no rust/ (a build of this package alone,
+ * docker/). Throws, in one sentence, where there is only a part of it.
+ */
 export function engineSources(rustDir = RUST_DIR) {
     if (!fs.existsSync(path.join(rustDir, 'Cargo.toml'))) {
         return '';
     }
-    const files = [
-        ...['Cargo.toml', 'Cargo.lock', '.cargo/config.toml'].map(name => path.join(rustDir, name)),
-        ...ENGINE_CRATES.flatMap(crate => [
-            path.join(rustDir, 'crates', crate, 'Cargo.toml'),
-            ...filesUnder(path.join(rustDir, 'crates', crate, 'src')),
-        ]),
-    ];
+    let files;
+    try {
+        files = sourceFiles(rustDir);
+    } catch (e) {
+        throw new Error(`${rustDir} is not whole: ${e.path ?? e.message} is missing (without any rust/, everything but the Rust engine is built)`);
+    }
     const named = files.map(file => [path.relative(rustDir, file).split(path.sep).join('/'), file]);
     named.sort(([a], [b]) => a < b ? -1 : 1);
     const hash = createHash('sha256');
@@ -43,4 +45,19 @@ export function engineSources(rustDir = RUST_DIR) {
         hash.update(`${name}\0${contents.length}\0`).update(contents);
     }
     return hash.digest('hex').slice(0, 32);
+}
+
+/** Every file of the engine's; throws the error of the first that is not there. */
+function sourceFiles(rustDir) {
+    const files = [
+        ...['Cargo.toml', 'Cargo.lock', '.cargo/config.toml'].map(name => path.join(rustDir, name)),
+        ...ENGINE_CRATES.flatMap(crate => [
+            path.join(rustDir, 'crates', crate, 'Cargo.toml'),
+            ...filesUnder(path.join(rustDir, 'crates', crate, 'src')),
+        ]),
+    ];
+    for (const file of files) {
+        fs.accessSync(file);
+    }
+    return files;
 }

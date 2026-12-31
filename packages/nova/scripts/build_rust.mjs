@@ -35,7 +35,15 @@ try {
 } catch (e) {
     stop(`the package is not built (${e.message}): npm run build first`);
 }
-const sources = engineSources();
+let sources;
+try {
+    sources = engineSources();
+} catch (e) {
+    stop(e.message);
+}
+if (sources === '') {
+    stop(`there are no Rust sources to build the engine from (${RUST_DIR})`);
+}
 if (ENGINE_SOURCES !== sources) {
     stop('dist/ was built beside other Rust sources than there are now: npm run build first');
 }

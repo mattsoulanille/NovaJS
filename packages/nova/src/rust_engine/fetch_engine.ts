@@ -1,3 +1,4 @@
+import { sha256Hex } from 'novaparse/data_fingerprint';
 import {
     asEngineManifest, EngineManifest, engineManifestPath, engineMisfit, enginePrefix, engineNeeds,
 } from './engine_manifest.js';
@@ -30,5 +31,22 @@ export async function fetchEngine(baseUrl = '',
     if (reason !== undefined) {
         return { reason };
     }
-    return { module: await WebAssembly.compileStreaming(get(enginePrefix + manifest.file)), manifest };
+    // Compiled as it comes, from the answer itself: only so does a browser
+    // keep what it compiled for the next time. A copy of it is held against
+    // the manifest, for a wasm cut short or of an old cache may still compile.
+    const response = await get(enginePrefix + manifest.file);
+    const copy = response.clone();
+    const compiling = WebAssembly.compileStreaming(response);
+    compiling.catch(() => { /* Waited for below, if the bytes are the right ones. */ });
+    if (!await isWhole(manifest, await copy.arrayBuffer())) {
+        return { reason: 'the Rust engine did not arrive as the server has it' };
+    }
+    return { module: await compiling, manifest };
+}
+
+async function isWhole({ bytes, sha256 }: EngineManifest, wasm: ArrayBuffer): Promise<boolean> {
+    // (Only a page of https or of this machine can hash: the size is all
+    // that another can compare.)
+    return wasm.byteLength === bytes
+        && (!globalThis.crypto?.subtle || await sha256Hex(wasm) === sha256);
 }
