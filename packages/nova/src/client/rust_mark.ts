@@ -101,27 +101,53 @@ export function markingStorage(storage: KeyValueStorage, saveKey: string, texts:
             storage.removeItem(key);
             written(key, null);
         },
+        // What the pilot store can do and localStorage cannot (a caller asks
+        // for it by name, and does without).
+        ...(storage.replaceKeeping ? {
+            replaceKeeping: (key, value, aside, old) => {
+                storage.replaceKeeping!(key, value, aside, old);
+                written(key, value);
+            },
+        } : {}),
+        ...(storage.commit ? {
+            commit: async (entries, timeLimitMs) => {
+                await storage.commit!(entries, timeLimitMs);
+                for (const [key, value] of entries) {
+                    written(key, value);
+                }
+            },
+        } : {}),
     };
 }
 
 /**
  * For a change to the pilot in which no engine plays, and which only puts back
  * what its own history has (a rewind): a mark that fits now is made to fit
- * again by calling what this returns, after the change. A pilot without a
- * mark, or with one that does not fit, is left as it is. Never throws.
+ * again by calling what this returns with what was written, by key, once it is
+ * stored. The mark is of the texts as they were read here with those in their
+ * place, not of what is there by then: the store takes its time, and another
+ * tab may have saved. A pilot without a mark, or with one that does not fit,
+ * is left as it is. Never throws.
  */
-export function keepRustMark(saveKey: string, storage: KeyValueStorage): () => void {
+export function keepRustMark(saveKey: string, storage: KeyValueStorage):
+    (written: ReadonlyMap<string, string>) => void {
+    let texts: PilotTexts;
     try {
         const mark = storage.getItem(rustMarkKey(saveKey));
-        if (mark === null || !rustMarkFits(mark, pilotTexts(saveKey, storage))) {
+        texts = pilotTexts(saveKey, storage);
+        if (mark === null || !rustMarkFits(mark, texts)) {
             return () => { };
         }
     } catch {
         return () => { };
     }
-    return () => {
+    return written => {
         try {
-            storage.setItem(rustMarkKey(saveKey), rustMark(pilotTexts(saveKey, storage)));
+            const now = (name: PilotText) =>
+                written.get(saveKey + PILOT_TEXTS[name]) ?? texts[name];
+            storage.setItem(rustMarkKey(saveKey), rustMark({
+                save: now('save'), history: now('history'), discovery: now('discovery'),
+            }));
         } catch (e) {
             console.warn('The mark of the Rust engine was not renewed:', e);
         }

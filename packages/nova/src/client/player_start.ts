@@ -40,7 +40,7 @@ import {
     getActiveSaveKey, loadSave, missingSaveContent, MissingSaveContentError,
     normaliseBuiltInAmmo,
     resetSave, restoreClientSaveState, restorePlayerState, savedFleetArmament,
-    savedLoadout,
+    savedLoadout, withoutStaleEscortWeapons,
 } from '../nova_plugin/pilot/index.js';
 import { ensurePlayerStateComponents } from '../spaceport/mission_session.js';
 import { systemVisible } from '../spaceport/system_graph_data.js';
@@ -147,7 +147,8 @@ export async function preparePlayerStart(runtime: ClientRuntime,
     let save = loadSave();
     let loadedAnyway = false;
     if (save) {
-        // A save naming a ship or outfit the served game data does not
+        // A save naming a ship or outfit (its own, a hire's or an
+        // escort's) the served game data does not
         // define — a plug-in that was installed when it was written and
         // is not now — is refused HERE, before any of it is applied. The
         // fallbacks below would otherwise put the pilot in the chär's
@@ -163,14 +164,21 @@ export async function preparePlayerStart(runtime: ClientRuntime,
             // save as it was goes into the pilot's history first (the
             // ruling's history event, and the way back once the plug-in
             // is reinstalled); then a missing ship falls back to the
-            // chär's below, exactly as before #131, and missing outfits
-            // are left off.
+            // chär's below, exactly as before #131, missing outfits are
+            // left off, and hires and escorts with no hull are let go. A
+            // history that cannot be written refuses the load instead
+            // (LoadAnywayNotRecordedError), with nothing changed.
             console.warn('Loading anyway without missing content:',
                 missing.map(m => m.id).join(', '));
-            recordLoadAnyway(getActiveSaveKey(), save, missing);
+            await recordLoadAnyway(getActiveSaveKey(), save, missing);
             save = withoutMissingContent(save, missing);
             loadedAnyway = true;
         }
+        save = {
+            ...save,
+            escorts: withoutStaleEscortWeapons(save.escorts,
+                new Set(ids.Weapon)),
+        };
         // A built-in weapon's stock ammo written as an implicit magazine
         // when its supply has a real ammo oütf (a parser bug: the Raven
         // Turret's rounds as nova:139:builtInAmmo rather than oütf 143)

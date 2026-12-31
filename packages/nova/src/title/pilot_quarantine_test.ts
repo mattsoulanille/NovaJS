@@ -361,7 +361,7 @@ describe('a save naming an uninstalled plug-in (issue #131)', () => {
                 const history = loadHistory(stranded.saveKey, store)!;
                 const index = history.checkpoints.findIndex(c =>
                     c.label.startsWith('Loaded anyway'));
-                expect(rewindPilotSave(stranded.saveKey, index, store, 0))
+                expect(await rewindPilotSave(stranded.saveKey, index, store, 0))
                     .toBeTrue();
                 const start = await preparePlayerStart(
                     runtimeFor(gameData([MISSING_SHIP])).runtime,

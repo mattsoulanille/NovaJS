@@ -57,7 +57,7 @@ import {
 } from './original_pilot_import.js';
 import {
     checkpointCount, loadHistory, newestCheckpointAt, PilotHistory,
-    rewindPilotSave,
+    REWIND_NOT_STORED, rewindPilotSave,
 } from './pilot_history.js';
 import {
     bringBackRustCopy, createPilot, deletePilot, exportCheckpointFile, exportFileName,
@@ -71,7 +71,8 @@ import {
 import { makeGameExit } from './game_exit.js';
 import { runPilotFork } from './pilot_fork.js';
 import {
-    LOAD_ANYWAY_BUTTON, pilotQuarantineNote, quarantineOnEntryFailure,
+    LOAD_ANYWAY_BUTTON, LOAD_ANYWAY_NOT_RECORDED_NOTICE,
+    LoadAnywayNotRecordedError, pilotQuarantineNote, quarantineOnEntryFailure,
     releaseActivePilotQuarantine,
 } from './pilot_quarantine.js';
 import { ROLLBACK_PANEL, RollbackScreen } from './rollback_screen.js';
@@ -500,7 +501,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             if (result.action === 'rewind') {
                 const label = history.checkpoints[result.index]?.label
                     ?? 'checkpoint';
-                if (rewindPilotSave(pilot.saveKey, result.index)) {
+                if (await rewindPilotSave(pilot.saveKey, result.index)) {
                     // The in-flight change baseline moves with the save.
                     if (getActivePilot()?.id === id) {
                         runtime.saves.loadCheckpointBaseline();
@@ -508,7 +509,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                     void refreshStatus();
                     return `Rewound ${pilot.name} to "${label}".`;
                 }
-                return 'The rewind could not be written.';
+                return REWIND_NOT_STORED;
             }
             return lastFork;
         } finally {
@@ -532,7 +533,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
      * the room with its teardown).
      */
     const openChosenPilot = async (id: string) => {
-        const opened = openPilot(id,
+        const opened = await openPilot(id,
             { atLastDeparture: loadOpenAtDeparture() });
         const departure = opened?.departure;
         if (opened && departure?.rewind) {
@@ -540,6 +541,11 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                 ? `Opened ${opened.pilot.name} at "${departure.label}".`
                 : `Could not put ${opened.pilot.name} back at `
                 + `"${departure.label}"; opening it as it stands.`);
+        }
+        if (opened && departure?.rewind && !departure.rewound) {
+            await showNotice(`${opened.pilot.name} could not be put back at `
+                + `"${departure.label}" and is opened as it stands. `
+                + REWIND_NOT_STORED);
         }
         if (departure?.rewound) {
             // The in-flight change baseline moves with the save.
@@ -656,6 +662,13 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                 // and that trying again is all it takes.
                 await withDialog('notice', async () => {
                     await showNotice(LEGAL_RECORDS_UNAVAILABLE_NOTICE);
+                    return false;
+                });
+            } else if (e instanceof LoadAnywayNotRecordedError) {
+                // Refused the same way: without the history entry, what a
+                // Load Anyway leaves off would be lost for good (#511).
+                await withDialog('notice', async () => {
+                    await showNotice(LOAD_ANYWAY_NOT_RECORDED_NOTICE);
                     return false;
                 });
             }

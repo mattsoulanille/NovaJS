@@ -1,5 +1,6 @@
 import 'jasmine';
 import { encodeSave, saveDefaults } from '../nova_plugin/pilot/index.js';
+import { storeForSure } from '../title/sure_storage.js';
 import { discoveryKeyFor } from '../nova_plugin/player/index.js';
 import {
     historyKeyFor, loadHistory, recordCheckpoint, rewindPilotSave,
@@ -864,17 +865,65 @@ describe('the mark of the Rust engine', () => {
         const { store, key } = await setUp();
         play(store, key, 200);
         play(store, key, 300);
-        expect(rewindPilotSave(key, 1, store)).toBeTrue();
+        expect(await rewindPilotSave(key, 1, store)).toBeTrue();
         expect(store.getItem(rustMarkKey(key))).toBeNull();
         store.setItem(rustMarkKey(key), rustMark(pilotTexts(key, store)));
-        expect(rewindPilotSave(key, 0, store)).toBeTrue();
+        expect(await rewindPilotSave(key, 0, store)).toBeTrue();
         expect(store.getItem(key)).toBe(save(100));
         expect(rustMarkFits(store.getItem(rustMarkKey(key)), pilotTexts(key, store))).toBeTrue();
         play(store, key, 400);
         const stale = store.getItem(rustMarkKey(key));
-        expect(rewindPilotSave(key, 0, store)).toBeTrue();
+        expect(await rewindPilotSave(key, 0, store)).toBeTrue();
         expect(store.getItem(rustMarkKey(key))).toBe(stale);
-        keepRustMark(key, { getItem() { throw new Error('no'); }, setItem() { }, removeItem() { } })();
+        keepRustMark(key, { getItem() { throw new Error('no'); }, setItem() { }, removeItem() { } })(new Map());
+    });
+
+    it('does not vouch for what another tab saved while a rewind was stored', async () => {
+        const { store, key } = await setUp();
+        play(store, key, 200);
+        store.setItem(rustMarkKey(key), rustMark(pilotTexts(key, store)));
+        const commit = store.commit.bind(store);
+        spyOn(store, 'commit').and.callFake(async (entries, timeLimitMs) => {
+            await commit(entries, timeLimitMs);
+            play(store, key, 300);
+        });
+        await rewindPilotSave(key, 0, store);
+        expect(store.getItem(key)).toBe(save(300));
+        expect(rustMarkFits(store.getItem(rustMarkKey(key)), pilotTexts(key, store))).toBeFalse();
+    });
+
+    it('hands on that a write is on disk or refused, and one with its old value', async () => {
+        const { backend, store, key } = await setUp();
+        const rust = markingStorage(store, key, pilotTexts(key, store));
+        await storeForSure(rust, new Map([[key, save(200)]]));
+        // Before any flush: it waited for the database.
+        expect(backend.value(key)).toBe(save(200));
+        await store.flush();
+        expect(rustMarkFits(backend.value(rustMarkKey(key)), pilotTexts(key, store))).toBeTrue();
+        const mark = store.getItem(rustMarkKey(key));
+        backend.failAll = true;
+        await expectAsync(storeForSure(rust, new Map([[key, save(300)]]))).toBeRejected();
+        backend.failAll = false;
+        expect(store.getItem(key)).toBe(save(200));
+        expect(store.getItem(rustMarkKey(key))).toBe(mark);
+
+        rust.replaceKeeping!(key, save(400), `${key}:aside`, save(200));
+        await store.flush();
+        expect([backend.value(key), backend.value(`${key}:aside`)]).toEqual([save(400), save(200)]);
+        expect(rustMarkFits(backend.value(rustMarkKey(key)), pilotTexts(key, store))).toBeTrue();
+    });
+
+    it('asks a storage for no more than it can do', async () => {
+        const held = new Map<string, string>();
+        const plain = {
+            getItem: (key: string) => held.get(key) ?? null,
+            setItem: (key: string, value: string) => void held.set(key, value),
+            removeItem: (key: string) => void held.delete(key),
+        };
+        const rust = markingStorage(plain, 'novajs:save', pilotTexts('novajs:save', plain));
+        expect([rust.commit, rust.replaceKeeping]).toEqual([undefined, undefined]);
+        await storeForSure(rust, new Map([['novajs:save', 'a']]));
+        expect(rustMarkFits(held.get(rustMarkKey('novajs:save')), pilotTexts('novajs:save', plain))).toBeTrue();
     });
 
     it('tells long texts apart that differ in their last unit, or their middle', () => {
