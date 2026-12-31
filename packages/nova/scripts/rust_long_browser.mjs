@@ -29,7 +29,7 @@ const s = await drivenSession(browser, server, { engine: ENGINE === 'ts' ? '' : 
     query: `&twice${DATA ? '' : '&ship=nova:130'}`, worker: await drivenWorker({ first: BIG_GAME.first }) });
 const { page } = s;
 const events = {};
-const pilot = explorer(s);
+const pilot = explorer(s, undefined, Number(SEED));
 
 const mb = bytes => (bytes / 2 ** 20).toFixed(1).padStart(7);
 const heap = async client => {

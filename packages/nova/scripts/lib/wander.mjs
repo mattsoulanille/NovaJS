@@ -12,7 +12,7 @@ const ANSWERS = ['Accept', 'Yes', 'Okay', 'OK', 'Close Channel', 'Done', 'No', '
 const VENUES = /^(MissionBoard-.*|Outfitter|Shipyard|TradeCenter)$/;
 
 /** What a pilot does, one thing at a time. */
-export function explorer(s, note = () => { }) {
+export function explorer(s, note = () => { }, seed = 0) {
     const { page } = s;
     const names = async pattern => (await s.stage(pattern)).map(node => node.name);
     /** Of the player's ship, or undefined while there is none. */
@@ -147,8 +147,9 @@ export function explorer(s, note = () => { }) {
             return { here: graph.currentSystemId, there: [...graph.adjacency.get(graph.currentSystemId) ?? []].map(String) };
         });
         if (!been.includes(here)) { been.push(here); }
-        // (To a new one, or to where it was longest ago.)
-        const to = there.sort((a, b) => been.indexOf(a) - been.indexOf(b) || (a < b ? -1 : 1))[0];
+        // (To a new one, which by the seed, or to where it was longest ago.)
+        const lot = id => [...`${id} ${seed}`].reduce((hash, c) => Math.imul(hash ^ c.charCodeAt(0), 0x1000193) >>> 0, 0x811c9dc5);
+        const to = there.sort((a, b) => been.indexOf(a) - been.indexOf(b) || lot(a) - lot(b))[0];
         await page.evaluate(id => window.novaStarmap.systemGraph.onClickSystem(id, false), to);
         await next();
         await s.press('Escape');
@@ -169,8 +170,8 @@ export function explorer(s, note = () => { }) {
     return { answer, shoot, land, ashore, jump, alive, next };
 }
 
-export async function wander(s, shot, { systems = 4, fight = 6, note = () => { } } = {}) {
-    const { answer, shoot, land, ashore, jump, alive } = explorer(s, note);
+export async function wander(s, shot, { systems = 4, fight = 6, seed = 0, note = () => { } } = {}) {
+    const { answer, shoot, land, ashore, jump, alive } = explorer(s, note, seed);
     for (let i = 0; i < systems; i++) {
         if (i > 0) { await jump(); }
         note(`system ${i + 1}`);

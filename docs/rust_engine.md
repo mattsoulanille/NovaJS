@@ -34,19 +34,22 @@ in Open Pilot there and Import here. After any change to the checkout, build bot
 Played in a browser on the Rust engine, input for input the same as on the standard one,
 with the same pilot at the end: flying, shooting, hails, landing and lift-off, buying
 outfits, trading, taking missions at a mission computer and from a ship in flight,
-launching fighters, boarding and capturing a ship, hiring one, orders to escorts, jumps
-with a fleet, a hypergate and a wormhole, being disabled and destroyed and the new ship
-after it, twice the speed, a page in the background.
+finishing one and being paid, trading the ship for another, launching fighters, boarding
+and capturing a ship, hiring one, orders to escorts, jumps with a fleet, a hypergate and
+a wormhole, being disabled and destroyed and the new ship after it, twice the speed, a
+page in the background.
 
-Also played: a second player on a bad connection (both had the same system all along), and
-connections that break off, also while docking and lifting off (no ship was lost).
+Also played: a second player on a bad connection (both had the same system all along),
+and connections that break off, also while docking and lifting off (no ship was lost).
 
-All of this was with the made-up data of the tests, not with the real game's.
+That was with the made-up data of the tests. On the real game's data, stock and with
+plug-ins, a script has played for some minutes from one system to the next: fights,
+landings, missions taken, outfits, trade, jumps.
 
-**Not covered yet:** the real game's data in a browser; the end of a mission and its pay;
-buying a ship; plundering; bay fighters that come back and refill; cloaks; mining; more than
-two players; long sessions; a graphics card, a phone, Firefox and Safari. Your own game
-files (instead of the server's) are never played on Rust.
+**Not covered yet:** on the real game's data, all that is not named there; plundering;
+bay fighters that come back and refill; cloaks; mining; more than two players; sessions
+of more than an hour; a graphics card, a phone, Firefox and Safari. Your own game files
+(instead of the server's) are never played on Rust.
 
 ### What sends you back to the standard engine
 
@@ -320,12 +323,17 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * One engine kept through many systems: `node scripts/kept_engine_check.mjs`.
 * Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
   into the wrapper, one at a time.
-* Headless: `scripts/rust_driven_browser.mjs trade|travel|fight|wreck|gates|company`: one
+* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|company`: one
   session of the real client, played again on each engine with the player's inputs on the
   same ticks: every checkpoint, every record and the save at the end are compared. An engine
   can be made to refuse or to break down on the way (`rust!no@captureShip`), after which
   everything has to be as if TypeScript had played all along. `company` is a second player
-  with late inputs. How it is made repeatable: `scripts/lib/driven.mjs`.
+  with late inputs. How it is made repeatable: `scripts/lib/driven.mjs`. `wander` finds
+  its own way, so it plays any game (`DATA=<folder>`), for some minutes; its output then
+  belongs outside the repository.
+* `scripts/rust_visits_browser.mjs`: many systems of any game, each in another ship, with all
+  weapons firing, and the refusals counted by reason. `scripts/rust_long_browser.mjs`: one
+  long session, and once a minute what the engine, the worker and the page hold in memory.
 * `scripts/rust_faulty_engine.mjs` makes an engine with a fault that only a comparison
   finds; `FAULTY=<file>` gives it to the two scripts before and after this line.
 * `scripts/rust_costs_browser.mjs`: load time, frames and the worker's time on each engine,

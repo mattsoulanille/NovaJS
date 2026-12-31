@@ -282,7 +282,7 @@ const SCENARIOS = {
      * folder of Nova Files and Plug-ins>, of that one. (Its output then tells of
      * that data: OUT and the output belong outside the repository.) */
     wander: { seed: Number(process.env.SEED ?? 59011), ...BIG_GAME, query: '&twice', play: (s, shot) => wander(s, shot, {
-        systems: Number(process.env.SYSTEMS ?? 4), note: text => console.log(`${s.name}: ${text}`) }) },
+        systems: Number(process.env.SYSTEMS ?? 4), seed: Number(process.env.SEED ?? 59011), note: text => console.log(`${s.name}: ${text}`) }) },
 
     /** Another player in the room, on the standard engine and a bad connection,
      * whose inputs come late: both have the same room at every checkpoint. (On no
