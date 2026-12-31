@@ -2859,6 +2859,101 @@ describe('a socket reconnect mid-game (#354)', () => {
             }, SPEC_MS);
         }
 
+        /** a's prize of the first room, which goes back into one that started
+         * over: as far as the room's answer. */
+        const prizeReturns = async () => {
+            const a = await makePeer('a', 100);
+            const prize = `${SYSTEM}:npc:7`;
+            await addEscort(a, prize, 150);
+            await step(120);
+            const ship = a.world.entities.get(prize)!.components;
+            ship.set(PlayerEscortComponent, {
+                ...ship.get(PlayerEscortComponent)!, provenance: 'captured' });
+            await startOver();
+            await reconnect(a);
+            a.host.step();
+            await until(() => !resyncing(a), 'the room');
+            expect(a.host['reinsertions'].has(prize)).toBeTrue();
+            return { a, prize };
+        };
+        const escortsIn = (world: World | undefined) => [...world!.entities]
+            .filter(([, { components }]) => components.has(PlayerEscortComponent));
+        const dealsIn = (world: World | undefined) => escortsIn(world)
+            .map(([, { components }]) => components.get(PlayerEscortComponent)!.deal);
+
+        for (const shown of [false, true]) for (const how of ['release', 'take out'] as const) {
+            it(`does not ${how} the first prize for a second of its number `
+                + `that has just gone${shown ? ', the first shown' : ''}`, async () => {
+                const { a, prize } = await prizeReturns();
+                await settle();
+                const [[first]] = escortsIn(a.world) as [[string, unknown]];
+                expect(first).not.toBe(prize);
+                expect(a.host['renamed'].has(prize)).toBeTrue();
+                if (shown) {
+                    a.client.snapshot();
+                    expect(a.host['renamed'].has(prize)).toBeFalse();
+                } else {
+                    await addEscort(a, prize, 190, 1);
+                    // (As if captured: no input of a's client named it.)
+                    a.host['renamed'].set(prize, first);
+                    await step(60);
+                    expect(escortsIn(a.world).length).toBe(2);
+                    serverInputs([{ kind: 'removeEntity', uuid: prize }]);
+                    await step(5);
+                }
+                if (how === 'release') {
+                    await a.client.escortAction({ kind: 'releaseEscort', target: prize });
+                } else {
+                    a.client.removeEntity(prize);
+                }
+                await settle();
+                for (const world of [archive.archiveWorld, a.world]) {
+                    expect(escortsIn(world).map(([uuid]) => uuid)).toEqual([first]);
+                }
+            }, SPEC_MS);
+        }
+
+        for (const again of ['none', 'reconnect', 'restart'] as const) for (const when of ['before', 'after'] as const) {
+            it(`keeps an order given ${when} the ships were queued`
+                + (again === 'none' ? '' : ` through a second ${again} before a tick takes them`), async () => {
+                const { a, prize } = await prizeReturns();
+                const sell = () => a.client.escortAction({ kind: 'queueSale', target: prize });
+                if (when === 'before') { await sell(); }
+                for (let i = 0; i < 600 && a.host['queuedReinsertions'].size === 0; i++) {
+                    a.host.step(0); await sleep(1);
+                    if (i % 20 === 19) { a.host.step(); }
+                }
+                if (when === 'after') { await sell(); }
+                expect(a.host['pendingInputs'].map(({ kind }) => kind))
+                    .toEqual(['addEntity', 'addEntity', 'escortAction']);
+                if (again === 'restart') { await startOver(); }
+                if (again !== 'none') { await reconnect(a); }
+                await settle();
+                for (const world of [archive.archiveWorld, a.world]) {
+                    expect(dealsIn(world)).toEqual([{ kind: 'sale' }]);
+                }
+            }, SPEC_MS);
+        }
+
+        it('keeps the order of a sale and its cancelling while the ships load', async () => {
+            const { a, prize } = await prizeReturns();
+            await a.client.escortAction({ kind: 'queueSale', target: prize });
+            for (let i = 0; i < 600 && !a.host['reinsertionInFlight']; i++) {
+                a.host.step(); relay.advanceTicks(1);
+                if (!a.host['reinsertionInFlight']) { await sleep(1); }
+            }
+            expect(a.host['reinsertionInFlight']).toBeTrue();
+            void a.client.escortAction({ kind: 'cancelSale', target: prize });
+            await until(() => !a.host['reinsertionInFlight'], 'loaded');
+            expect(a.host['pendingInputs'].map(input => input.kind === 'escortAction'
+                ? input.action.kind : input.kind))
+                .toEqual(['addEntity', 'addEntity', 'queueSale', 'cancelSale']);
+            await settle();
+            for (const world of [archive.archiveWorld, a.world]) {
+                expect(dealsIn(world)).toEqual([{ kind: 'none' }]);
+            }
+        }, SPEC_MS);
+
         for (const stepping of [false, true]) {
             it('does not return an escort the room had lost before the drop'
                 + (stepping ? ', stepping' : ''), async () => {
