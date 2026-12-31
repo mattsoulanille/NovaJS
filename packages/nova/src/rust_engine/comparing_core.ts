@@ -136,6 +136,10 @@ class StagingForBoth implements CoreStaging {
     offOldClock(...args: Parameters<CoreStaging['offOldClock']>) {
         return this.host.offOldClock(...args);
     }
+
+    decodes(...args: Parameters<CoreStaging['decodes']>) {
+        return this.host.decodes(...args);
+    }
 }
 
 class ComparingCore implements SimulationCore {

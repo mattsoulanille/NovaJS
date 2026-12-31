@@ -20,12 +20,9 @@ import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { fleetAmong } from './captured_fleet.js';
 import { classifyPeerDeparture } from './peer_departure.js';
 import { entityStamps } from './peer_identity.js';
-<<<<<<< HEAD
 import { newHost } from './host_for_specs.js';
-=======
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { InputRecord, SimulationInput } from './simulation_input.js';
->>>>>>> forgejo/rust-main-506
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 
 describe('the fleet among a peer\'s captured entities', () => {
