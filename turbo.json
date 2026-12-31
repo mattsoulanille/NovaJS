@@ -11,9 +11,16 @@
             // settings file affects the build either.
             "inputs": [
                 "$TURBO_DEFAULT$",
-                "!**/*.{ndat,rez,plt}"
+                "!**/*.{ndat,rez,plt}",
+                // The build carries a hash of the Rust engine's sources
+                // (scripts/engine_sources.mjs), but needs no Rust.
+                "$TURBO_ROOT$/rust/Cargo.*",
+                "$TURBO_ROOT$/rust/.cargo/**",
+                "$TURBO_ROOT$/rust/crates/**"
             ],
-            "outputs": ["dist/**"],
+            // dist/rust is build:rust's: a cached build must not bring an
+            // older engine back.
+            "outputs": ["dist/**", "!dist/rust/**"],
             "env": ["NODE_ENV"]
         },
         "build": {
