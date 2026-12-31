@@ -372,11 +372,14 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
   into the wrapper, the comparison and the worker, one at a time, and names the check
   that must notice each.
-* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|company`: one
+* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|rooms|company`: one
   session of the real client, played again on each engine with the player's inputs on the
   same ticks: every checkpoint, every record and the save at the end are compared. An engine
   can be made to refuse or to break down on the way (`rust!no@captureShip`), after which
-  everything has to be as if TypeScript had played all along. `company` is a second player
+  everything has to be as if TypeScript had played all along. The wasm itself can break in
+  any of its exports (`rooms` with `rust!trap@nova:129/load_room`: at a jump's arrival).
+  `cut` loses the connection, `notice` is short, for what the page says to a refusal in
+  the engine's words (`SAYS`). `company` is a second player
   with late inputs. How it is made repeatable: `scripts/lib/driven.mjs`. `wander` finds
   its own way, so it plays any game (`DATA=<folder>`), for some minutes; its output then
   belongs outside the repository.
