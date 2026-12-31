@@ -119,7 +119,7 @@ for (const [what, [input, says]] of Object.entries(dropped)) {
         assert.equal(y.dropped_count(), t === 60 ? 1 : 0, `${what}, tick ${t}`);
         if (rows.length) {
             const [{ why: reason, ...row }] = rows;
-            assert.deepEqual(row, { tick: 60, peer: 'p-ann', seq: 1000, input: 0, kind: what === 'an unknown input' ? 'unknown' : input.kind, uuid: null, because_of: null });
+            assert.deepEqual(row, { tick: 60, peer: 'p-ann', seq: 1000, input: 0, kind: what === 'an unknown input' ? 'unknown' : input.kind, uuid: null, because_of: null, alone: true });
             assert.match(reason, says, what);
         }
         for (const z of [y, twin]) assert.equal(z.step(), 0, why(z));

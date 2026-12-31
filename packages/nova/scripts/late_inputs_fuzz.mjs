@@ -139,6 +139,7 @@ const { ControlledByComponent } = await load('nova_plugin/player/index.js');
 const { makeShip } = await load('nova_plugin/ship/index.js');
 const { makeNpc } = await load('nova_plugin/npc/npc_plugin.js');
 const { hashSimulationState } = await load('nova_plugin/simulation_digest.js');
+const { DeathAIComponent } = await load('nova_plugin/npc/index.js');
 const { completeEntity } = await load('nova_plugin/spawn/index.js');
 const { unwrapRollbackMessage, wrapRollbackMessage } =
     await load('communication/rollback_protocol.js');
@@ -863,6 +864,11 @@ async function runScenario(scenario, { mutate } = {}) {
     async function insert(session, op) {
         const data = await gameData.data.Ship.get(shipIds[op.ship % shipIds.length]);
         const ship = op.npc ? makeNpc(data) : makeShip(data);
+        if (args.cores && !op.npc) {
+            // (No client sends a ship without one that is nobody's, and the
+            // Rust engine takes none.)
+            ship.components.set(DeathAIComponent, undefined);
+        }
         ship.components.set(MultiplayerData, { owner: session.uuid });
         const movement = ship.components.get(MovementStateComponent);
         movement.position = new Position(op.x, op.y);
@@ -1217,13 +1223,14 @@ async function compareCores({ failures, feeds = [] }) {
             { at, uuid: id, together: true, kind: 'message', source: 'server',
                 message: wrapRollbackMessage({ kind: 'desyncDumpRequest' }) });
         next.together = true;
-        const play = makeCore => comparison.playFeed(feed, {
+        const play = ({ makeCore, prepareCore } = {}) => comparison.playFeed(feed, {
             makeWorld: () => makeSystem('nova:128', gameData, 'worker'), gameData,
             states: module.givesStates !== false,
             ...(makeCore ? { makeCore: (world, options) =>
                 makeCore(world, options, gameData) } : {}),
+            ...(prepareCore ? { prepareCore: world => prepareCore(world, gameData) } : {}),
         });
-        const a = await play(), b = await play(module.makeCore);
+        const a = await play(), b = await play(module);
         ticks += a.counts.step ?? 0;
         frames += a.counts.frame ?? 0;
         events += a.counts.event ?? 0;

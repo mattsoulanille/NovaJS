@@ -29,9 +29,12 @@
 //!                                      cannot follow. None of the call is applied
 //!   check_player_records(t) -> 0 / 1   whether they would say so, changing nothing: asked before
 //!                                      apply_input_buffer, the state stays as it was
+//!   set_records(ptr, len) -> 0 / 1     the next tick's player records, a JSON list, in the place of the log's (a room that is played live: no
+//!                                      load_inputs needed)
+//!   apply_as_ts() -> 0 / 1             applies them, or changes nothing: 1 also where an input is to be dropped that TypeScript takes
 //!   dropped_count() -> u32             how many inputs the last apply_recorded or apply_player_records
 //!                                      dropped, as every peer does (the call returned 0, and the room goes on)
-//!   dropped() -> ptr, last_len()       them, as JSON: [{tick, peer, seq, input, kind, uuid, because_of, why}]
+//!   dropped() -> ptr, last_len()       them, as JSON: [{tick, peer, seq, input, kind, uuid, because_of, why, alone}]
 //!                                      (sim::systems::player::input::Dropped). Not what TS only passes over: a removeEntity of what
 //!                                      is not its sender's, and what only the relay may set
 //!   step() -> 0 / 1                    one tick, done whole or not at all (sim::try_step).
@@ -62,7 +65,7 @@
 //!   bridge_events_after(tick) -> 0 / 1 collect events, but none of that tick or before; restore drops what waits of later ticks than its own
 //!   bridge_events(on) -> 0 / 1         collect them or not
 //!   died() -> ptr, last_len()          who died in the last tick, each time it is played: JSON, a list of uuids
-//!   stamps_of(ptr, len), stamped_with(ptr, len), encoded_entity(ptr, len), entity_count(), hashes(), time_now(), displayed()
+//!   stamps_of(ptr, len), stamped_with(ptr, len), encoded_entity(ptr, len), entity_count(), hashes(), time_now(), displayed(), answers()
 //!                                      what the host asks of the state between two ticks (sim::lookups), as JSON; also after a refused one
 //!   (feature raw_step only, for benchmarks:)
 //!   raw_steps(on), step_raw() -> 0 / 1 the bare step: a void tick stays half done
@@ -97,7 +100,7 @@
 //! |---|---|---|---|
 //! | `alloc` | nothing yet | the caller's | their `dealloc`, with the same length; `add_data_file` takes both of its own over |
 //! | `last_str` | why a call was refused, or a text of the next row | `LAST` | the next call that is refused or gives such a text |
-//! | `trace_line`, `digest_line`, `state_text`, `state_by_name`, `in_use`, `list_forms`, `dropped`, `bridge_components`, `died`, `stamps_of`, `stamped_with`, `encoded_entity`, `hashes`, `time_now`, `displayed` | the text, made whole by the call (names of the room are copied into it) | `LAST` | as above |
+//! | `trace_line`, `digest_line`, `state_text`, `state_by_name`, `in_use`, `list_forms`, `dropped`, `bridge_components`, `died`, `stamps_of`, `stamped_with`, `encoded_entity`, `answers`, `hashes`, `time_now`, `displayed` | the text, made whole by the call (names of the room are copied into it) | `LAST` | as above |
 //! | `input_buffer` | 4 bytes an input ship, for the caller to write | `Engine::input_buf` | the next room (`load_bundle`, `load_room`, and those that derive the hulls) that is taken; it never grows |
 //! | `display_state` | f64s, numbers only: no name | `Engine::display` | the next `display_state`, or room that is taken |
 //! | `bridge_encode` | 8 u32: four addresses with their lengths | `display_bridge::State::out` | the next `bridge_encode`; it lies at one place for good |
@@ -432,6 +435,51 @@ pub extern "C" fn apply_player_records(t: u32) -> u32 {
         let log = e.log.as_ref().ok_or("no inputs loaded")?;
         e.dropped.clear();
         e.dropped = log.apply_records(&mut e.scene.world, &e.scene.data, t as usize)?;
+        e.applied = true;
+        Ok(())
+    })
+}
+
+/// The players' records of the next tick, a JSON list, in the place of what the log has for it. Each names it as its `tick`, counted
+/// from the room's start as in a log. Only of the next: so whatever was made with the old ones lies on a way that the room has left, and no
+/// snapshot that `restore` or `forget_unused` still take was.
+#[no_mangle]
+pub unsafe extern "C" fn set_records(ptr: *const u8, len: usize) -> u32 {
+    let text = str_arg(ptr, len);
+    code(|e| {
+        if e.applied {
+            return Err("records between a tick's inputs and its step".into());
+        }
+        let t = (e.scene.world.time.frame - e.began) as usize;
+        e.log.get_or_insert_default().set_tick(text?, t, &mut e.scene.data)
+    })
+}
+
+/// Applies the next tick's records as TypeScript does, or not at all: 1 also if an input has to be dropped that TypeScript
+/// takes. The world is as it was before them then. (Those that TypeScript drops too are in `dropped`.)
+#[no_mangle]
+pub extern "C" fn apply_as_ts() -> u32 {
+    code(|e| {
+        if e.applied {
+            return Err("a tick's inputs were applied already".into());
+        }
+        e.keep();
+        let t = (e.scene.world.time.frame - e.began) as usize;
+        let events = e.scene.world.outbox.out.len();
+        e.dropped.clear();
+        let Some(log) = e.log.as_ref() else { return Ok(()) };
+        let dropped = log.apply_records(&mut e.scene.world, &e.scene.data, t)?;
+        if let Some(d) = dropped.iter().find(|d| d.alone) {
+            let before = match e.before {
+                Before::Slot(s) => e.snaps[s].as_ref(),
+                Before::Own => e.own.as_ref(),
+                Before::Nowhere => None,
+            }.ok_or("no way back (raw_steps)")?;
+            e.scene.world.restore_from(before);
+            e.scene.world.outbox.out.truncate(events);
+            return Err(format!("{}: {}", d.kind, d.why));
+        }
+        e.dropped = dropped;
         e.applied = true;
         Ok(())
     })

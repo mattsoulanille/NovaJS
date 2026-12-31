@@ -102,6 +102,12 @@ pub extern "C" fn entity_count() -> u32 {
     with_or(0, |e| sim::lookups::entity_count(&e.scene.world, &e.scene.data) as u32)
 }
 
+/// All that the host may ask of the entities, to be kept outside: `[[uuid, stamps, entity or null], ..]`.
+#[no_mangle]
+pub extern "C" fn answers() -> *const u8 {
+    answer(|w, data| Ok(sim::lookups::answers(w, data)))
+}
+
 /// The digest in its parts: `{tick, hash, entities, resources}`.
 #[no_mangle]
 pub extern "C" fn hashes() -> *const u8 {

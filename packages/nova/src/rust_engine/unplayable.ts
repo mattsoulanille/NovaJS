@@ -37,16 +37,18 @@ interface Tables {
 }
 
 /** Words that are not ours (the engine's, a plug-in's name): one line, and not all of a long one. */
-function briefly(words: string): string {
+export function briefly(words: string): string {
     const line = words.replace(/\s+/g, ' ').trim();
     return line.length > MAX_WORDS ? line.slice(0, MAX_WORDS - 1) + '…' : line;
 }
 const MAX_WORDS = 160;
 
-/** Why, in a sentence for the player. */
-function inPlainWords(why: string, { gameData }: Tables): string {
+/** Why the engine says no, in a sentence for the player. `nameOf`: what a wëap is called.
+ * `rarely`: how one begins that has no words of its own here. */
+export function inPlainWords(why: string, nameOf: (weapon: string) => string | undefined,
+    rarely = 'This game\'s data has something that the Rust engine does not take'): string {
     const weapon = (id: string) => {
-        const name = briefly(gameData.Weapon[id]?.name ?? '');
+        const name = briefly(nameOf(id) ?? '');
         return name ? `the weapon "${name}" (${id})` : `the weapon ${id}`;
     };
     const fighter = /wëap (.+) submunitions into a bay/.exec(why);
@@ -62,7 +64,7 @@ function inPlainWords(why: string, { gameData }: Tables): string {
         return 'The Rust engine was made for another version of this game (its systems are others)';
     }
     // Rarer ones, limits against broken data.
-    return `This game's data has something that the Rust engine does not take (${briefly(why)})`;
+    return `${rarely} (${briefly(why)})`;
 }
 
 /** An empty system where `ships` may appear, and a person who gives `outfits`. */
@@ -155,6 +157,7 @@ function withBareHulls(tables: Tables): Tables {
  */
 export function whatRustCannotPlay(engine: EngineLoader, tables: Uint8Array): string | undefined {
     const read = JSON.parse(new TextDecoder().decode(tables)) as Tables;
+    const nameOf = (id: string) => read.gameData.Weapon[id]?.name;
     /** What it says, or undefined if it takes it. A broken one is told as it is. */
     const refusal = (load: () => void): string | undefined => {
         try {
@@ -170,7 +173,7 @@ export function whatRustCannotPlay(engine: EngineLoader, tables: Uint8Array): st
     const ask = () => {
         const refused = refusal(() => engine.loadTables(tables));
         if (refused !== undefined) {
-            return inPlainWords(refused, read);
+            return inPlainWords(refused, nameOf);
         }
         let changed = false;
         const loadChanged = (others: Tables) => {
@@ -183,7 +186,7 @@ export function whatRustCannotPlay(engine: EngineLoader, tables: Uint8Array): st
         if (changed) {
             engine.loadTables(tables);
         }
-        return why === undefined ? undefined : inPlainWords(why, read);
+        return why === undefined ? undefined : inPlainWords(why, nameOf);
     };
     try {
         return ask();

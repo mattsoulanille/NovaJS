@@ -93,6 +93,8 @@ pub struct Dropped {
     /// The refused ship of its pilot, brought by the same record, that it was for.
     pub because_of: Option<String>,
     pub why: String,
+    /// TypeScript does not drop it: from here on this room is another than TypeScript's.
+    pub alone: bool,
 }
 
 /// A JSON list of them.
@@ -530,8 +532,8 @@ pub fn keys_of(w: &World, data: &Data, peer: &str) -> Value {
 }
 
 fn apply_one(w: &mut World, data: &Data, tick: u64, r: &Record, h: &Held, without: Option<Option<Uuid>>, refused: &mut Option<String>, went: &mut turned_away::Went, dropped: &mut Vec<Dropped>) -> Done {
-    let mut drop = |h: &Held, kind, uuid, because_of, why| dropped.push(Dropped { tick, peer: r.peer.clone(), seq: r.seq,
-        input: h.at, kind, uuid, because_of, why });
+    let mut drop = |h: &Held, kind, uuid, because_of, why, alone| dropped.push(Dropped { tick, peer: r.peer.clone(), seq: r.seq,
+        input: h.at, kind, uuid, because_of, why, alone });
     let input = match &h.input {
         Ok(input) => input,
         Err(Refusal { uuid, why, brings }) => {
@@ -542,14 +544,16 @@ fn apply_one(w: &mut World, data: &Data, tick: u64, r: &Record, h: &Held, withou
             if own {
                 *refused = uuid.clone().or(Some(String::new()));
             }
-            drop(h, h.kind, uuid.clone(), because_of, why.clone());
+            // (A ship that TS does not let in either: nobody misses it.)
+            let alone = brings.is_empty() || let_in().next().is_some();
+            drop(h, h.kind, uuid.clone(), because_of, why.clone(), alone);
             return Done::Dropped;
         }
     };
     // TS's own rule comes first: whom it does not let in it drops alone.
     if let Input::AddEntity(a) = input {
         if let Some(why) = world_input::insert_refusal(w, data, r.from, a) {
-            drop(h, h.kind, Some(data.format_uuid(a.uuid)), None, why);
+            drop(h, h.kind, Some(data.format_uuid(a.uuid)), None, why, false);
             return Done::Dropped;
         }
         if a.is_pilots() {
@@ -569,11 +573,12 @@ fn apply_one(w: &mut World, data: &Data, tick: u64, r: &Record, h: &Held, withou
             if a.is_pilots() { *refused = uuid.clone(); } else { because_of = refused.clone(); }
             went.away.push(a.uuid);
         }
-        drop(h, h.kind, uuid, because_of, why);
+        let alone = !matches!(input, Input::AddEntity(a) if a.is_undecoded());
+        drop(h, h.kind, uuid, because_of, why, alone);
         return Done::Dropped;
     }
     if let (true, Some(ship)) = (input.is_ships(), &*refused) {
-        drop(h, h.kind, None, Some(ship.clone()), format!("its pilot's ship {} is refused", ship));
+        drop(h, h.kind, None, Some(ship.clone()), format!("its pilot's ship {} is refused", ship), true);
         return Done::Dropped;
     }
     let gone = match input {
@@ -587,15 +592,15 @@ fn apply_one(w: &mut World, data: &Data, tick: u64, r: &Record, h: &Held, withou
         went.away.extend(ship);
         let away = data.format_uuid(away);
         let why = format!("{} it is for is turned away", away);
-        drop(h, h.kind, ship.map(|s| data.format_uuid(s)), Some(away), why);
+        drop(h, h.kind, ship.map(|s| data.format_uuid(s)), Some(away), why, true);
         return Done::Dropped;
     }
     let (barred, whys): (Vec<usize>, Vec<String>) = barred.into_iter().unzip();
     for (k, why) in barred.iter().zip(whys) {
-        drop(h, "missionShip", Some(data.format_uuid(accepted[*k].uuid)), None, why);
+        drop(h, "missionShip", Some(data.format_uuid(accepted[*k].uuid)), None, why, false);
     }
     for ship in undecoded(w, input) {
-        drop(h, "missionShip", Some(data.format_uuid(ship)), None, "its entity does not decode".into());
+        drop(h, "missionShip", Some(data.format_uuid(ship)), None, "its entity does not decode".into(), false);
     }
     match input {
         Input::AddEntity(a) => {
