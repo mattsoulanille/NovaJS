@@ -1,0 +1,57 @@
+import type { InputRecord } from "../communication/simulation_input.js";
+
+/**
+ * The records by tick, for an engine that takes them as text and gives none
+ * back. What it has is what the standard core's RollbackSimulation has after
+ * the same calls (rollback_plugin.ts), to the very arrays: the host tells
+ * records apart by identity (SimulationTimeline.getInputs).
+ *
+ * Whoever drives the engine says here what the ring did: `ringFrom` after a
+ * step, a rollback and a fast forward (the host looks only then; not if no tick
+ * was played, for then no state was kept), `rewoundTo` after going back for
+ * good, `clear` when the room starts over from its genesis or from a baseline.
+ */
+export class TickInputs {
+    private readonly byTick = new Map<number, InputRecord[]>();
+
+    get(tick: number): InputRecord[] | undefined {
+        return this.byTick.get(tick);
+    }
+
+    set(tick: number, records: InputRecord[]) {
+        this.byTick.set(tick, records);
+    }
+
+    /**
+     * The records of the ticks after `present`, the last one played: a list
+     * for each tick that has one (it may be empty, when what was there was
+     * taken out), in the order of the ticks, whatever order they came in.
+     */
+    futureInputs(present: number): InputRecord[][] {
+        return [...this.byTick].filter(([tick]) => tick > present)
+            .sort(([a], [b]) => a - b).map(([, records]) => records);
+    }
+
+    /** States were kept, and the oldest there is now is `earliest`'s: nothing
+     * goes back to before it, so its records are never played again. */
+    ringFrom(earliest: number) {
+        this.forget(tick => tick <= earliest);
+    }
+
+    /** The room is at `tick` and stays: what was to come is discarded. */
+    rewoundTo(tick: number) {
+        this.forget(later => later > tick);
+    }
+
+    clear() {
+        this.byTick.clear();
+    }
+
+    private forget(gone: (tick: number) => boolean) {
+        for (const tick of this.byTick.keys()) {
+            if (gone(tick)) {
+                this.byTick.delete(tick);
+            }
+        }
+    }
+}

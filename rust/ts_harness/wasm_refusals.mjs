@@ -499,8 +499,8 @@ if (x.bridge_encode) {
     const uuids = [...bundle.matchAll(/"uuid":"([^"\\]*)"/g)].map(m => m[1]).filter(u => JSON.stringify(line).includes(JSON.stringify(u)));
     assert.ok(uuids.length > 5, `${uuids.length} uuids`);
     assert.deepEqual(uuids.filter(u => !said60.has(u)), [], 'uuids that the display was not told');
-    // (One word of the display's own.)
-    const known = JSON.stringify(line) + bundle + inputs + 'passingThrough';
+    // (Two words of the display's own, and the ship's name of the scene, `  New\u202e Name `, as it is taken in.)
+    const known = JSON.stringify(line) + bundle + inputs + 'passingThrough observed New Name';
     assert.deepEqual(sent.filter(s => !known.includes(JSON.stringify(s).slice(1, -1)) && !/^(npc|bay):/.test(s)), [], 'strings of nobody');
     for (const load of [[['load_bundle', bundle]], [['load_tables', tables], ['load_room', itsRoom]], [['load_room', itsRoom]]]) {
         for (const [call, text] of [...load, ['load_inputs', inputs]]) assert.equal(pass(y, call, enc.encode(text)), 0, why(y));
