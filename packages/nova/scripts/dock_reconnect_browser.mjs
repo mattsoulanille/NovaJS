@@ -64,7 +64,7 @@ try {
         const mine = await fleet(a, id), other = await fleet(b, id); const st = await a.page.evaluate(() => window.novaSim.status());
         const ok = mine.length === want && other.length === want && !st.resyncFailed && !st.desyncCount;
         const engines = await Promise.all([a, b].map(p => p.page.evaluate(() => document.getElementById('nova-engine-label')?.textContent)));
-        if (engines.some(engine => engine !== (ENGINE && LABELS[ENGINE]))) { bad.push('engine'); console.log(`FAIL ${what}: played on ${engines.map(engine => engine ?? 'the standard engine')}, not on ${ENGINE ?? 'that'}`); }
+        if (engines.some(engine => engine !== LABELS[ENGINE])) { bad.push('engine'); console.log(`FAIL ${what}: played on ${engines.map(engine => engine ?? 'the standard engine')}, not on ${ENGINE ?? 'that'}`); }
         console.log(`${ok ? 'PASS' : 'FAIL'} ${what}: a sees ${mine.length}, b sees ${other.length}, want ${want}, state ${await kind(a)}, refused ${st.rollbackEvents.inputRefused ?? 0}, reenter ${st.rollbackEvents.reenter ?? 0}, desyncs ${st.desyncCount}`);
         if (!ok) bad.push(what); await a.page.screenshot({ path: path.join(OUT, `${what.replace(/\W+/g, '_')}.png`) }); };
     await check('start', 1);
