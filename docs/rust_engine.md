@@ -52,7 +52,7 @@ files (instead of the server's) are never played on Rust.
 
 Something that the Rust engine does not know, a fault in it, or a page that cannot have
 it at all. **The game goes on by itself, with the same ship, cargo, credits, missions
-and escorts.** The picture stands still for a moment (about a fifth of a second here),
+and escorts.** The picture stands still for a moment (0.1 to 0.7 seconds here, on a busy computer),
 the label changes to "Standard engine (why?)", and a box says the reason:
 
 > The Rust engine can't play this: ... You are now on the standard engine. Nothing was lost.
