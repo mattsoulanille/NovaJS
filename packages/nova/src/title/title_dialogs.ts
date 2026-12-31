@@ -662,12 +662,17 @@ export function showOpenPilotDialog(entries: PilotEntry[],
                 listCopies(entry, Array.from({ length: entry.rustCopies },
                     () => ({ key: '', label: 'Bring back...' })));
                 actions.rustCopies(entry.id).then(choices => {
-                    if (copiesOf === mine && choices.length > 0) {
+                    if (copiesOf !== mine) { return; }
+                    if (choices.length > 0) {
                         listCopies(entry, choices, onBringBack);
+                    } else {
+                        // Another tab has deleted them.
+                        copies.style.display = 'none';
                     }
                 }, e => {
                     console.warn('Copies not read:', e);
                     if (copiesOf === mine) {
+                        copies.style.display = 'none';
                         status.textContent = `The copies of ${entry.name} from `
                             + 'before the Rust engine could not be read.';
                     }

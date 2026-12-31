@@ -164,6 +164,16 @@ export function isSideKey(key: string): boolean {
     return /:(backup|undecodable):/.test(key);
 }
 
+/**
+ * The number that a side record is named with (what follows its prefix), if a
+ * new one can be numbered above it: a whole one, not past the last time that a
+ * date can have. Undefined for anything else, which is no name of ours.
+ */
+export function sideNumber(name: string): number | undefined {
+    const number = /^[1-9]\d*$/.test(name) ? Number(name) : NaN;
+    return number < 8.64e15 ? number : undefined;
+}
+
 /** The save key whose family `key` belongs to, or undefined. */
 export function pilotFamilyOf(key: string): string | undefined {
     return /^(novajs:save(?::pilot-[^:]+)?)(?::|$)/.exec(key)?.[1];
@@ -546,7 +556,7 @@ export class PilotStore implements KeyValueStorage {
         }
         for (const [key, seq] of contents.side) {
             this.side.set(key, seq);
-            this.lastSeq = Math.max(this.lastSeq, seq);
+            this.lastSeq = Math.max(this.lastSeq, sideNumber(String(seq)) ?? 0);
         }
         if (report) {
             for (const { key, movedTo } of contents.unreadable) {
@@ -1054,7 +1064,7 @@ export class PilotStore implements KeyValueStorage {
             if (!numbered) {
                 return { key: prefix, seq: now };
             }
-            const seq = there.map(key => Number(key.slice(prefix.length)))
+            const seq = there.map(key => sideNumber(key.slice(prefix.length)) ?? 0)
                 .reduce((most, n) => n >= most ? n + 1 : most, now);
             return { key: `${prefix}${seq}`, seq };
         };

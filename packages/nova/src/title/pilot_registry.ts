@@ -28,7 +28,7 @@
 
 import { isLeft } from 'fp-ts/lib/Either.js';
 import * as t from 'io-ts';
-import { discoveryKeyFor } from '../nova_plugin/player/index.js';
+import { discoveryKeyFor, isReadableDiscovery } from '../nova_plugin/player/index.js';
 import {
     decodeSave, encodeSave, getActiveSaveKey, quarantineKeyFor, RawSaveEnvelope, SAVE_KEY,
     setActiveSaveKey,
@@ -1376,6 +1376,9 @@ export function importPilot(text: string, storage?: PrefsStorage):
     }
     if ((parsed as { format?: unknown } | null)?.format === COPY_FORMAT) {
         const copy = readRustCopy(text);
+        if (copy && copy.save === null && copy.history === null && copy.discovery === null) {
+            return { ok: false, reason: 'That file is a copy from before the Rust engine, but has no game in it.' };
+        }
         return copy ? bringBackRustCopy(copy, storage)
             : { ok: false, reason: 'That file is a copy from before the Rust engine, in a form this build cannot read.' };
     }
@@ -1457,12 +1460,23 @@ export function bringBackRustCopy(copy: RustCopy, storage?: PrefsStorage,
     if (save === undefined) {
         return { ok: false, reason: 'The saved game in that copy could not be read.' };
     }
+    let discovery = copy.discovery ?? undefined;
+    if (discovery !== undefined && !isReadableDiscovery(discovery)) {
+        // As with a history. (The save has what was discovered, too.)
+        console.warn('The copy had an unreadable discovery record; going on without it.');
+        discovery = undefined;
+    }
+    // (A copy of a pilot that has never flown has none of the three.)
+    if ((copy.history !== null || copy.discovery !== null) && save === null
+        && discovery === undefined && !decodeHistoryValue(history)) {
+        return { ok: false, reason: 'Nothing in that copy could be read.' };
+    }
     const result = addPilotFromFile(JSON.parse(JSON.stringify({
         format: PILOT_FILE_FORMAT, version: PILOT_FILE_VERSION,
         name: rustCopyName(record?.name ?? 'Pilot', copy.at),
         ...(record ? recordPrefs(record) : {}),
         save, ...(history === null ? {} : { history: history ?? 'unreadable' }),
-    })), storage, 'copy', copy.discovery ?? undefined);
+    })), storage, 'copy', discovery);
     if (result.ok) {
         // Or opening it at its last departure would go back past the copy.
         anchorRestoredSave(result.pilot.saveKey, storage, at, BEFORE_RUST_LABEL);

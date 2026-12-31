@@ -44,7 +44,7 @@
  */
 import { BUILD_VERSION } from '../common/generated_build_version.js';
 import type { PilotRecord } from '../title/pilot_registry.js';
-import { isQuotaError, PilotStore, storageFullReason } from './pilot_store.js';
+import { isQuotaError, PilotStore, sideNumber, storageFullReason } from './pilot_store.js';
 import {
     PILOT_TEXT_NAMES, PILOT_TEXTS, pilotTexts, PilotTexts, rustMark, rustMarkFits, rustMarkKey,
 } from './rust_mark.js';
@@ -58,6 +58,8 @@ export const COPY_TIMEOUT_MS = 15_000;
 /** How long another tab may be in the middle of saving the pilot. */
 export const COPY_SETTLE_MS = 2_000;
 const COPY_SETTLE_POLL_MS = 50;
+/** How often a copy is made again that another tab has removed. */
+const MAX_TRIES = 20;
 
 /** One copy, as it is stored. */
 export interface RustCopy extends PilotTexts {
@@ -90,7 +92,8 @@ export function firstRustCopyKey(saveKey: string): string {
  * reading them. */
 export function countRustCopies(store: PilotStore, saveKey: string): number {
     const first = firstRustCopyKey(saveKey), keys = store.sideKeys();
-    return Number(keys.includes(first)) + Number(keys.some(key => key.startsWith(`${first}:`)));
+    return Number(keys.includes(first)) + Number(keys.some(key => key.startsWith(`${first}:`)
+        && sideNumber(key.slice(first.length + 1)) !== undefined));
 }
 
 /** The latest copies in the database, the newest first: one, or what a closed
@@ -98,8 +101,10 @@ export function countRustCopies(store: PilotStore, saveKey: string): number {
 async function latestCopies(store: PilotStore, saveKey: string) {
     const prefix = `${firstRustCopyKey(saveKey)}:`;
     return [...await store.readUnder(prefix)]
-        .map(([key, text]) => ({ key, text, number: Number(key.slice(prefix.length)), copy: readRustCopy(text) }))
-        .filter(({ number }) => number > 0)
+        .flatMap(([key, text]) => {
+            const number = sideNumber(key.slice(prefix.length));
+            return number === undefined ? [] : [{ key, text, number, copy: readRustCopy(text) }];
+        })
         .sort((a, b) => b.number - a.number);
 }
 
@@ -132,7 +137,8 @@ export function readRustCopy(text: string | undefined): RustCopy | undefined {
     } catch {
         return undefined;
     }
-    return copy?.format === COPY_FORMAT && copy.version === COPY_VERSION && typeof copy.at === 'number'
+    return copy?.format === COPY_FORMAT && copy.version === COPY_VERSION
+        && typeof copy.at === 'number' && !Number.isNaN(new Date(copy.at).getTime())
         && PILOT_TEXT_NAMES.every(name => copy[name] === null || typeof copy[name] === 'string')
         ? copy as RustCopy : undefined;
 }
@@ -213,7 +219,11 @@ async function secure(store: PilotStore, saveKey: string, options: CopyOptions, 
     let checked = whole?.key;
     if (!rustMarkFits(mark, texts) && !sameTexts(whole?.copy ?? firstCopy, texts)) {
         // (Undefined: again, under the next name.)
-        for (checked = undefined; checked === undefined; signal.throwIfAborted()) {
+        checked = undefined;
+        for (let tries = 0; checked === undefined; signal.throwIfAborted()) {
+            if (tries++ === MAX_TRIES) {
+                throw new NoRustCopyError('each new copy was gone again at once; it may be open in another tab');
+            }
             checked = await add(store, `${firstKey}:`, true, text, signal);
         }
     }
