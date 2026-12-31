@@ -12,6 +12,7 @@
 "ai_types": [665,758],
 "arrive_arsenal": [122],
 "arrive_bomb": [591],
+"arrive_own_home": [10],
 "arrive_past": [62],
 "arrive_press": [14],
 "beam_subs": [146],

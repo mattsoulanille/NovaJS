@@ -93,7 +93,7 @@ pub(super) fn sender_refusal(data: &Data, from: From, a: &Arrival) -> Option<Str
 /// The one test of all that could: `removeEntity`, an accept with the fate "replace", the host's `addEntity`.
 pub fn not_of_the_system(data: &Data, uuid: Uuid, what: &str) -> Result<(), String> {
     match data.player.fixtures.contains(&uuid) {
-        true => Err(format!("unsupported in the player stage: {what} of {:?}, a part of the system", data.format_uuid(uuid))),
+        true => Err(format!("unsupported in the player stage: {what} of {:?}{PART_OF_THE_SYSTEM}", data.format_uuid(uuid))),
         false => Ok(()),
     }
 }
@@ -102,6 +102,7 @@ pub fn not_of_the_system(data: &Data, uuid: Uuid, what: &str) -> Result<(), Stri
 fn is_singleton(data: &Data, uuid: Uuid) -> bool {
     data.format_uuid(uuid) == "singleton"
 }
+pub(super) const PART_OF_THE_SYSTEM: &str = ", a part of the system";
 const NAMES_SINGLETON: &str = "names the singleton";
 const HELD: &str = "the uuid is held by an entity this peer does not own";
 

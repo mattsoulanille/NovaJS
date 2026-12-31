@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { oneNaN } from './compare_traces.mjs';
-import { isOfTs, refusedAlone } from './refused_alone.mjs';
+import { isOfTs, notAsTsSays, refusedAlone } from './refused_alone.mjs';
 const args = process.argv.slice(2), option = (n, or) => { const i = args.indexOf(n); return i < 0 ? or : args.splice(i, 2)[1]; };
 const SEED = option('--seed', '1'), JOIN = option('--joiners'), QUICK = args.includes('--quick') && !!args.splice(args.indexOf('--quick'), 1), [NATIVE, WASM, DIR, SCENE] = args, tool = f => path.join(import.meta.dirname, f);
 fs.mkdirSync(DIR, { recursive: true });
@@ -35,6 +35,7 @@ async function alike(scene, dir) {
         fs.writeFileSync(file, text.replace(/^\{/, () => `{"dropped":${JSON.stringify(rows)},`));
         if (rows.every(d => d.ts)) { await node('record_inputs.mjs', file, f('inputs.json')); break; }
     }
+    for (const w of notAsTsSays(lines(f('dropped.jsonl')).map(l => JSON.parse(l)), lines(f('ts_drops.jsonl')).map(l => JSON.parse(l)))) bad(`whose refusal (${dir})`, w);
     const [a, b] = [lines(f('ts_digest.jsonl')), lines(f('rust_digest.jsonl'))].map(l => l.map(x => { const o = JSON.parse(x); return o.hash ?? x; }));
     const k = a.findIndex((h, i) => h !== b[i]);
     out.ticks = (out.ticks ?? 0) + a.length - 1;

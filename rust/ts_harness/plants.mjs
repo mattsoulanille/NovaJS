@@ -59,7 +59,8 @@ const TOLD = at => ['told', at];
 // A display that hears nothing between two ticks of the scene, and one that has been told as many strings as it may (display_gap.mjs, display_many_strings.mjs).
 const GAP = at => ['gap', at], MANY = scene => ['many', scene];
 // A random room of what real clients send, in which the engine may refuse nothing alone (many_check.mjs). Caught only by the name of the refusal.
-const CLIENTS = seed => ['clients', String(seed)];
+// With options of many_pilots.mjs, a room of what they don't: caught only where the engine calls a refusal its own, or TS's, and TS says otherwise.
+const CLIENTS = (seed, ...options) => ['clients', [seed, ...options].join(' ')];
 const BRIDGE = t => ['bridge', t];
 // Each frame of the scene, its events and what the host asks, against TS (bench/bridge/check.mjs): with a rollback before each, and with frames that skip ticks.
 const FRAMES = scene => ['frames', scene];
@@ -345,7 +346,7 @@ const PLANTS = [
         SCENE(scene), { of, does }]),
     // An input that comes to nothing (small_room.mjs through replay_rooms.mjs): 256 to 258 without a row.
     [256, 'a turret order is lost, and said to be applied', 'sim/src/systems/player/input.rs', '    let From::Peer(peer) = r.from else {', '    if crate::plant(256) && matches!(input, Input::SetTurretAim(false)) || crate::plant(257) && matches!(input, Input::Control(e) if e.iter().all(|e| ACTIONS[e.0.trailing_zeros() as usize] == "map")) {\n        return Done::Applied;\n    }\n'
-        + '    if crate::plant(258) && matches!(input, Input::SetTurretAim(false)) {\n        return Done::Nobody;\n    }\n    if crate::plant(259) && matches!(input, Input::SetTurretAim(false)) {\n        drop(h, h.kind, None, None, "planted".into());\n        return Done::Dropped;\n    }\n    let From::Peer(peer) = r.from else {', ROOM],
+        + '    if crate::plant(258) && matches!(input, Input::SetTurretAim(false)) {\n        return Done::Nobody;\n    }\n    if crate::plant(259) && matches!(input, Input::SetTurretAim(false)) {\n        drop(h, h.kind, None, None, "planted".into(), true);\n        return Done::Dropped;\n    }\n    let From::Peer(peer) = r.from else {', ROOM],
     [257, 'so is a key that does nothing here', , , , ROOM],
     [258, 'or it is said to be nobody\'s', , , , ROOM],
     [259, 'or it is dropped, with a row, where TS takes it', , , , ROOM],
@@ -783,7 +784,7 @@ const PLANTS = [
     [647, `a stellar without PlanetData is loaded, and the step stops at it`, 'sim/src/systems/travel.rs', `    if g.planet.is_some() && g.planet_data.is_none() {\n        return Err(`, `    if g.planet.is_some() && g.planet_data.is_none() && !crate::plant(647) {\n        return Err(`, REFUSED('a_thing_without_what_it_is_made_with')],
     [648, `a rock without its picture is loaded, and has it in the digest`, 'sim/src/systems/travel.rs', `&& !comps.contains_key("AnimationComponent") {`, `&& !comps.contains_key("AnimationComponent") && !crate::plant(648) {`, REFUSED('a_thing_without_what_it_is_made_with')],
     [649, `a ship that comes in the middle of its burn flies by another speed`, 'sim/src/systems/travel.rs', `                mp.max_velocity = JUMP_BASE_SPEED;`, `                mp.max_velocity = if crate::plant(649) { 1400.0 } else { JUMP_BASE_SPEED };`, DERIVE('arrive_mid_burn')],
-    [650, `a jump that ends in the first step here costs nothing`, 'sim/src/systems/travel.rs', `f.current - crate::systems::player::nav::FUEL_PER_JUMP);`, `f.current - if crate::plant(650) { 0.0 } else { crate::systems::player::nav::FUEL_PER_JUMP });`, DERIVE('arrive_mid_burn')],
+    [650, `a jump that ends in the first step here costs nothing: what is told of the ship that goes says so`, 'sim/src/systems/travel.rs', `f.current - crate::systems::player::nav::FUEL_PER_JUMP);`, `f.current - if crate::plant(650) { 0.0 } else { crate::systems::player::nav::FUEL_PER_JUMP });`, FRAMES('arrive_mid_burn')],
     [651, `a gun that fires in the ship's first step notes another time`, 'sim/src/systems/weapons.rs', `                wl[k].last_shot = Some(shot);`, `                if crate::plant(651) { wl[k].last_fired -= 1.0; }\n                wl[k].last_shot = Some(shot);`, DERIVE('arrive_mid_burn')],
     [652, `a beam without width meets all that its circle holds and SAT calls touching`, 'sim/src/collision/find.rs', `            HullShape::Beam { .. } | HullShape::Square { .. } if !matches!(`, `            HullShape::Beam { .. } | HullShape::Square { .. } if !crate::plant(652) && !matches!(`, UNIT('a_circle_straight_beside_a_beam_without_width')],
     [653, `a number may be too small: a ship that has braked keeps its room from being loaded`, 'sim/src/intake.rs', `if !(x <= MAX_NUMBER) {`, `if !(x <= MAX_NUMBER) || crate::plant(653) && x > 0.0 && x < 1e-60 {`, SCENE('least_speed')],
@@ -822,7 +823,8 @@ const PLANTS = [
     [686, `the id of a wëap that the data lack is freed while a ship has it`, 'sim/src/unused.rs', `        m.add(&data.weapon_state_statics[s]);\n    }\n    for p in`, `        if !crate::plant(686) { m.add(&data.weapon_state_statics[s]); }\n    }\n    for p in`, REUSE('missing_docks')],
     [687, `a ship that is disabled in the step it comes in jumps on`, 'sim/src/systems/travel.rs', `        if c.disabled.is_none() || c.movement.is_none() || !jumping(w, c) {`, `        if c.disabled.is_none() || c.movement.is_none() || !jumping(w, c) || crate::plant(687) && w.time.frame < 3.0 {`, DERIVE('arrive_mid_burn')],
     [688, `an escort that lands in the step it comes in stays for the rest of it`, 'sim/src/systems/player_escorts/mod.rs', `            leave::landed(w, data, uuid, m.player, planet, &["Boarded", "EscortLanding"]);\n            continue;`, `            if !(crate::plant(688) && w.entities[i].c.disabled.is_some()) {\n                leave::landed(w, data, uuid, m.player, planet, &["Boarded", "EscortLanding"]);\n            }\n            continue;`, SCENE('arrive_landing')],
-    [689, `the check takes a step's worth of its charge from one that has landed`, 'sim/src/derive_check.rs', '    if !landed {', '    if !landed || crate::plant(689) {', DERIVE('arrive_landing')],
+    [688, `(and the check of what has come in says so too)`, , , , DERIVE('arrive_landing')],
+    [689, `a returning fighter that comes in changes nothing of its home`, 'sim/src/systems/bays.rs', `        if !returning(w, c) {\n            continue;\n        }\n        let Some(home)`, `        if !returning(w, c) || crate::plant(689) {\n            continue;\n        }\n        let Some(home)`, DERIVE('arrive_own_home')],
     [450, `a baseline beside a genesis is taken`, 'sim/src/scene.rs', `    if let Some(k) = twice {`, `    if let Some(k) = twice.filter(|_| !crate::plant(450)) {`, REFUSED('a_baseline_and_a_genesis')],
     [701, `a shot's collision is told before what comes of it`, 'sim/src/outbox.rs', `            o.push((UNSEALED, Out::Collision { other: *other, position, weapon }));`, `            o.push((UNSEALED, Out::Collision { other: *other, position, weapon }));\n            if crate::plant(701) { let n = o.len(); o.swap(n - 1, n - 2); }`, FRAMES('flying_taken')],
     [702, `an event is of the tick after its own`, 'sim/src/outbox.rs', `(tick, from) = (now.frame as u64,`, `(tick, from) = (now.frame as u64 + u64::from(crate::plant(702)),`, FRAMES('flying_taken')],
@@ -847,6 +849,8 @@ const PLANTS = [
     [720, `a gate that refuses says that it is a wormhole`, 'sim/src/systems/player/nav.rs', `if info.wormhole { "wormhole" }`, `if info.wormhole || crate::plant(720) { "wormhole" }`, FRAMES('gate_answers')],
     [721, `a rock that breaks says nothing of its explosion`, 'sim/src/systems/asteroids.rs', `Some(e) => r.text("explosion", e),`, `Some(e) if !crate::plant(721) => r.text("explosion", e),\n            Some(_) => r.nothing("explosion"),`, FRAMES('asteroid_field')],
     [722, `after a refused tick the host has no answer`, 'sim_wasm/src/display_bridge.rs', `super::whole(e).map(`, `super::whole(e).filter(|_| !sim::plant(722)).map(`, MODULE('a_refused_tick')],
+    [723, `the engine says that TS takes a stellar away, where TS lets no peer do it`, 'sim/src/systems/player/input.rs', `"removeEntity" => why.ends_with`, `"removeEntity" => !crate::plant(723) && why.ends_with`, CLIENTS(56724, '--anything', '--values')],
+    [724, `the engine says that TS drops an accept in the place of a stellar, which TS plays`, 'sim/src/systems/player/input.rs', `            let alone = !of_ts && (`, `            let alone = !of_ts && !(crate::plant(724) && h.kind == "acceptMission") && (`, CLIENTS(56724, '--anything', '--values')],
 ];
 
 // (A number that is gone, or never was, would be counted as caught.)
@@ -1066,12 +1070,12 @@ const told = async (which, plant) => {
     fs.writeFileSync(file, r.said);
     return { ...r, file };
 };
-const clients = async (seed, plant) => {
-    const [wasm] = await Promise.all([wasmOf(plant), cli()]), scene = path.join(OUT, `clients${seed}.json`), file = path.join(OUT, plant ? `plant${plant}.txt` : `none.clients.${seed}.txt`);
-    await (once[`clients ${seed}`] ??= must('node', [path.join(RUST, 'ts_harness/many_pilots.mjs'), seed, scene]));
+const clients = async (which, plant) => {
+    const [seed, ...options] = which.split(' '), [wasm] = await Promise.all([wasmOf(plant), cli()]), scene = path.join(OUT, `clients${seed}.json`), file = path.join(OUT, plant ? `plant${plant}.txt` : `none.clients.${seed}.txt`);
+    await (once[`clients ${seed}`] ??= must('node', [path.join(RUST, 'ts_harness/many_pilots.mjs'), seed, scene, ...options]));
     const r = await sh('node', [path.join(RUST, 'ts_harness/many_check.mjs'), path.join(OUT, 'target/release/nova_sim'), wasm, path.join(OUT, `clients${plant}`), scene, '--quick'], { PLANT: String(plant) });
     fs.writeFileSync(file, r.said);
-    return { ...r, status: plant ? +/refused by Rust alone, in a room of what a client sends/.test(r.said) : r.status, file };
+    return { ...r, status: plant ? +(options.length ? /whose refusal \(/ : /refused by Rust alone, in a room of what a client sends/).test(r.said) : r.status, file };
 };
 const near = async (seed, plant) => {
     const wasm = await wasmOf(plant, ['near_check']), dir = path.join(OUT, `near${plant}`), file = path.join(OUT, plant ? `plant${plant}.txt` : `none.near.${seed}.txt`);

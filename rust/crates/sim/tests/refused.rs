@@ -1854,6 +1854,8 @@ fn a_part_of_the_system_stays() {
                 dropped.extend(log.apply(&mut s.world, &s.data, t).unwrap());
             }
             assert!(dropped.len() == 1 && dropped[0].why.contains("a part of the system"), "{part}, {peer}, {input}: {dropped:?}");
+            // (A pilot may not take away what is not theirs in TS either.)
+            assert_eq!(dropped[0].alone, peer == "server", "{part}, {input}");
             let e = s.world.get(s.data.parse_uuid(part).unwrap());
             assert_eq!((e.is_some(), e.is_some_and(|e| e.c.ship.is_some())), (before, false), "{part}");
         }

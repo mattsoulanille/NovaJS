@@ -1974,7 +1974,9 @@ gives it what TS's Provide systems would, each part if it is without
 pilot who jumps in comes with a `JumpSequence` in the stage `arriving`, which that
 step ends (scene `arrive_by_jump`). The bundle still has each such ship one step later as TS
 has it (`provided`); only `nova_sim derive` reads that, to compare
-(`sim::derive_check`). It leaves no ship out without a word: one that is turned away
+(`sim::derive_check`): the engine plays its own whole step with the ship alone in
+the room that the harness had for it (`alone`), and must then hold the same, to
+the bit. It leaves no ship out without a word: one that is turned away
 is an error unless the scene says why it is right (`refusedShips`, a part of each reason). `parity.sh`,
 `tiny.sh` and every soak run it, and `tiny.sh` and the soaks also run everything with all
 flags on (`allFlags`), which is what finds a rule missing in `sim::flags`: `flags::check` asks the same
