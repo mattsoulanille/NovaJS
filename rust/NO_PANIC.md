@@ -10,7 +10,7 @@ Real behaviour on good data is unchanged: all scenes are bit-exact with TS.
 
 | where | what |
 |---|---|
-| `intake.rs` | every number of a bundle or a record is finite, 1e-60 to 2^53 or 0; every list at most 65535, but for those that are as long as the room is full or old (below); `count` and `index` for what sizes or indexes something |
+| `intake.rs` | every number of a bundle or a record is finite and at most 2^53; every list at most 65535, but for those that are as long as the room is full or old (below); `count` and `index` for what sizes or indexes something |
 | the parsers (`scene.rs`, `spawn.rs`, `bays.rs`, `encounters.rs`, ...) | each field's own rule: a wëap's frames and hulls, a dangling id, a bad AI state, duplicate keys |
 | `known.rs` | what a ship of the bundle holds and the engine would lose without a word: refused by its name (below) |
 | `spill.rs` | the tables that have no bound worth a fixed size take what comes (below) |
@@ -158,6 +158,11 @@ room is loaded with, and in what a joiner gets. The short way by which a snapsho
 gives no mission, no money and no ship either. TS does it, and a joiner later met a room without a stellar that somebody had bribed, and was refused. The records that can take an entity away or replace it, and what each asks: `removeEntity` and the accept with `replace`, and an `addEntity` of the server's or the host's, ask this test.
 An `addEntity` or a mission's ship of a player is dropped by TS too if the uuid is held by what is not theirs, as a part of the system never is. The others can only reach ships: `captureShip`, a boarding that puts a fighter in a bay, the sale or release of an escort, an accept that moves the pilot to another system, and `removePeer`.
 A real client's accept names only a ship: `presentShipOffer` (`ship_mission_offer_plugin.ts`), the only place that sends a fate, returns before it asks if the target has no `PersComponent`, and only the spawner gives that, to the ship it makes.
+
+**A beam without width, and a number without a least.** SAT calls such a beam and a circle touching if the circle stands straight beside the beam's end, to within a rounding, however far off: TS's answer is then what the box of the turned beam says, and
+Rust, which took a circle round the beam instead, met them (`collision/find.rs`, `THIN`; case 5365 of `collision_diff.mjs 20000 47600 --shapes` as it was). In a room it changes nothing: a rock is the only thing with a circle to be hit, and what a beam hits
+is reckoned anew from its line (`beam_collision_system_at`). And an inertialess ship that brakes takes from its target speed all but a rounding of it in each tick, down to 5e-324, which stays: so no number is refused for being small. Wasm and native reckon
+with such numbers alike, as IEEE 754 has it (scene `least_speed`). A number past 2^53 is still refused: TS has none, but where a client sends one, and then the record is dropped.
 
 **An edge too short to have a side: a known difference that no data can bring.** The quick test of two hulls (`collision/narrow.rs`, `reaches_in_raw`) takes the inward side of an edge from the points at rest and asks how far the other hull lies
 within it. Turned, the two ends are rounded, and an edge that is hardly longer than that rounding has any direction; then Rust may say that two hulls are apart that TS says just touch. TS (SAT.js) asks for no inward side. Case 23596 of
@@ -317,7 +322,6 @@ Each is checked before anything is allocated or looped over.
 | field | limit |
 |---|---|
 | any number of a bundle or an input, at most | 2^53 |
-| any number but 0, at least | 1e-60 |
 | entries of a list or a record | 65 535 |
 | inputs in a record; its size | 2048; 4 MiB (the relay's own) |
 | special ships one input brings | 1024 |

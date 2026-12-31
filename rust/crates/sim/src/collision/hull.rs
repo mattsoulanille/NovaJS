@@ -189,6 +189,24 @@ impl Hull {
         }
     }
 
+    /// `getRotatedBbox()` of a hull of one polygon: the box of its points at rest (`getBoundingBox`: a corner and a size), turned (`rotateAabb`).
+    pub(crate) fn turned_box(&self) -> [f64; 4] {
+        let (points, n) = match self.kind {
+            HullKind::Square { reach, .. } => square_points(reach),
+            HullKind::Beam { width, length, .. } => beam_points(width, length),
+            _ => unreachable!("one polygon"),
+        };
+        let least = |v: &dyn Fn(&[f64; 2]) -> f64| points[..n].iter().map(v).fold(f64::INFINITY, detmath::js_min);
+        let most = |v: &dyn Fn(&[f64; 2]) -> f64| points[..n].iter().map(v).fold(f64::NEG_INFINITY, detmath::js_max);
+        let (min_x, min_y) = (least(&|p| p[0]), least(&|p| p[1]));
+        let (max_x, max_y) = (min_x + (most(&|p| p[0]) - min_x), min_y + (most(&|p| p[1]) - min_y));
+        let (sin, cos) = detmath::sin_cos(self.rot_angle);
+        let corners = [(min_x, min_y), (min_x, max_y), (max_x, min_y), (max_x, max_y)].map(|(x, y)| (cos * x - sin * y, sin * x + cos * y));
+        let (xs, ys) = (corners.map(|c| c.0), corners.map(|c| c.1));
+        [xs.into_iter().fold(f64::INFINITY, detmath::js_min), ys.into_iter().fold(f64::INFINITY, detmath::js_min),
+            xs.into_iter().fold(f64::NEG_INFINITY, detmath::js_max), ys.into_iter().fold(f64::NEG_INFINITY, detmath::js_max)]
+    }
+
     /// TS `hull.poseX` / `poseY` (the stamped position, posed or not).
     #[inline(always)]
     pub fn pose_x(&self) -> f64 { self.x }

@@ -80,7 +80,11 @@ for (const [stage, fields] of Object.entries(SCHEMA.stageFields ?? {})) {
  * Whether the room begins as a session does, with a world that nobody has stepped: a scene with `fresh: true`, and with FRESH=1 every one
  * of the last stage that can. (`atGenesis` and `brokenRocks` need the step: they are what it would undo, and what an event does in it, of which no snapshot says a word.)
  */
-export const unstepped = scene => scene.fresh ?? (process.env.FRESH === '1' && scene.slice === 'missions' && !scene.brokenRocks && ![...scene.players ?? [], ...scene.npcs ?? []].some(s => s.atGenesis));
+export function unstepped(scene) {
+    const stepped = !!scene.brokenRocks || [...scene.players ?? [], ...scene.npcs ?? []].some(s => s.atGenesis);
+    if (scene.fresh && stepped) throw new Error(`${scene.name ?? 'the scene'} needs its first step (\`atGenesis\`, \`brokenRocks\`) and cannot be \`fresh\``);
+    return scene.fresh ?? (process.env.FRESH === '1' && scene.slice === 'missions' && !stepped);
+}
 
 /**
  * Builds the scene's world. mode 'reduced' keeps only the slice's systems

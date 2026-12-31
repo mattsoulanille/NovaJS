@@ -297,3 +297,27 @@ fn a_beam_is_tested_by_its_own_bounding_circle() {
         &|x: u32, y: u32| x.cmp(&y), &mut out);
     assert!(out.is_empty(), "{out:?}");
 }
+
+/// Case 5365 of `collision_diff.mjs 20000 47600 --shapes`: a circle straight beside the end of a beam without width, a beam's length away. SAT calls the two
+/// touching, in both engines, since each of the beam's two edges leaves the circle to the other by a rounding; TS's box of the turned beam keeps them apart.
+#[test]
+fn a_circle_straight_beside_a_beam_without_width() {
+    use super::hull::{Hull, PoseBuf};
+    use super::narrow::collides;
+    let of = f64::from_bits;
+    let (mut beam, mut circle) = (Hull::beam(0.0, 128.0), Hull::circle(of(0x4018fa2fcd700000)));
+    beam.stamp_pose(of(0xc091cf797f22e010), of(0x40aea9b6c9c44bf0), of(0xbff921fb54442d18), 0.0, None);
+    let hulls = HullData::default();
+    let met = |circle: Hull| {
+        let (mut buf, mut scratch, mut out) = (PoseBuf::default(), CollisionScratch::<u32>::default(), Vec::new());
+        let (b, c) = (buf.pose(&beam, &hulls), buf.pose(&circle, &hulls));
+        let types = TypeSet::POINT_DEFENSE;
+        scratch.find_collisions(&hulls, &[HitboxCollider { hull: circle, id: 1, vulnerable_to: types, displacement: None }],
+            &[HurtboxCollider { hull: beam, id: 2, hit_types: types, sweep: None }], &|a: u32, b: u32| a.cmp(&b), &mut out);
+        (collides(&mut buf, &b, &c), out.len())
+    };
+    circle.stamp_pose(of(0xc091cf797f22e010), of(0x40afb633e167e810), 0.0, 0.0, None);
+    assert_eq!(met(circle), (true, 0));
+    circle.stamp_pose(of(0xc091cf797f22e010), of(0x40aea9b6c9c44bf0) + 6.0, 0.0, 0.0, None);
+    assert_eq!(met(circle), (true, 1));
+}

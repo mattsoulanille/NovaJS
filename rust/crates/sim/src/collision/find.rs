@@ -19,7 +19,7 @@
 use core::cmp::Ordering;
 
 use super::hull::{Hull, HullShape, PoseBuf, Posed};
-use super::narrow::collides;
+use super::narrow::{clear_of_beam, collides};
 use super::strips::{FoundBuf, Span, Strips};
 use super::swept::{swept_hull_time, SweptBuf};
 use super::template::HullData;
@@ -274,7 +274,7 @@ struct HurtKey {
     hit_types: TypeSet,
     at: u32,
     is_swept: bool,
-    /// A beam's place in `beam_geo`, else `NOT_A_BEAM`.
+    /// A beam's place in `beam_geo`, else `THIN` or `NOT_A_BEAM`.
     beam: u32,
 }
 
@@ -292,6 +292,9 @@ struct BeamBox {
 }
 
 const NOT_A_BEAM: u32 = u32::MAX;
+/// One polygon with a side of less than a pixel, or less than none. SAT calls it touching a circle far off that lies straight beside its end, where each of its two
+/// edges can leave the circle to the other by a rounding: who meets it is what TS's boxes leave over, and they are made here as there, not somewhat larger.
+const THIN: u32 = u32::MAX - 1;
 
 impl<Id: Copy> Default for CollisionScratch<Id> {
     fn default() -> Self {
@@ -483,7 +486,7 @@ impl<Id: Copy + Eq> CollisionScratch<Id> {
         let rot = hull.rot_angle();
         let (min_x, max_x, min_y, max_y, radius, beam) = match hull.shape() {
             HullShape::Beam { width, length }
-                if width > 0.0 && length > 0.0 && width.is_finite() && length.is_finite()
+                if width >= 1.0 && length >= 1.0 && width.is_finite() && length.is_finite()
                     && rot.is_finite() && x.is_finite() && y.is_finite() =>
             {
                 let angle = rot;
@@ -512,6 +515,11 @@ impl<Id: Copy + Eq> CollisionScratch<Id> {
                 let idx = self.beam_geo.len() as u32;
                 self.beam_geo.push(BeamBox { sin, cos, width, half_w: hw, length, angle, posed: None });
                 (min_x, max_x, min_y, max_y, radius, idx)
+            }
+            HullShape::Beam { .. } | HullShape::Square { .. } if !matches!(hull.shape(), HullShape::Square { reach } if reach >= 1.0) => {
+                let [min_x, min_y, max_x, max_y] = hull.turned_box();
+                (min_x + x - if s.x > 0.0 { s.x } else { 0.0 }, max_x + x - if s.x > 0.0 { 0.0 } else { s.x },
+                    min_y + y - if s.y > 0.0 { s.y } else { 0.0 }, max_y + y - if s.y > 0.0 { 0.0 } else { s.y }, hull.radius(hulls), THIN)
             }
             _ => {
                 let radius = hull.radius(hulls);
@@ -765,7 +773,7 @@ impl<Id: Copy + Eq> CollisionScratch<Id> {
         let r_pad_sq = r_pad * r_pad;
         let cx = hx - e.pos_x;
         let cy = hy - e.pos_y;
-        if beam != NOT_A_BEAM && !is_swept {
+        if beam < THIN && !is_swept {
             // Oriented beam rectangle clearance directly from (sin, cos),
             // before reading the receiver or posing the beam polygon.
             if e.bounded {
@@ -780,6 +788,13 @@ impl<Id: Copy + Eq> CollisionScratch<Id> {
                 if du > r_eff || dv > r_eff {
                     return;
                 }
+            }
+        }
+        if beam == THIN && !is_swept {
+            let (x, y, r) = (e.pos_x, e.pos_y, e.radius * PAD_SCALE + 1e-6);
+            let hp = *hurt_posed.get_or_insert_with(|| self.poses.pose_cached(colliders.hurt_hull(at), hulls));
+            if clear_of_beam(&mut self.poses, &hp, x, y, r) {
+                return;
             }
         }
         // TS tests the bounding circles of beams too. For convex hulls that
@@ -802,7 +817,7 @@ impl<Id: Copy + Eq> CollisionScratch<Id> {
         }
         if end_could_touch {
             let hp = *hurt_posed.get_or_insert_with(|| {
-                if beam != NOT_A_BEAM {
+                if beam < THIN {
                     let bg = &mut self.beam_geo[beam as usize];
                     *bg.posed.get_or_insert_with(|| {
                         self.poses.pose_beam_sc(colliders.hurt_hull(at), bg.width, bg.length, bg.angle, bg.sin, bg.cos)

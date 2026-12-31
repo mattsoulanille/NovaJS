@@ -26,9 +26,12 @@ const args = process.argv.slice(2), option = (name, or) => { const i = args.inde
 const flag = name => { const i = args.indexOf(name); return i >= 0 && !!args.splice(i, 1); };
 const SEED = option('--seed', '1'), COUNT = option('--count', '3'), AT = option('--at'), LATE = option('--late'), IDS = option('--ids'), JOBS = Number(option('--jobs', 2)), MEASURE = flag('--measure'), LOAD_ONLY = flag('--load-only'), NO_DISPLAY = flag('--no-display'), DRAW = Number(option('--draw', 0)), WANTED = option('--moments'), JOINED = Number(option('--joined', 0));
 const [NATIVE, WASM, DIR, ...SCENES] = args, tool = f => path.join(import.meta.dirname, f);
+/** The scenes that the seed draws after those: one in which there is nothing to join at hands its place on. */
+let more = [];
 if (DRAW) {
     const all = tool('../scenes'), named = new Set(SCENES.map(s => path.basename(s))), by = f => createHash('sha256').update(`${SEED} ${f}`).digest('hex');
-    SCENES.push(...fs.readdirSync(all).filter(f => f.endsWith('.json') && !named.has(f)).map(f => [by(f), f]).sort().slice(0, DRAW).map(([, f]) => path.join(all, f)));
+    more = fs.readdirSync(all).filter(f => f.endsWith('.json') && !named.has(f)).map(f => [by(f), f]).sort().map(([, f]) => path.join(all, f));
+    SCENES.push(...more.splice(0, DRAW));
 }
 if (!SCENES.length) { console.error('usage: see the head of scene_baselines.mjs'); process.exit(2); }
 fs.mkdirSync(DIR, { recursive: true });
@@ -38,11 +41,15 @@ let inFlight = 0;
 // (`genesis`: the room by its log alone, where a scene is what `makeSystem` makes and no more: `natural`.)
 const tickOf = r => Number(r.from.match(/\d+/)?.[0] ?? 0);
 let could = 0, joiners = 0, shown = 0, texts = 0, followed = 0, toFollow = 0;
-await pool(JOBS, SCENES.map(scene => ({ go: async () => {
+const NAMED = SCENES.length - DRAW;
+await pool(JOBS, SCENES.map((first, k) => ({ go: async function play(_, scene = first) {
     const name = path.basename(scene, '.json'), room = path.join(DIR, `${name}.room`), scratch = path.join(DIR, name);
     fs.rmSync(scratch, { recursive: true, force: true });
     const made = await run('node', [tool('scene_room.mjs'), scene, room, '--seed', SEED, '--count', COUNT, ...(AT ? ['--at', AT] : []), ...(IDS ? ['--ids', IDS] : [])]).done;
-    if (['ships', 'flying', 'births'].includes(AT) && /baselines of \s*$/.test(made.text.trimEnd() + ' ')) { console.error(made.text.trim()); return; }
+    if (['ships', 'flying', 'births'].includes(AT) && /baselines of \s*$/.test(made.text.trimEnd() + ' ')) {
+        console.error(made.text.trim());
+        return k >= NAMED && more.length ? play(_, more.shift()) : undefined;
+    }
     if (made.code !== 0) { problems.push(`${name}: TS makes no room of it: ${made.text.trim().slice(-400)}`); return; }
     const { code, text } = await run('node', [tool('replay_rooms.mjs'), NATIVE, scratch, '--baselines', 'all', ...(JSON.parse(fs.readFileSync(scene)).natural ? [] : ['--no-genesis']), '--keep', room]).done;
     const here = text.split('\n').filter(l => l.startsWith('{')).map(l => JSON.parse(l));
@@ -53,7 +60,7 @@ await pool(JOBS, SCENES.map(scene => ({ go: async () => {
     const { moments = {} } = AT === 'flying' ? v8.deserialize(fs.readFileSync(room)) : {};
     for (const r of here) if (r.first === 'matched') for (const what of moments[tickOf(r)] ?? []) met.set(what, (met.get(what) ?? new Set()).add(name));
     // (One after the other: the scenes are what goes side by side.)
-    for (const r of here.filter(r => r.base && !LOAD_ONLY)) for (const c of checksOf(r, NATIVE, WASM, { problems, late: SEED, share: LATE, ...(r.from === 'genesis' && r.whole && !NO_DISPLAY ? { display: room } : {}) })) await c.go();
+    for (const r of here.filter(r => r.base && !LOAD_ONLY)) for (const c of checksOf(r, NATIVE, WASM, { problems, late: SEED, share: LATE, start: tickOf(r) === 0, ...(r.from === 'genesis' && r.whole && !NO_DISPLAY ? { display: room } : {}) })) await c.go();
     // (All of them on one set of tables.)
     const all = here.filter(r => r.base).flatMap(r => ['bundle', 'inputs'].map(x => `${r.base}.${x}.json`));
     if (all.length && !LOAD_ONLY) {
