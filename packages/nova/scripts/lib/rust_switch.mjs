@@ -232,6 +232,42 @@ export async function enterShip(page) {
     await page.evaluate(() => window.novaTitle.action.next('enterShip'));
     await inSpace(page);
 }
+/** The title's Open Pilot, and what its last message says. */
+async function openPilots(page) {
+    await page.evaluate(() => window.novaTitle.action.next('openPilot'));
+    await page.waitForSelector('[data-testid=open-pilot-open]', { visible: true, timeout: 10000 });
+}
+/** The first pilot of the list as a file at `file`, by that dialog's Export. */
+export async function exportPilot(page, file) {
+    const dir = `${file}.download`;
+    fs.rmSync(dir, { recursive: true, force: true });
+    await (await page.createCDPSession()).send('Browser.setDownloadBehavior',
+        { behavior: 'allow', downloadPath: dir, browserContextId: page.browserContext().id });
+    await openPilots(page);
+    await page.click('[data-testid=open-pilot-export]');
+    for (let i = 0; i < 100; i++) {
+        const name = fs.existsSync(dir) && fs.readdirSync(dir).find(name => name.endsWith('.plt'));
+        if (name) {
+            fs.renameSync(path.join(dir, name), file);
+            fs.rmdirSync(dir);
+            return;
+        }
+        await wait(100);
+    }
+    throw new Error('no file came of Export');
+}
+/** The pilot of `file`, by that dialog's Import and Open. */
+export async function importPilot(page, file) {
+    await openPilots(page);
+    await (await page.$('[data-testid=open-pilot-file]')).uploadFile(file);
+    const status = '[data-testid=open-pilot-status]';
+    await page.waitForFunction(status => /^(?!Importing).+/.test(document.querySelector(status).textContent), { timeout: 20000 }, status);
+    const said = await page.$eval(status, e => e.textContent);
+    if (!/^Imported/.test(said)) { throw new Error(said); }
+    await page.click('[data-testid=open-pilot-open]');
+    await wait(500);
+    return said;
+}
 export async function leaveToTitle(page) {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.novaClientState().kind === 'title', { timeout: 30000, polling: 50 });

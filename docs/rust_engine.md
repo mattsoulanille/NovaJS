@@ -41,10 +41,13 @@ page in the background.
 
 Also played: a second player on a bad connection (both had the same system all along),
 and connections that break off, also while docking and lifting off (no ship was lost).
+And a pilot with a mission, a hired escort and a history, brought in with Export and
+Import: that one lands, lifts off and jumps with its escort as on the standard engine.
 
 That was with the made-up data of the tests. On the real game's data, stock and with
 plug-ins, a script has played for some minutes from one system to the next: fights,
-landings, missions taken, outfits, trade, jumps.
+landings, missions taken, escorts hired, outfits, trade, jumps; also with a pilot brought in
+by Export and Import, who had missions, an escort and a history.
 
 **Not covered yet:** on the real game's data, all that is not named there; plundering;
 bay fighters that come back and refill; cloaks; mining; more than two players; sessions
@@ -62,6 +65,10 @@ the label changes to "Standard engine (why?)", and a box says the reason:
 
 The page then stays on the standard engine until it is loaded again. To go back
 yourself, open the address without `?engine=rust`: same pilots, standard engine.
+
+Known, and to be mended after this version: a ship that has an outfit which can only be
+made by the weapon of a plug-in that is gone, or an escort from an old save that carries
+its rounds built in, is played on the standard engine.
 
 ### Where your pilot's copies are
 
@@ -392,10 +399,12 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   everything has to be as if TypeScript had played all along. The wasm itself can break in
   any of its exports (`rooms` with `rust!trap@nova:129/load_room`: at a jump's arrival).
   `cut` loses the connection, `notice` is short, for what the page says to a refusal in
-  the engine's words (`SAYS`). `company` is a second player
+  the engine's words (`SAYS`). `veteran` makes a pilot with a mission, an escort and a
+  history; `EXPORT=<file>` saves the pilot of a session as Open Pilot's Export does, and
+  `PILOT=<file>` has every engine import that one and play it. `company` is a second player
   with late inputs. How it is made repeatable: `scripts/lib/driven.mjs`. `wander` finds
   its own way, so it plays any game (`DATA=<folder>`), for some minutes; its output then
-  belongs outside the repository.
+  belongs outside the repository. `HIRES=1`: it hires an escort in each bar.
 * `scripts/rust_visits_browser.mjs`: many systems of any game, each in another ship, with all
   weapons firing, and the refusals counted by reason. `scripts/rust_long_browser.mjs`: one
   long session, and once a minute what the engine, the worker and the page hold in memory.

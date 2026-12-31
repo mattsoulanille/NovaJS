@@ -5,7 +5,7 @@
  * hash and the save at the end have to be the same.
  *
  *   [PORT=17600] [OUT=<dir>] [ENGINES=ts,rust,both]
- *       node scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|rooms|notice|company|cut|wander
+ *       node scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|veteran|rooms|notice|company|cut|wander
  *   (from packages/nova, after `npm run build` and `npm run build:rust`)
  *
  * An engine in ENGINES can be made to give up on the way, after which the
@@ -19,10 +19,14 @@
  * each, in their order (rust1, rust2 and so on). both!faulty has the engine of
  * FAULTY=<file> (rust_faulty_engine.mjs) and has to find by itself that it
  * differs.
+ *
+ * EXPORT=<file> saves the first engine's pilot at the end as a file, by the
+ * title's Open Pilot. PILOT=<such a file> has all of them import it there and
+ * play it from where it is, whatever system and ship the scenario names.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { checks, engineAnswers, launch, playsOn, records, wait, words, workFolder } from './lib/rust_switch.mjs';
+import { checks, engineAnswers, exportPilot, importPilot, launch, openTitle, playsOn, records, wait, words, workFolder } from './lib/rust_switch.mjs';
 import { delayProxy } from './lib/delay_proxy.mjs';
 import { BIG_GAME, compare, drivenServer, drivenSession, drivenWorker, hitch, incidents, sameRoom } from './lib/driven.mjs';
 import { wander } from './lib/wander.mjs';
@@ -266,6 +270,38 @@ const SCENARIOS = {
         await s.slot(3);
     } },
 
+    /** Makes a pilot to export: with a mission, a hired escort and a history. */
+    veteran: { seed: 59011, query: '&system=nova:128&ship=nova:130&twice', async play(s, shot) {
+        const land = async () => {
+            await s.page.evaluate(() => window.novaAutopilot.navigateTo('planet nova:128'));
+            await s.after('removeEntity', 1);
+        };
+        const leave = async () => {
+            await s.click('Button:Leave');
+            await s.asks('addEntity');
+            await s.after('addEntity', 1);
+        };
+        await land();
+        await s.press('KeyN');
+        await s.slot();
+        await s.press('KeyA');
+        await s.slot();
+        await s.click('Button:Okay');
+        await s.slot();
+        if (await s.kind() === 'landed') { await s.press('Escape'); }
+        await s.slot();
+        // (The first click on it is lost to the bar, on every engine.)
+        for (const button of ['Button:Bar', 'Button:Hire Escort', 'Button:Hire Escort', 'Corsair', 'Button:Hire Escort']) {
+            await s.click(button);
+            await s.slot();
+        }
+        await s.press('Escape');
+        await s.slot();
+        await leave();
+        await jump(s, shot, 'nova:129');
+        await s.slot(2);
+    } },
+
     /** Boards a wreck, which has a mission to give, and takes it in flight. */
     wreck: { seed: 59127, query: '&system=nova:130&ship=nova:130', async play(s, shot) {
         await board(s, x => x.name === 'Hollow Wreck');
@@ -312,9 +348,10 @@ const SCENARIOS = {
 
     /** Finds its own way through SYSTEMS systems of any game: with DATA=<the
      * folder of Nova Files and Plug-ins>, of that one. (Its output then tells of
-     * that data: OUT and the output belong outside the repository.) */
+     * that data: OUT and the output belong outside the repository.) HIRES=1: it
+     * hires an escort in each bar. */
     wander: { seed: Number(process.env.SEED ?? 59011), ...BIG_GAME, query: '&twice', play: (s, shot) => wander(s, shot, {
-        systems: Number(process.env.SYSTEMS ?? 4), seed: Number(process.env.SEED ?? 59011), note: text => console.log(`${s.name}: ${text}`) }) },
+        systems: Number(process.env.SYSTEMS ?? 4), seed: Number(process.env.SEED ?? 59011), hires: !!process.env.HIRES, note: text => console.log(`${s.name}: ${text}`) }) },
 
     /** Where a room is made or made anew, for the engine to break down there: at
      * the start, at a resync, at a lift-off and at a jump's arrival. */
@@ -407,7 +444,13 @@ async function play(name, port, says) {
     };
     let error;
     try {
-        await s.enter();
+        if (process.env.PILOT) {
+            await openTitle(s.page, s.url);
+            console.log(`${name}: ${await importPilot(s.page, process.env.PILOT)}`);
+            await s.enter(scenario.query.includes('&twice') ? '&twice' : '');
+        } else {
+            await s.enter();
+        }
         await scenario.play(s, shot, server, proxy);
         if (scenario.grid !== 0) { await s.rest(); }
     } catch (e) {
@@ -417,9 +460,22 @@ async function play(name, port, says) {
     const status = await s.page.evaluate(() => window.novaSim.status());
     await s.page.evaluate(() => window.novaSaveNow?.());
     const saved = await records(s.page);
+    // (An imported pilot's keys have its id, which is another each time.)
+    const mine = await s.page.evaluate(() => {
+        const { pilots, activeId } = JSON.parse(localStorage.getItem('novajs:pilots') ?? '{"pilots":[]}');
+        return pilots.find(({ id }) => id === activeId)?.saveKey;
+    });
+    for (const key of Object.keys(saved).filter(key => mine !== 'novajs:save' && key.startsWith(mine))) {
+        saved[key.replace(mine, 'novajs:save')] = saved[key];
+        delete saved[key];
+    }
     const result = { name, refuse: refuse ?? faulty, error, status, saved, told: await s.told(), said: await words(s.page),
         frames: await s.page.evaluate(() => window.frames_),
         errors: s.page.errors, complaints: s.complaints, log: server.log(), incidents: incidents(server) };
+    if (process.env.EXPORT && port === PORT) {
+        await openTitle(s.page, s.url);
+        await exportPilot(s.page, process.env.EXPORT);
+    }
     await s.page.browserContext().close();
     proxy?.close();
     await server.stop();

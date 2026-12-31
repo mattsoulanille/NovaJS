@@ -7,12 +7,14 @@
  * and the worker waits for it (`settle`): then every engine shows it the same.
  */
 
+import { wait } from './rust_switch.mjs';
+
 /** What closes a dialog, the best first. */
 const ANSWERS = ['Accept', 'Yes', 'Okay', 'OK', 'Close Channel', 'Done', 'No', 'Cancel'];
 const VENUES = /^(MissionBoard-.*|Outfitter|Shipyard|TradeCenter)$/;
 
 /** What a pilot does, one thing at a time. */
-export function explorer(s, note = () => { }, seed = 0) {
+export function explorer(s, note = () => { }, seed = 0, hires = false) {
     const { page } = s;
     const names = async pattern => (await s.stage(pattern)).map(node => node.name);
     /** Of the player's ship, or undefined while there is none. */
@@ -104,6 +106,33 @@ export function explorer(s, note = () => { }, seed = 0) {
                 await answer();
             }
         });
+        if (hires && facilities.includes('Button:Bar')) {
+            const on = async name => {
+                if ((await names(`^${name}$`)).length === 0) { return; }
+                await s.click(name);
+                await next();
+            };
+            await on('Button:Bar');
+            await answer();
+            // (The first click on it is lost to the bar, on every engine.)
+            for (let i = 0; i < 2 && (await s.stage('^ItemTileCaption$')).length === 0; i++) { await on('Button:Hire Escort'); }
+            const [tile] = await s.stage('^ItemTileCaption$');
+            if (tile) {
+                await page.mouse.click(tile.x, tile.y);
+                await next();
+                await on('Button:Hire Escort');
+                note('hired');
+            }
+            // (It closes on a hire, and stays open if that cannot be paid.)
+            if ((await s.stage('^ItemTileCaption$')).length > 0) {
+                await s.press('Escape');
+                await next();
+            }
+            const [out] = (await s.stage('^Button:Leave$')).filter(button => button.on === 'Bar');
+            if (out) { await page.mouse.click(out.x, out.y); }
+            await next();
+            await answer();
+        }
         await visit('Outfitter', 'KeyO', async () => {
             for (const tile of (await s.stage('^ItemTileCaption$')).slice(0, 6)) {
                 await page.mouse.click(tile.x, tile.y);
@@ -121,7 +150,9 @@ export function explorer(s, note = () => { }, seed = 0) {
         await next();
         await answer();
         await s.click('Button:Leave');
-        await s.asks('addEntity');
+        // (Somebody may have a last word: an escort without pay.)
+        await wait(500);
+        if (!await answer()) { await s.asks('addEntity'); }
         await s.after('addEntity', 1);
         await s.settle();
         await answer();
@@ -170,8 +201,8 @@ export function explorer(s, note = () => { }, seed = 0) {
     return { answer, shoot, land, ashore, jump, alive, next };
 }
 
-export async function wander(s, shot, { systems = 4, fight = 6, seed = 0, note = () => { } } = {}) {
-    const { answer, shoot, land, ashore, jump, alive } = explorer(s, note, seed);
+export async function wander(s, shot, { systems = 4, fight = 6, seed = 0, hires = false, note = () => { } } = {}) {
+    const { answer, shoot, land, ashore, jump, alive } = explorer(s, note, seed, hires);
     for (let i = 0; i < systems; i++) {
         if (i > 0) { await jump(); }
         note(`system ${i + 1}`);

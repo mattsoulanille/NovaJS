@@ -52,8 +52,16 @@ const back = async (p, old) => p.page.waitForFunction(o => window.communicator.u
 const click = async (p, name) => { const at = await p.page.evaluate(w => { const walk = c => { if (!c.worldVisible && c !== window.app.stage) return; if (c.name === w) return c; for (const k of c.children ?? []) { const f = walk(k); if (f) return f; } };
         const f = walk(window.app.stage); if (!f) return; const b = f.getBounds(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }, name);
     if (at) await p.page.mouse.click(at.x, at.y); return !!at; };
-const land = async p => { await p.page.evaluate(x => window.novaAutopilot.navigateTo(`planet ${x}`), PLANET); };
-const docked = p => p.page.waitForFunction(() => window.novaClientState().kind === 'landed', { timeout: 90000, polling: 5 });
+const land = async p => { await watch(p); await p.page.evaluate(x => window.novaAutopilot.navigateTo(`planet ${x}`), PLANET); };
+// A ship that is destroyed is at the system's centre from one frame to the next, whole again and without its autopilot: it never lands.
+const watch = p => p.page.evaluate(() => { let last; window.died = false; if (window.watching) return; window.watching = true;
+    const look = () => { for (const [, e] of window.displayWorld?.entities ?? []) { const c = new Map([...e.components].map(([k, v]) => [k.name, v]));
+            if (c.get('ControlledBy')?.peerId !== window.communicator.uuid) continue; const at = c.get('MovementState')?.position; if (!at) continue;
+            if (last && Math.hypot(at.x, at.y) < 40 && Math.hypot(at.x - last.x, at.y - last.y) > 100) window.died = true; last = { x: at.x, y: at.y }; }
+        requestAnimationFrame(look); }; look(); });
+const until = async (p, there, polling) => { await p.page.waitForFunction(`window.died || (${there})`, { timeout: 90000, polling });
+    if (await p.page.evaluate(() => window.died)) throw new Error('the ship was destroyed on the way; run it again'); };
+const docked = p => until(p, "window.novaClientState().kind === 'landed'", 5);
 const clearOffers = async p => { for (let i = 0; i < 4; i++) { let any = false; for (const b of ['Button:No', 'Button:OK', 'Button:Okay']) { if (await click(p, b)) { any = true; await wait(400); } } if (!any) return; } };
 const leave = async p => { await wait(600); await clearOffers(p); for (let i = 0; i < 20 && await kind(p) !== 'inSpace'; i++) { await click(p, 'Button:Leave'); await wait(300); if (i % 4 === 3) await clearOffers(p); } };
 let a, b;
@@ -74,7 +82,7 @@ try {
     id = await uuidOf(a); await leave(a); a.proxy.drop(); await back(a, id); await check('dropped as it lifted off', 1);
     // 3: docks right after a drop (with a resync asked for)
     id = await uuidOf(a); await land(a);
-    await a.page.waitForFunction(() => window.novaClientState().kind !== 'inSpace', { timeout: 90000, polling: 1 });
+    await until(a, "window.novaClientState().kind !== 'inSpace'", 1);
     await a.page.evaluate(() => void window.novaSim.resync()); a.proxy.drop(); await back(a, id); await check('docked with a resync and a drop', 0);
     // 4: a reconnect while landed, then a lift-off at once, and one more drop
     id = await uuidOf(a); a.proxy.drop(); await back(a, id); id = await uuidOf(a); await leave(a); await wait(60); a.proxy.drop(); await back(a, id); await check('reconnect landed, lift-off, drop', 1);

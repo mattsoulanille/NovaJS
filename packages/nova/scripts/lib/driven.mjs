@@ -90,6 +90,8 @@ const HOST = real => `
                 if (name === 'Shield' && arrives) { value.current = Math.floor(value.current); }
                 // (A ship bought there has the page's time as that of its last shot.)
                 if (name === 'ProjectileFireTime' && this.docked) { component[1] = 0; }
+                // (As of the frame in which the page saw that it had landed.)
+                if (name === 'AggressionComponent' && this.docked) { value.forEach(([, by]) => { by.at = Math.floor(by.at / 10000) * 10000; }); }
                 if (name === 'CarriedClock' && value.leftAt !== undefined) { value.leftAt = Math.floor(value.leftAt / 10000) * 10000; }
             }
             if (input.kind === 'addEntity' && input.entity.components.some(([name]) => name === 'ControlledBy')) { this.own = input.uuid; }
