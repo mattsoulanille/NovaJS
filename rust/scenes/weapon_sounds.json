@@ -1,0 +1,530 @@
+{
+  "name": "weapon_sounds",
+  "_doc": "What a display hears of weapons (SoundEvent): each wëap of the synthetic set has a sound here, some of them looping ones. Shots, beams, beams and shots that split (one sound for them all), and bays, whose event says `loop` only if it is so.",
+  "system": "nova:128",
+  "slice": "player_escorts",
+  "ticks": 900,
+  "inputSeed": 1,
+  "ships": [],
+  "players": [
+    {
+      "uuid": "player0",
+      "shipId": "nova:130",
+      "x": 0,
+      "y": 0,
+      "rotation": 0.5,
+      "vx": 0,
+      "vy": 0,
+      "peerId": "alice",
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:138",
+          2
+        ],
+        [
+          "nova:139",
+          6
+        ],
+        [
+          "nova:150",
+          1
+        ],
+        [
+          "nova:151",
+          2
+        ]
+      ],
+      "inputs": [
+        [
+          150,
+          {
+            "kind": "setTarget",
+            "target": "raider0"
+          }
+        ],
+        [
+          1000,
+          {
+            "kind": "setTarget",
+            "target": "raider1"
+          }
+        ],
+        [
+          1500,
+          {
+            "kind": "setTarget",
+            "target": null
+          }
+        ],
+        [
+          2100,
+          {
+            "kind": "setTarget",
+            "target": "raider2"
+          }
+        ]
+      ],
+      "keys": [
+        [
+          "nextSecondary",
+          5,
+          5
+        ],
+        [
+          "fireSecondary",
+          20,
+          140
+        ],
+        [
+          "fireSecondary",
+          1750,
+          2000
+        ],
+        [
+          "fireSecondary",
+          2700,
+          2900
+        ],
+        [
+          "nextSecondary",
+          145,
+          145
+        ],
+        [
+          "fireSecondary",
+          150,
+          220
+        ],
+        [
+          "attack",
+          230,
+          230
+        ],
+        [
+          "attack",
+          700,
+          700
+        ],
+        [
+          "attack",
+          1010,
+          1010
+        ],
+        [
+          "attack",
+          2110,
+          2110
+        ],
+        [
+          "returnToBay",
+          650,
+          650
+        ],
+        [
+          "returnToBay",
+          1300,
+          1300
+        ],
+        [
+          "returnToBay",
+          2500,
+          2500
+        ],
+        [
+          "formation",
+          330,
+          330
+        ],
+        [
+          "formation",
+          2350,
+          2350
+        ],
+        [
+          "defend",
+          480,
+          480
+        ],
+        [
+          "holdPosition",
+          560,
+          560
+        ],
+        [
+          "accelerate",
+          900,
+          960
+        ],
+        [
+          "escortSelectFighters",
+          700,
+          700
+        ]
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "uuid": "carrier0",
+      "shipId": "nova:130",
+      "x": -300,
+      "y": 150,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "aiType": 0,
+      "govt": null,
+      "hiredBy": "player0",
+      "slot": 0,
+      "owner": "alice",
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:138",
+          1
+        ],
+        [
+          "nova:139",
+          3
+        ]
+      ]
+    },
+    {
+      "uuid": "carrier1",
+      "shipId": "nova:130",
+      "x": 1000,
+      "y": -900,
+      "rotation": 0,
+      "vx": 0,
+      "vy": 0,
+      "aiType": 0,
+      "govt": null,
+      "hiredBy": "player0",
+      "slot": 1,
+      "owner": "alice",
+      "outfits": [
+        [
+          "nova:128",
+          1
+        ],
+        [
+          "nova:138",
+          1
+        ],
+        [
+          "nova:139",
+          3
+        ]
+      ],
+      "armor": 250,
+      "shield": 0
+    },
+    {
+      "uuid": "raider0",
+      "shipId": "nova:133",
+      "x": 900,
+      "y": 300,
+      "rotation": 3,
+      "vx": 0,
+      "vy": 0,
+      "aiType": 3,
+      "govt": "nova:129",
+      "outfits": [
+        [
+          "nova:131",
+          1
+        ],
+        [
+          "nova:143",
+          1
+        ],
+        [
+          "nova:144",
+          1
+        ],
+        [
+          "nova:145",
+          1
+        ]
+      ]
+    },
+    {
+      "uuid": "raider1",
+      "shipId": "nova:129",
+      "x": 1500,
+      "y": -900,
+      "rotation": 3,
+      "vx": 0,
+      "vy": 0,
+      "aiType": 3,
+      "govt": "nova:129",
+      "outfits": [
+        [
+          "nova:128",
+          2
+        ],
+        [
+          "nova:131",
+          1
+        ],
+        [
+          "nova:143",
+          1
+        ],
+        [
+          "nova:144",
+          1
+        ],
+        [
+          "nova:145",
+          1
+        ]
+      ]
+    },
+    {
+      "uuid": "raider2",
+      "shipId": "nova:130",
+      "x": 1400,
+      "y": -1300,
+      "rotation": 3,
+      "vx": 0,
+      "vy": 0,
+      "aiType": 3,
+      "govt": "nova:129",
+      "outfits": [
+        [
+          "nova:131",
+          2
+        ],
+        [
+          "nova:128",
+          4
+        ],
+        [
+          "nova:131",
+          1
+        ],
+        [
+          "nova:143",
+          1
+        ],
+        [
+          "nova:144",
+          1
+        ],
+        [
+          "nova:145",
+          1
+        ]
+      ]
+    },
+    {
+      "uuid": "raider3",
+      "shipId": "nova:129",
+      "x": 1300,
+      "y": -1100,
+      "rotation": 3,
+      "vx": 0,
+      "vy": 0,
+      "aiType": 3,
+      "govt": "nova:129",
+      "outfits": [
+        [
+          "nova:128",
+          4
+        ]
+      ]
+    }
+  ],
+  "patches": {
+    "Weapon": {
+      "nova:128": {
+        "sound": "nova:428",
+        "loopSound": true
+      },
+      "nova:129": {
+        "sound": "nova:429",
+        "loopSound": false
+      },
+      "nova:130": {
+        "submunitions": [
+          {
+            "id": "nova:130",
+            "count": 1,
+            "theta": 0,
+            "limit": 3,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          },
+          {
+            "id": "nova:128",
+            "count": 2,
+            "theta": -25,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          },
+          {
+            "id": "nova:134",
+            "count": 1,
+            "theta": 0,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          },
+          {
+            "id": "nova:129",
+            "count": 1,
+            "theta": 10,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": false
+          }
+        ],
+        "sound": "nova:430",
+        "loopSound": true
+      },
+      "nova:131": {
+        "sound": "nova:431",
+        "loopSound": false
+      },
+      "nova:132": {
+        "sound": "nova:432",
+        "loopSound": true
+      },
+      "nova:133": {
+        "sound": "nova:433",
+        "loopSound": true
+      },
+      "nova:134": {
+        "submunitions": [
+          {
+            "id": "nova:128",
+            "count": 1,
+            "theta": 0,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          }
+        ],
+        "sound": "nova:434",
+        "loopSound": true
+      },
+      "nova:135": {
+        "submunitions": [
+          {
+            "id": "nova:142",
+            "count": 2,
+            "theta": 30,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          },
+          {
+            "id": "nova:136",
+            "count": 1,
+            "theta": 0,
+            "limit": 0,
+            "fireAtNearest": true,
+            "subIfExpire": true
+          },
+          {
+            "id": "nova:129",
+            "count": 1,
+            "theta": 0,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          }
+        ],
+        "sound": "nova:435",
+        "loopSound": false
+      },
+      "nova:136": {
+        "submunitions": [
+          {
+            "id": "nova:140",
+            "count": 3,
+            "theta": -60,
+            "limit": 0,
+            "fireAtNearest": true,
+            "subIfExpire": true
+          }
+        ],
+        "sound": "nova:436",
+        "loopSound": true
+      },
+      "nova:138": {
+        "sound": "nova:438",
+        "loopSound": true
+      },
+      "nova:139": {
+        "sound": "nova:439",
+        "loopSound": false
+      },
+      "nova:140": {
+        "shotDuration": 300,
+        "submunitions": [
+          {
+            "id": "nova:134",
+            "count": 1,
+            "theta": 0,
+            "limit": 0,
+            "fireAtNearest": false,
+            "subIfExpire": true
+          }
+        ],
+        "sound": "nova:440",
+        "loopSound": true
+      },
+      "nova:141": {
+        "sound": "nova:441",
+        "loopSound": false
+      },
+      "nova:142": {
+        "guidance": "rocket",
+        "sound": "nova:442",
+        "loopSound": true
+      },
+      "nova:143": {
+        "sound": "nova:443",
+        "loopSound": false
+      },
+      "nova:144": {
+        "sound": "nova:444",
+        "loopSound": true
+      },
+      "nova:160": {
+        "sound": "nova:460",
+        "loopSound": true
+      },
+      "nova:161": {
+        "sound": "nova:461",
+        "loopSound": false
+      },
+      "nova:162": {
+        "sound": "nova:462",
+        "loopSound": true
+      },
+      "nova:163": {
+        "sound": "nova:463",
+        "loopSound": false
+      },
+      "nova:164": {
+        "sound": "nova:464",
+        "loopSound": true
+      },
+      "nova:165": {
+        "sound": "nova:465",
+        "loopSound": false
+      }
+    }
+  }
+}

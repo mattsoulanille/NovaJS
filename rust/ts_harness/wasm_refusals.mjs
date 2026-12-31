@@ -499,8 +499,8 @@ if (x.bridge_encode) {
     const uuids = [...bundle.matchAll(/"uuid":"([^"\\]*)"/g)].map(m => m[1]).filter(u => JSON.stringify(line).includes(JSON.stringify(u)));
     assert.ok(uuids.length > 5, `${uuids.length} uuids`);
     assert.deepEqual(uuids.filter(u => !said60.has(u)), [], 'uuids that the display was not told');
-    // (One word of the display's own.)
-    const known = JSON.stringify(line) + bundle + inputs + 'passingThrough';
+    // (Two words of the display's own, and the ship's name of the scene, `  New\u202e Name `, as it is taken in.)
+    const known = JSON.stringify(line) + bundle + inputs + 'passingThrough observed New Name';
     assert.deepEqual(sent.filter(s => !known.includes(JSON.stringify(s).slice(1, -1)) && !/^(npc|bay):/.test(s)), [], 'strings of nobody');
     for (const load of [[['load_bundle', bundle]], [['load_tables', tables], ['load_room', itsRoom]], [['load_room', itsRoom]]]) {
         for (const [call, text] of [...load, ['load_inputs', inputs]]) assert.equal(pass(y, call, enc.encode(text)), 0, why(y));
@@ -546,11 +546,14 @@ const calls = {
         assert.equal(x.add_data_file(p, a, q, b), p && q ? 0 : 1);
     },
     state_difference: text('state_difference'),
+    stamps_of: text('stamps_of'),
+    stamped_with: text('stamped_with'),
+    encoded_entity: text('encoded_entity'),
     input_buffer: () => { const p = x.input_buffer(); if (p) x.apply_input_buffer(); },
     ...Object.fromEntries(['apply_input_buffer', 'step', 'step_raw', 'display_state', 'display_len', 'digest', 'last_str', 'last_len', 'dropped_count', 'dropped',
-        'in_use', 'state_hash', 'state_text', 'state_by_name', 'check_lists', 'list_forms', 'bridge_reset', 'bridge_components', 'bridge_encode'].map(f => [f, () => x[f]()])),
+        'in_use', 'state_hash', 'state_text', 'state_by_name', 'check_lists', 'list_forms', 'bridge_reset', 'bridge_components', 'bridge_encode', 'died', 'entity_count', 'hashes', 'time_now', 'displayed'].map(f => [f, () => x[f]()])),
     ...Object.fromEntries(['apply_recorded', 'apply_player_records', 'check_player_records', 'raw_steps', 'snapshot', 'restore', 'forget_unused', 'trace_line', 'digest_line',
-        'bridge_events'].map(f => [f, () => x[f](number())])),
+        'bridge_events', 'bridge_events_after'].map(f => [f, () => x[f](number())])),
 };
 // (Those a room calls all the time, more often than those that begin it.)
 const often = ['step', 'step', 'snapshot', 'restore', 'apply_recorded', 'apply_recorded', 'apply_player_records', 'apply_input_buffer', 'step_raw'];

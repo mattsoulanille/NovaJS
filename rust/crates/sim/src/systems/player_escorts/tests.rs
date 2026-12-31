@@ -459,7 +459,7 @@ fn fighters_without_the_fuel_are_called_home_and_then_lost() {
     assert!(s.returning && s.formation.is_none() && s.command == Some(EscortCommand::of(Command::ReturnToBay)));
     assert!(!escort_of(&w, &w.entities[i(&w, 2)].c).unwrap().returning);
     mark_player_escorts(&mut w);
-    leave::follow_jump(&mut w, &d, PLAYER);
+    leave::follow_jump(&mut w, &d, PLAYER, "nova:131");
     assert_eq!(w.live().count(), 1);
 }
 
@@ -488,6 +488,6 @@ fn landing_takes_the_escorts_along_but_for_the_disabled() {
     let c = w.entities[i(&w, 1)].c.clone();
     assert!(!escort_of(&w, &c).unwrap().returning);
     assert_eq!(fleet_of(&w, &c).unwrap().landing, Some(PLANET));
-    leave::follow_gate(&mut w, &d, PLAYER);
+    leave::follow_gate(&mut w, &d, PLAYER, PLANET);
     assert_eq!(w.live().count(), 1);
 }

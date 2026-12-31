@@ -21,6 +21,8 @@ fn main() {
                 bytes += String::from_utf8(s).unwrap_or_else(|s| panic!("{}: the display is told {s:?}", f[0])).len();
                 told += 1;
             }
+            // (Of a tick that is played again no event is told again.)
+            scene.world.outbox.after = scene.world.time.frame as u64;
         };
         scene.world.outbox.on = true;
         tell(&mut scene, &mut e);
@@ -39,9 +41,8 @@ fn main() {
             if t % 50 == 48 {
                 let (from, was) = back.take().expect("at 42");
                 scene.world.restore_from(&was.snapshot());
-                scene.world.outbox.on = false;
+                scene.world.outbox.back_to(scene.world.time.frame as u64);
                 (from..=t).for_each(|t| play(&mut scene, &log, t));
-                scene.world.outbox.on = true;
                 tell(&mut scene, &mut e);
             } else if t % 50 < 42 && t % 10 == 9 {
                 let now = scene.world.clone();

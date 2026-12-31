@@ -44,15 +44,12 @@ pub const PASSES: &[(Of, &str, &str, &str)] = &[
         fly", "fleet_spawner (plant 247)"),
     (Of::World, "AsteroidData.prefix", "its plug-in", "unread"),
     (Of::World, "AsteroidData.writerPrefix", "as prefix", "unread"),
-    (Of::World, "AsteroidData.particles", "combat/asteroid_plugin.ts: for the AsteroidBreakEvent, which only the display hears", "unread"),
-    (Of::World, "AsteroidData.explosion", "as particles", "unread"),
     (Of::World, "AsteroidData.debrisAnimation", "the picture of its boxes. That it has one is read (`rock`), and whose it is comes with `encounters.asteroids`", "unread"),
     (Of::World, "PlanetData.animation", "its picture: the engine has the AnimationComponent, which must be this one where there is one", "unread"),
     (Of::World, "PlanetData.animationDelay", "how it is drawn", "unread"),
     (Of::World, "PlanetData.firstFrameBetween", "how it is drawn", "unread"),
     (Of::World, "PlanetData.firstFrameBias", "how it is drawn", "unread"),
     (Of::World, "PlanetData.randomFrameOrder", "how it is drawn", "unread"),
-    (Of::World, "PlanetData.name", "for the words of a refused landing alone, which the display says", "unread"),
     (Of::World, "PlanetData.prefix", "its plug-in", "unread"),
     (Of::World, "PlanetData.writerPrefix", "its plug-in", "unread"),
     (Of::World, "PlanetData.position", "travel/make_planet.ts: where it was made. Where it is its MovementState says", "unread"),
@@ -97,7 +94,7 @@ const READ: &[&str] = &[
     "WeaponsComponent[][].lastShot", "WeaponsComponent[][].reloadingBurst", "WeaponsComponent[][].wasFiring",
     "PlanetData.id", "PlanetData.gravity", "PlanetData.gate.kind", "PlanetData.gate.destinations[]", "PlanetData.gate.emergenceAngle",
     "PlanetData.flags.canLand", "PlanetData.flags.landOnlyIfDestroyed", "PlanetData.flags.isStation", "PlanetData.flags.uninhabited",
-    "PlanetData.govt", "PlanetData.weapon.firesOnlyWhenProvoked", "PlanetData.minStatus", "PlanetData.spriteFrameSize[]",
+    "PlanetData.govt", "PlanetData.weapon.firesOnlyWhenProvoked", "PlanetData.minStatus", "PlanetData.name", "PlanetData.spriteFrameSize[]",
     "PlanetData.domination.onDominate", "PlanetData.domination.onRelease",
 ];
 
@@ -442,7 +439,8 @@ fn rock(data: &Data, said: &Value) -> Option<Value> {
     let yields = a.yield_key.map(|k| data.cargo_keys[k].to_string());
     let fragments: Vec<&str> = a.fragments.iter().map(|&f| d.asteroids[f as usize].id.as_str()).collect();
     Some(serde_json::json!({ "id": a.id, "name": data.travel.names[a.name as usize], "strength": a.strength, "frameRate": a.frame_rate,
-        "mass": a.mass, "fragments": fragments, "fragmentCount": a.fragment_count, "yieldType": yields, "yieldQuantity": a.yield_quantity }))
+        "mass": a.mass, "fragments": fragments, "fragmentCount": a.fragment_count, "yieldType": yields, "yieldQuantity": a.yield_quantity,
+        "explosion": a.explosion, "particles": { "count": a.particles[0], "color": a.particles[1] } }))
 }
 
 /// `check` of entity `uuid` of `w`.

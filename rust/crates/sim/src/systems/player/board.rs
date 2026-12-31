@@ -13,6 +13,7 @@ use crate::components::*;
 use crate::data::Data;
 use crate::events::Event;
 use crate::groups::{NpcExtra, PlayerState, ShipStatus, TravelState};
+use crate::outbox;
 use crate::systems::missions::boarding;
 use crate::systems::player_escorts::pool;
 use crate::systems::reputation as law;
@@ -183,6 +184,8 @@ fn credit_booty(price: f64, roll: f64) -> f64 {
     m::js_max(1000.0, base + k * 1000.0)
 }
 
+/// boarding_plugin.ts: the beep of a board.
+const BOARD_SOUND: &str = "nova:390";
 const DUDE_BOOTY_MONEY: u32 = 0x40;
 
 /// `bootyCredits`.
@@ -267,6 +270,11 @@ fn plan_ammo(boarder: &ShipParts, spill: &crate::spill::Spill, victim: Option<&[
     plan
 }
 
+/// The refusal of a board, told to the pilot of `ship` alone.
+fn blocked(w: &mut World, ship: Uuid, reason: &str) {
+    outbox::tell(w, "BoardingBlockedEvent", Some(&[ship]), |r, _| r.text("reason", reason));
+}
+
 /// TS `BoardingGateSystem` (ShipControlEvent handler).
 pub fn boarding_gate_system(w: &mut World, data: &Data, uuid: Uuid) {
     let Some(i) = w.index_of(uuid) else { return };
@@ -280,21 +288,21 @@ pub fn boarding_gate_system(w: &mut World, data: &Data, uuid: Uuid) {
     if super::nav::cloak_blocks_pilot(w.group::<ShipStatus>(c).and_then(|s| s.cloak_active).as_ref(), now) {
         return;
     }
-    let Some(target) = selected.filter(|&t| t != uuid) else { return };
-    let Some(ti) = w.index_of(target) else { return };
+    let Some(target) = selected.filter(|&t| t != uuid) else { return blocked(w, uuid, "noTarget") };
+    let Some(ti) = w.index_of(target) else { return blocked(w, uuid, "noTarget") };
     let tc = &w.entities[ti].c;
     // (A Removed entity is not in the uuid index.)
-    let (Some(ship), Some(tm)) = (tc.ship, tc.movement) else { return };
+    let (Some(ship), Some(tm)) = (tc.ship, tc.movement) else { return blocked(w, uuid, "noTarget") };
     let boarded = ai2::extra(w, tc).and_then(|x| x.boarded);
     if boarded.is_some_and(|b| b.active == Some(true) && w.get(b.boarder)
         .and_then(|e| w.group::<PlayerState>(&e.c)?.boarding).is_some_and(|s| s.target == target)) {
-        return;
+        return blocked(w, uuid, "notDisabled");
     }
     // ---- missions track: a mission's ship
     let mission = boarding::mission_ship_board(w, data, ti, uuid);
     let waiting_rescue = mission != boarding::Board::Plain && ai2::waiting_for_rescue(tc, ai2::extra(w, tc));
     if boarding::board_spent(w, data, ti) {
-        return;
+        return blocked(w, uuid, "alreadyBoarded");
     }
     let offset = tm.position.subtract(me.position.v).v;
     let hulls = &data.ship_board;
@@ -302,28 +310,43 @@ pub fn boarding_gate_system(w: &mut World, data: &Data, uuid: Uuid) {
     let rel_speed = tm.velocity.subtract(me.velocity).length_squared();
     let crew = data.ship_ai[ship as usize].crew;
     // `boardingBlockedReason`
-    if tc.exploding.is_some() || !(tc.disabled.is_some() || waiting_rescue) || crew <= 0.0 || rel_speed >= BOARD_TOO_FAST_REL_SPEED_SQUARED
-        || m::js_max(m::abs(offset.x), m::abs(offset.y))
-            > boarding_range(hulls[ship as usize].sprite_width, hulls[my_ship as usize].sprite_width)
-        || rel_speed >= BOARD_REL_SPEED_SQUARED
-        || !(diff <= AXIS_ALIGN_TOLERANCE_RAD || diff >= m::PI - AXIS_ALIGN_TOLERANCE_RAD) {
-        return;
+    let reason = if tc.exploding.is_some() {
+        "noTarget"
+    } else if !(tc.disabled.is_some() || waiting_rescue) {
+        "notDisabled"
+    } else if crew <= 0.0 {
+        "noCrew"
+    } else if rel_speed >= BOARD_TOO_FAST_REL_SPEED_SQUARED {
+        "tooFast"
+    } else if m::js_max(m::abs(offset.x), m::abs(offset.y))
+        > boarding_range(hulls[ship as usize].sprite_width, hulls[my_ship as usize].sprite_width)
+        || rel_speed >= BOARD_REL_SPEED_SQUARED {
+        "tooFar"
+    } else if !(diff <= AXIS_ALIGN_TOLERANCE_RAD || diff >= m::PI - AXIS_ALIGN_TOLERANCE_RAD) {
+        "notAligned"
+    } else {
+        ""
+    };
+    if !reason.is_empty() {
+        return blocked(w, uuid, reason);
     }
     // ---- missions track
     match mission {
         boarding::Board::Plain => {}
-        boarding::Board::Refuse => return,
+        boarding::Board::Refuse => return blocked(w, uuid, "alreadyBoarded"),
         boarding::Board::Silent { owner, mission } => {
             boarding::spend_silent(w, ti, owner, mission, uuid);
             return match_velocity(w, i, ti);
         }
         boarding::Board::Retrieve { owner, mission } => {
-            boarding::retrieve_cargo(w, data, ti, owner, mission);
-            return match_velocity(w, i, ti);
+            let cargo = boarding::retrieve_cargo(w, data, ti, owner, mission);
+            match_velocity(w, i, ti);
+            return outbox::tell(w, "MissionCargoRetrievedEvent", Some(&[uuid]), |r, _| r.number("cargoType", cargo));
         }
-        boarding::Board::Deferred { .. } => {
+        boarding::Board::Deferred { energy_transfer } => {
             boarding::board_deferred(w, ti, uuid);
-            return match_velocity(w, i, ti);
+            match_velocity(w, i, ti);
+            return outbox::tell(w, "RescueBoardedEvent", Some(&[uuid]), |r, _| r.flag("energyTransfer", energy_transfer));
         }
     }
     if super::own_fleet::board_own(w, data, i, ti) {
@@ -335,7 +358,7 @@ pub fn boarding_gate_system(w: &mut World, data: &Data, uuid: Uuid) {
     let theirs = w.parts(tc).unwrap_or(&none);
     let ammo_available = plan_ammo(parts, w.spill(), theirs.outfits_in(w.spill()), data).iter().fold(0.0, |n, p| n + p.1);
     if boarded.is_some_and(|b| b.plundered == Some(true)) {
-        return;
+        return blocked(w, uuid, "alreadyBoarded");
     }
     let prior = boarded.map_or(Taken::default(), |b| b.taken);
     let (marine_crew, odds_points) = marines(parts.outfits_in(w.spill()), data);
@@ -378,6 +401,10 @@ pub fn boarding_gate_system(w: &mut World, data: &Data, uuid: Uuid) {
             outfits::add(&mut o, outfit, count);
             w.set_outfits(h, &o);
             outfits::edited(w, data, i, &[(outfit, count)], false);
+            outbox::tell(w, "BoardGrantEvent", Some(&[uuid]), |r, _| {
+                r.text("outfit", &data.outfits[outfit as usize].id);
+                r.number("count", count);
+            });
         }
     }
     let my_crew = data.ship_ai[my_ship as usize].crew;
@@ -394,6 +421,7 @@ pub fn boarding_gate_system(w: &mut World, data: &Data, uuid: Uuid) {
     w.group_or_insert::<NpcExtra>(ti).boarded =
         Some(Boarded { boarder: uuid, active: Some(true), plundered: Some(true), taken: prior });
     match_velocity(w, i, ti);
+    outbox::player_sound(w, uuid, BOARD_SOUND);
 }
 
 // ------------------------------------------------------------ aboard
@@ -439,7 +467,7 @@ fn trips(w: &mut World, ti: usize, chance: f64) -> bool {
         a.current = 0.0;
     }
     let target = e.uuid;
-    w.events.push(Event::ZeroArmor { target, time });
+    outbox::emit(w, Event::ZeroArmor { target, time });
     true
 }
 
@@ -489,7 +517,7 @@ pub fn boarding_action_system(w: &mut World, data: &Data, uuid: Uuid) {
         save(w, &b);
         if trips(w, ti, chance) {
             end_session(w, i, Some(ti));
-            return;
+            return outbox::tell(w, "PlunderSelfDestructEvent", Some(&[uuid]), |_, _| {});
         }
     }
     if keys.started(key::PLUNDER_CAPTURE) && b.capture == Capture::None && capturable(data, &w.entities[ti].c)
@@ -497,12 +525,12 @@ pub fn boarding_action_system(w: &mut World, data: &Data, uuid: Uuid) {
         charge_session(w, data, i, ti, &mut b);
         if trips(w, ti, 0.1) {
             end_session(w, i, Some(ti));
-            return;
+            return outbox::tell(w, "PlunderSelfDestructEvent", Some(&[uuid]), |_, _| {});
         }
         let won = w.rng.next() < b.capture_odds / 100.0;
         if !won {
             end_session(w, i, Some(ti));
-            return;
+            return outbox::tell(w, "BoardingRepelledEvent", Some(&[uuid]), |_, _| {});
         }
         b.capture = Capture::Succeeded;
         save(w, &b);

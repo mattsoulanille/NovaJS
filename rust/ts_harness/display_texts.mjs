@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// What the display is told of a room as a joiner has it, against the baseline that TS wrote of it, at the far end (bench/bridge/decode.mjs):
+// What the display is told of a room as a joiner has it, against the baseline that TS wrote of it, at the far end (frame_decoder.ts):
 //   node ts_harness/display_texts.mjs <sim_wasm.wasm (features bridge)> <baseline bundle.json> [<...> ...] [--any]
 //   node ts_harness/display_texts.mjs --one-room <sim_wasm.wasm> <baseline bundle.json> <a later one> [...]     (their .inputs.json beside them)
 // Every value that the message has of every entity must be the baseline's: the texts above all. State, digest and trace write their text out at once; the bridge
@@ -7,13 +7,13 @@
 // that is free in the wasm memory is taken and written over, and the memory grows (what the page held of it before is void then). Twice: the second
 // time a display that starts over is told of the same room, with other things where the first message lay.
 // And the other way: every entity and every registered component that the baseline has must have been told, but for the singleton, a mission's ship
-// that is still in hyperspace (who must not be told), and the components in LEFT_OUT (display.mjs); one of those that is told is a mistake here. Shots go as numbers, in their own lane, and are compared there.
+// that is still in hyperspace (who must not be told). Shots go as numbers, in their own lane, and are compared there.
 // --one-room: the first of them plays on, the display told of each tick; at the tick of each later baseline, what it holds must be what that one has. So a message after changes is
 // compared with TS as well, with nothing freed, which would have all encoded anew.
 // Exit code 1 if a value is another, and if none of the rooms has a person whose booty is a grant: that was the string which was gone. --any: rooms without one
 // will do. Exit code 2: the build has no bridge.
 import fs from 'node:fs';
-import { Display, hasBridge, LEFT_OUT, overwrite } from './display.mjs';
+import { Display, hasBridge, overwrite } from './display.mjs';
 import { loadWasmEngine } from './wasm_engine.mjs';
 
 const args = process.argv.slice(2), ANY = args.includes('--any'), ONE_ROOM = args.includes('--one-room'), [wasmPath, ...files] = args.filter(a => !['--any', '--one-room'].includes(a));
@@ -50,8 +50,8 @@ function compare(display, baseline, where) {
         const e = there.get(uuid);
         if (!e) { wrong(uuid, 'nobody has that uuid'); continue; }
         if (inHyperspace(e)) { wrong(uuid, 'the display is told of it, and it has not arrived yet'); continue; }
-        wrong(uuid, unlike(name, e.name, 'name') ?? [...components].map(([c, v]) => LEFT_OUT.has(c) ? `${c} is told: take it off LEFT_OUT` : e.components.has(c) ? unlike(v, e.components.get(c), c) : `${c}, which it has not`).find(Boolean));
-        const untold = [...e.components.keys()].filter(c => !components.has(c) && !LEFT_OUT.has(c));
+        wrong(uuid, unlike(name, e.name, 'name') ?? [...components].map(([c, v]) => e.components.has(c) ? unlike(v, e.components.get(c), c) : `${c}, which it has not`).find(Boolean));
+        const untold = [...e.components.keys()].filter(c => !components.has(c));
         wrong(uuid, untold.length && `not told of its ${untold.join(', ')}`);
         grants += !!components.get('Booty')?.grant?.outfits.length;
     }

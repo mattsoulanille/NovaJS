@@ -15,6 +15,7 @@ use crate::systems::formation::{formation_of, next_formation_slot, Formation};
 use crate::systems::npc::is_in_flock;
 use crate::systems::player_escorts::{self as pe, Deal, Marker, Provenance};
 use crate::systems::weapons::js_str_cmp;
+use crate::outbox;
 use crate::reused::PilotText;
 use crate::systems::reputation;
 use crate::systems::{combat, derive, missions, npc};
@@ -108,7 +109,7 @@ pub(super) fn board_own(w: &mut World, data: &Data, i: usize, ti: usize) -> bool
         return true;
     }
     let bay = tc.ship.filter(|_| board::capturable(data, tc)).and_then(|s| capture_bay(w, data, i, s));
-    let govt = tc.govt;
+    let (govt, hull) = (tc.govt, tc.ship);
     if let Some(bay) = bay {
         if bays::refund_fighter_to_bay(w, data, i, &BayFighter { bay, ammo_outfit: None, launch_brake: false,
             launch_coast: None }) {
@@ -119,6 +120,7 @@ pub(super) fn board_own(w: &mut World, data: &Data, i: usize, ti: usize) -> bool
             plunder::clear_hostility_toward(w, target);
             plunder::reassign_captured_wing(w, data, target);
             w.entities[i].c.target = Some(None);
+            outbox::tell(w, "BayCaptureEvent", Some(&[me]), |r, _| r.text("shipId", &data.ship_ids[hull.expect("it fits") as usize]));
             return true;
         }
     }
@@ -149,6 +151,7 @@ pub(super) fn board_own(w: &mut World, data: &Data, i: usize, ti: usize) -> bool
             m.detached = Some(false);
         }
     }
+    outbox::tell(w, "EscortRepairedEvent", Some(&[me]), |_, _| {});
     true
 }
 
@@ -178,6 +181,16 @@ pub fn capture_as_escort(w: &mut World, data: &Data, i: usize, effects: Option<&
     if let Some(e) = effects { // missions-track hook
         missions::input::in_flight(w, data, i, e);
     }
+    assigned(w, i, "escort", false);
+}
+
+/// The CaptureAssignedEvent of the pilot at `i`.
+fn assigned(w: &mut World, i: usize, kept: &str, old_ship_retained: bool) {
+    let me = w.entities[i].uuid;
+    outbox::tell(w, "CaptureAssignedEvent", Some(&[me]), |r, _| {
+        r.text("kept", kept);
+        r.flag("oldShipRetained", old_ship_retained);
+    });
 }
 
 /// `capturedShipName`.
@@ -259,6 +272,7 @@ pub fn capture_as_ship(w: &mut World, data: &Data, i: usize, name: PilotText, ef
     if let Some(e) = effects {
         missions::input::in_flight(w, data, i, e);
     }
+    assigned(w, i, "ship", slot.is_some());
 }
 
 /// The marker of a ship that the pilot `me`, whose peer is `owner`, has captured, and the rounds it has.

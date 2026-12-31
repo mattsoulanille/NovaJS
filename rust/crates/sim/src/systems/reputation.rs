@@ -173,12 +173,14 @@ pub struct Rank {
 }
 
 /// A jünk: its 'junk:<id>' key (`Data::cargo_keys` index) and flags.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Junk {
     pub key: CargoKey,
     pub scan_mask: u32,
     pub multiplies: bool,
     pub decays: bool,
+    /// `junkScanName`.
+    pub scan_name: String,
 }
 
 /// What a room has of the law (`Data::law`). The rest is the data's (`GameTables::law_systems` and what follows it).
@@ -275,7 +277,9 @@ pub(crate) fn load_tables(b: &Value, data: &mut GameTables) -> Result<(), String
         let mask = m::to_int32(j["scanMask"].as_f64().ok_or("law.junk.scanMask")?) as u32;
         let f = |k: &str| j[k].as_bool() == Some(true);
         let key = data.cargo_key(&key);
-        data.law_junk.push(Junk { key, scan_mask: mask,
+        let text = |k: &str| j[k].as_str().ok_or_else(|| format!("law.junk.{k}"));
+        let scan_name = super::contraband::scan_name(text("lcName")?, text("name")?);
+        data.law_junk.push(Junk { key, scan_mask: mask, scan_name,
             multiplies: f("multiplies"), decays: f("decays") });
     }
     let mut junk = std::mem::take(&mut data.law_junk);

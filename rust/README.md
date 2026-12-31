@@ -28,7 +28,7 @@ rust/
   Cargo.toml, Cargo.lock      workspace (pinned deps: serde, serde_json only)
   crates/detmath/             bit-exact port of nova_ecs/deterministic_math.ts + Random
   crates/sim/                 the simulation slice (World, components, systems, trace)
-  crates/bridge/              per-frame display deltas out of wasm (prototype; bench/README.md "Bridge")
+  crates/bridge/              what the display is told of each frame (PROGRESS.md "What the display is told", bench/README.md "Bridge")
   crates/sim_wasm/            raw C-ABI wasm exports (no wasm-bindgen)
   crates/cli/                 `nova_sim`: run / rollback / parse / detmath helpers
   crates/resource_fork/       read side of packages/resource_fork (resource fork + .rez)
@@ -1949,7 +1949,7 @@ JavaScript objects back to a pool. No state of the simulation depends on it.
 | the ship after it, in this system or another | in | `addEntity`: a whole encoded entity |
 | a pilot disconnects | in | `removePeer` |
 | an escort that goes along | out | EscortJumpEvent, EscortLandedEvent; it comes back by `addEntity` |
-| what a boarding, hail or landing attempt tells the pilot | out | LandingBlocked/Cleared/Request, BoardingBlocked, BoardGrant, BoardingRepelled, PlunderSelfDestruct, sounds: display only, nothing in the simulation reads them |
+| what a boarding, hail or landing attempt tells the pilot | out | LandingBlocked/Cleared/Request, BoardingBlocked, BoardGrant, BoardingRepelled, PlunderSelfDestruct, sounds: display only, nothing in the simulation reads them, so they are told where they are emitted (`sim::outbox`) and not queued |
 | a stellar dominated or let go | out | StellarDominated: the client answers with `stellarSetString` (missions stage) |
 | the room's seed, rules and speed | in | `roomSeed`, `roomRules`, `roomSpeed` |
 
@@ -2001,7 +2001,7 @@ Scenes, flying and fighting: `player_fight`, `player_controls` (retimed records,
 analog, strict play, afterburners), `player_turrets`, `player_death`,
 `player_plunder`, `player_reinforcements`, `player_inhibitor`, `player_wanted`
 (strays, police, the sweep), `player_immune`. Travel: `player_land`,
-`player_autopilot`, `player_jump`, `player_jump_cancel`, `player_gates`, `hole_unlinked`. The ship: `player_fold`,
+`player_autopilot`, `player_jump`, `player_jump_cancel`, `player_gates`, `hole_unlinked`, `gate_answers` (what a gate and a station say, cleared, asked and refused). The ship: `player_fold`,
 `player_cloak`, `player_targets`, `player_hold` (jettison, jünk, bombs).
 Encounters: `player_boarding`, `person_captured`, `person_brought` (a pilot jumps in with a hired escort and a person of another system), `grant_bay` (a bay for a gift), `player_hail`, `player_tribute`, `player_many_stellars`. The world:
 `player_arrive`, `player_room`, `player_latch`, `player_call_day`; `arrive_press` (a key, or an input, on the very

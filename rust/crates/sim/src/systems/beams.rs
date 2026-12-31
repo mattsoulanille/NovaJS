@@ -134,7 +134,6 @@ pub fn fire(w: &mut World, data: &Data, weapon_idx: u16, position: Position, ang
         aim_offset,
         count_rate: None,
     });
-    // SoundEvent: presentation only.
     (Some((uuid, i)), false)
 }
 
@@ -196,6 +195,7 @@ pub fn fire_from_entity(w: &mut World, data: &Data, src: usize, weapon_idx: u16,
     let (spawned, refused) = fire(w, data, weapon_idx, exit_point, angle, Some(owner), target,
         Some(uuid), Some(exit_point_data), aim_offset, false);
     if let Some((_, i)) = spawned {
+        crate::outbox::sound(w, data, weapon_idx);
         // stampFiringGroup: the firer's FiringGroup (escorts stage), else
         // the owner and the firer's gövt.
         w.entities[i].c.firing_group = Some(group.0.unwrap_or(owner));

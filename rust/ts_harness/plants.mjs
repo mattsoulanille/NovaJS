@@ -59,6 +59,8 @@ const GAP = at => ['gap', at], MANY = scene => ['many', scene];
 // A random room of what real clients send, in which the engine may refuse nothing alone (many_check.mjs). Caught only by the name of the refusal.
 const CLIENTS = seed => ['clients', String(seed)];
 const BRIDGE = t => ['bridge', t];
+// Each frame of the scene, its events and what the host asks, against TS (bench/bridge/check.mjs): with a rollback before each, and with frames that skip ticks.
+const FRAMES = scene => ['frames', scene];
 const APART = t => ['apart', t];
 // Scenes of one data set, their rooms on one set of tables, each against its whole bundle (nova_sim apart).
 const SYSTEMS = scenes => ['systems', scenes];
@@ -139,8 +141,8 @@ const PLANTS = [
         + '        assert!(w.live().all(|e| e.c.physics.is_none_or(|p| p.turn_rate <= 100.0)), "planted");\n    }\n', BROKEN],
     [11, "one room's hit facts are the next one's", 'sim/src/systems/player/input.rs', '    crate::systems::npc::forget_hit_facts();',
         '    if !crate::plant(11) {\n        crate::systems::npc::forget_hit_facts();\n    }', UNIT('inputs_forget')],
-    [12, 'a void tick shows its events', 'sim/src/lib.rs', '            w.outbox.out.truncate(events);',
-        '            if !plant(12) {\n                w.outbox.out.truncate(events);\n            }', ROOMS('')],
+    [12, 'a void tick shows its events', 'sim/src/lib.rs', '            w.outbox.void(events);',
+        '            if !plant(12) {\n                w.outbox.void(events);\n            }', ROOMS('')],
     [13, 'a restore keeps the fault', 'sim/src/snapshot.rs', '    w.fault = None;', '    if !crate::plant(13) {\n        w.fault = None;\n    }', ROOMS('a_fault')],
     [15, 'nobody gives a ship without one a target', 'sim/src/systems/derive.rs', '        c.target.get_or_insert(None);', '        if !crate::plant(15) {\n            c.target.get_or_insert(None);\n        }', SCENE('arrive_nowhere')],
     [16, "a flët's groups are not added up", 'sim/src/systems/spawn.rs', 'count(most + ', 'count(if crate::plant(16) { 0.0 } else { most } + ', REFUSED('counts_that')],
@@ -337,7 +339,7 @@ const PLANTS = [
         ['its captain decides later', 'n.next_decision = n.next_decision.map(|t| t + 1000.0)', 'fleet_spawner', 'npc'],
         ['it came at another time', '*c += 1.0', 'fleet_spawner', 'time'],
         ['it fires', 'l.iter_mut().for_each(|x| x.firing = !x.firing)', 'fleet_spawner', 'weapons'],
-    ].map(([what, does, scene, of], k) => [248 + k, what, 'sim/src/lib.rs', ...k ? [undefined, undefined] : ['    run_systems(w, data);\n    fault::gather(w);\n', '    run_systems(w, data);\n    first_steps(w);\n    fault::gather(w);\n'],
+    ].map(([what, does, scene, of], k) => [248 + k, what, 'sim/src/lib.rs', ...k ? [undefined, undefined] : ['    run_systems(w, data);\n    outbox::seal(w);\n', '    run_systems(w, data);\n    first_steps(w);\n    outbox::seal(w);\n'],
         SCENE(scene), { of, does }]),
     // An input that comes to nothing (small_room.mjs through replay_rooms.mjs): 256 to 258 without a row.
     [256, 'a turret order is lost, and said to be applied', 'sim/src/systems/player/input.rs', '    let From::Peer(peer) = r.from else {', '    if crate::plant(256) && matches!(input, Input::SetTurretAim(false)) || crate::plant(257) && matches!(input, Input::Control(e) if e.iter().all(|e| ACTIONS[e.0.trailing_zeros() as usize] == "map")) {\n        return Done::Applied;\n    }\n'
@@ -621,7 +623,7 @@ const PLANTS = [
     [500, `an entrant who slows down has another engine`, 'sim/src/systems/ship.rs', `        acceleration: sp.acceleration(),\n        max_velocity: sp.speed(),`, `        acceleration: if crate::plant(500) { sp.acceleration() * 1.5 } else { sp.acceleration() },\n        max_velocity: sp.speed(),`, DERIVE('person_brought')],
     [501, `the clock of a bay that is there is lost as its fighter docks`, 'sim/src/systems/bays.rs', `.last_fired = now;\n                }\n            }\n        }\n    }\n    combat::delete_entity(w, data, uuid);`, `.last_fired = if crate::plant(501) { 0.0 } else { now };\n                }\n            }\n        }\n    }\n    combat::delete_entity(w, data, uuid);`, SCENE('bay_launch_dock')],
     [502, `who joins has two of the room's own ships mixed up`, 'sim/src/scene.rs', `    crate::known::check_ships(b, &world, data, wrong)?;`, `    crate::known::check_ships(b, &world, data, wrong)?;\n    for e in world.entities.iter_mut().filter(|_| !dump && crate::plant(502)) {\n        // (Behind all that the load looks at.)\n        if let Some(Some(t)) = &mut e.c.target {\n            if let crate::world::UuidKind::Minted { kind, n } = t.kind() { *t = crate::world::Uuid::minted(kind, n + 2); }\n        }\n    }`, JOINS('ids_come_round@200')],
-    [503, `a fighter's firing group is given to whoever came last`, 'sim/src/systems/weapons.rs', `    if let Some((_, at)) = spawned {\n        // stampFiringGroup`, `    if let Some((_, at)) = spawned.map(|s| if crate::plant(503) { (s.0, w.entities.len() - 1) } else { s }) {\n        // stampFiringGroup`, SCENE('fighter_ids_come_round')],
+    [503, `a fighter's firing group is given to whoever came last`, 'sim/src/systems/weapons.rs', `    if let Some((_, at)) = spawned {\n        crate::outbox::sound(`, `    if let Some((_, at)) = spawned.map(|s| if crate::plant(503) { (s.0, w.entities.len() - 1) } else { s }) {\n        crate::outbox::sound(`, SCENE('fighter_ids_come_round')],
     [505, `the parts of a carrier are free while it still has its turn`, 'sim/src/systems/weapons.rs', `    DISPLACED.with(|d| d.borrow_mut().push(gone));`, `    let mut gone = gone;\n    if crate::plant(505) { w.entities[i].c.parts = gone.parts.take(); }\n    DISPLACED.with(|d| d.borrow_mut().push(gone));`, SCENE('fighter_ids_come_round')],
     [506, `a ship is loaded under the id of a shot`, 'sim/src/limits.rs', `    if e.c.kind == Kind::Ship {\n        return Err(format!("unsupported: the ship`, `    if e.c.kind == Kind::Ship && !crate::plant(506) {\n        return Err(format!("unsupported: the ship`, REFUSED('an_id_that_no_ship_can_have')],
     [507, `a rock is loaded that the room has yet to count`, 'sim/src/limits.rs', `    if n >= w.id_counter {`, `    if n >= w.id_counter && !crate::plant(507) {`, UNIT('a_rock_before_its_number')],
@@ -709,7 +711,7 @@ const PLANTS = [
     [582, `jünk of a pilot's full hold breeds and rots in the order of its numbers`, 'sim/src/systems/player/cargo.rs', `    keys.dedup();\n    for key in keys {`, `    keys.dedup();\n    if crate::plant(582) { keys.sort(); }\n    for key in keys {`, REUSE('hold_full')],
     [583, `goods move out to the escorts in the order of their numbers`, 'sim/src/systems/player_escorts/pool.rs', `    keys.sort_by(|&a, &b| weapons::js_str_cmp(`, `    if crate::plant(583) { return keys.sort(); }\n    keys.sort_by(|&a, &b| weapons::js_str_cmp(`, SCENE('hold_full')],
     [584, `whose an entity is does not follow the pilot`, 'bridge/src/lib.rs', `owned_by: dc::owned_by(v),`, `owned_by: dc::owned_by(v).filter(|_| !sim::plant(584)),`, BRIDGE('whatever_is_read')],
-    [585, `nor a pilot's stellar`, 'bridge/src/lib.rs', `v.player.and_then(|p| p.stellar)`, `v.player.and_then(|p| p.stellar).filter(|_| !sim::plant(585))`, BRIDGE('whatever_is_read')],
+    [585, `nor a pilot's stellar`, 'bridge/src/lib.rs', `player: mask(FROM_PLAYER),`, `player: mask(FROM_PLAYER) & !if sim::plant(585) { mask(&["PlanetTargetComponent"]) } else { 0 },`, BRIDGE('whatever_is_read')],
     [586, `nor what its mission calls a ship`, 'bridge/src/lib.rs', `mission_name: mission_name(v),`, `mission_name: mission_name(v).filter(|_| !sim::plant(586)),`, BRIDGE('whatever_is_read')],
     [587, `the display is told of no beam`, 'bridge/src/lib.rs', `[&w.kinds.ships[..], &w.kinds.beams,`, `[&w.kinds.ships[..], if sim::plant(587) { &[] } else { &w.kinds.beams },`, TOLD('beams@212')],
     [588, `the free places of a list of haggles name a stellar`, 'sim/src/systems/player/hail.rs', `f.debug_list().entries(self.list())`, `f.debug_list().entries(if crate::plant(588) { &self.list[..] } else { self.list() })`, UNIT('a_haggled_stellar')],
@@ -769,6 +771,29 @@ const PLANTS = [
     [636, `who begins to jump away at a great speed does not brake`, 'sim/src/systems/travel.rs', `            if let Some(brake) = j.brake {`, `            if let Some(brake) = j.brake.filter(|b| !(crate::plant(636) && *b > 300.0)) {`, SCENE('arrive_mid_burn')],
     [636, `(and the ships that TS completed say so too)`, , , , DERIVE('arrive_mid_burn')],
     [450, `a baseline beside a genesis is taken`, 'sim/src/scene.rs', `    if let Some(k) = twice {`, `    if let Some(k) = twice.filter(|_| !crate::plant(450)) {`, REFUSED('a_baseline_and_a_genesis')],
+    [701, `a shot's collision is told before what comes of it`, 'sim/src/outbox.rs', `            o.push((UNSEALED, Out::Collision { other: *other, position, weapon }));`, `            o.push((UNSEALED, Out::Collision { other: *other, position, weapon }));\n            if crate::plant(701) { let n = o.len(); o.swap(n - 1, n - 2); }`, FRAMES('flying_taken')],
+    [702, `an event is of the tick after its own`, 'sim/src/outbox.rs', `(tick, from) = (now.frame as u64,`, `(tick, from) = (now.frame as u64 + u64::from(crate::plant(702)),`, FRAMES('flying_taken')],
+    [703, `what the display has had is told again when its tick is`, 'sim/src/outbox.rs', `self.on && frame as u64 + 1 > self.after`, `self.on && (frame as u64 + 1 > self.after || crate::plant(703))`, FRAMES('flying_taken')],
+    [703, `(at both places)`, 'sim/src/outbox.rs', `if tick <= o.after {`, `if tick <= o.after && !crate::plant(703) {`],
+    [704, `the events of ticks that are taken back stay`, 'sim/src/outbox.rs', `self.out.retain(|e| e.0 <= tick)`, `self.out.retain(|e| e.0 <= tick || crate::plant(704))`, FRAMES('flying_taken')],
+    [705, `who died is told only while events are wanted`, 'sim/src/outbox.rs', `        w.outbox.died.push(target);`, `        if !crate::plant(705) || w.outbox.wants(w.time.frame) { w.outbox.died.push(target); }`, FRAMES('beam_point')],
+    [706, `nobody is told whom an event is for`, 'sim/src/outbox.rs', `to: to.map(|t| t.to_vec())`, `to: to.filter(|_| !crate::plant(706)).map(|t| t.to_vec())`, FRAMES('arrive_press')],
+    [707, `a death has the time before its tick`, 'sim/src/outbox.rs', `            *time = now;`, `            if !crate::plant(707) { *time = now; }`, FRAMES('player_hold')],
+    [708, `a ship that leaves takes along what it leaves behind`, 'sim/src/outbox.rs', `if !less.contains(name)`, `if (crate::plant(708) || !less.contains(name))`, FRAMES('capture_leaving')],
+    [709, `a bay's launch says that it does not loop`, 'sim/src/outbox.rs', `Some(l) if l || !bay =>`, `Some(l) if l || !bay || crate::plant(709) =>`, FRAMES('weapon_sounds')],
+    [710, `a request to land is answered in other words`, 'sim/src/systems/player/nav.rs', `(draw("landingRequest") % 4) as f64`, `(draw("landingRequest") % 4) as f64 + f64::from(u8::from(crate::plant(710)))`, FRAMES('arrive_press')],
+    [711, `whose a thing is that the room made nobody knows`, 'sim/src/lookups.rs', `data.parse_input_uuid(uuid).and_then(|u| w.get(u)).map(|e| View::entity(`, `data.parse_input_uuid(uuid).filter(|_| !crate::plant(711)).and_then(|u| w.get(u)).map(|e| View::entity(`, FRAMES('flying_taken')],
+    [712, `a ship that is a pilot's by its owner alone is not among theirs`, 'sim/src/lookups.rs', `stamps(v).into_iter().flatten().any(`, `stamps(v).into_iter().take(if crate::plant(712) { 1 } else { 2 }).flatten().any(`, FRAMES('capture_leaving')],
+    [713, `the parts of the hash lack one`, 'sim/src/lookups.rs', `d.resources.iter()`, `d.resources.iter().skip(usize::from(crate::plant(713)))`, FRAMES('arrive_press')],
+    [714, `a component that is gone stays in the display`, 'bridge/src/lib.rs', `                    gone |= 1 << k;`, `                    if !sim::plant(714) { gone |= 1 << k; }`, FRAMES('capture_leaving')],
+    [715, `how an escort looks does not follow what it does`, 'bridge/src/lib.rs', `escort: mask(FROM_ESCORT),`, `escort: mask(FROM_ESCORT) & !if sim::plant(715) { mask(&["AnimationComponent"]) } else { 0 },`, BRIDGE('whatever_is_read')],
+    [716, `an entity's name does not follow its travel`, 'bridge/src/lib.rs', `masks.row | masks.travel | masks.escort`, `masks.row | (if sim::plant(716) { 0 } else { masks.travel }) | masks.escort`, BRIDGE('whatever_is_read')],
+    [717, `an entity in its wire form lacks its name`, 'sim/src/outbox.rs', `if let Some(parts) = digest::name_parts(v) {`, `if let Some(parts) = digest::name_parts(v).filter(|_| !crate::plant(717)) {`, FRAMES('capture_leaving')],
+    [718, `the digest's parts are of the tick before`, 'sim/src/lookups.rs', `json_str(name));\n    format!("{{\\"tick\\":{},\\"hash\\":\\"{:08x}\\",\\"entities\\":{},\\"resources\\":{}}}", w.time.frame as u64,`, `json_str(name));\n    format!("{{\\"tick\\":{},\\"hash\\":\\"{:08x}\\",\\"entities\\":{},\\"resources\\":{}}}", w.time.frame as u64 - u64::from(crate::plant(718)),`, FRAMES('arrive_press')],
+    [719, `the display is said to have one entity less`, 'sim_wasm/src/display_bridge.rs', `sim::lookups::uuids(data, &shown())`, `sim::lookups::uuids(data, &shown()[usize::from(sim::plant(719))..])`, FRAMES('arrive_press')],
+    [720, `a gate that refuses says that it is a wormhole`, 'sim/src/systems/player/nav.rs', `if info.wormhole { "wormhole" }`, `if info.wormhole || crate::plant(720) { "wormhole" }`, FRAMES('gate_answers')],
+    [721, `a rock that breaks says nothing of its explosion`, 'sim/src/systems/asteroids.rs', `Some(e) => r.text("explosion", e),`, `Some(e) if !crate::plant(721) => r.text("explosion", e),\n            Some(_) => r.nothing("explosion"),`, FRAMES('asteroid_field')],
+    [722, `after a refused tick the host has no answer`, 'sim_wasm/src/display_bridge.rs', `super::whole(e).map(`, `super::whole(e).filter(|_| !sim::plant(722)).map(`, MODULE('a_refused_tick')],
 ];
 
 // (A number that is gone, or never was, would be counted as caught.)
@@ -779,6 +804,9 @@ fs.rmSync(SRC, { recursive: true, force: true });
 // (One by one: SRC may lie in rust/out, and cpSync copies nothing into itself, whatever is left out.)
 fs.mkdirSync(SRC, { recursive: true });
 for (const f of fs.readdirSync(RUST)) if (!/^(out|target|node_modules)$/.test(f)) fs.cpSync(path.join(RUST, f), path.join(SRC, f), { recursive: true });
+// (A test of the bridge reads the decoder, at its place beside the crates' folder.)
+fs.rmSync(path.join(OUT, 'packages'), { force: true });
+fs.symlinkSync(path.join(RUST, '../packages'), path.join(OUT, 'packages'));
 const unlike = [];
 for (const [n, , file, from, to] of PLANTS) {
     if (from === undefined) continue;
@@ -871,6 +899,13 @@ const gap = async (which, plant) => {
     const r = await sh('node', [path.join(RUST, 'ts_harness/display_gap.mjs'), wasm, dir, '--gap', at]);
     fs.writeFileSync(file, r.said);
     return { ...r, file };
+};
+const frames = async (scene, plant) => {
+    const [dir, wasm] = await Promise.all([record(scene), wasmOf(plant, ['bridge'])]), file = path.join(OUT, plant ? `plant${plant}.txt` : `none.frames.${scene}.txt`);
+    const check = [path.join(RUST, 'bench/bridge/check.mjs'), wasm, dir, '--scene', path.join(RUST, 'scenes', `${scene}.json`), '--rollback'], runs = await Promise.all([sh('node', check), sh('node', [...check, '--every', '3'])]);
+    fs.writeFileSync(file, runs.map(r => r.said).join(''));
+    // (Only a frame that is unlike TS's counts, not one that could not be compared.)
+    return { status: plant ? +runs.some(r => /BRIDGE MISMATCH/.test(r.said)) : runs[0].status || runs[1].status, said: '', file };
 };
 const many = async (scene, plant) => {
     const [dir, wasm] = await Promise.all([record(scene), wasmOf(plant, ['bridge'])]), file = path.join(OUT, plant ? `plant${plant}.txt` : `none.many.${scene}.txt`);
@@ -990,11 +1025,11 @@ const near = async (seed, plant) => {
     fs.writeFileSync(file, r.said);
     return { ...r, file };
 };
-const OURS = { gap, many, clients, near, systems, told, together, derive: derives, loads, sweep, wire_shapes: wire, room, rollback: rollbacks, scene: against, hulls, wasm: wasmRoom, late: changing('late_log.mjs'), stale: changing('stale_fuzz.mjs'), reuse: (scene, plant) => reuse('reuse', scene, plant), pilots: (scene, plant) => reuse('pilots', scene, plant) };
+const OURS = { gap, frames, many, clients, near, systems, told, together, derive: derives, loads, sweep, wire_shapes: wire, room, rollback: rollbacks, scene: against, hulls, wasm: wasmRoom, late: changing('late_log.mjs'), stale: changing('stale_fuzz.mjs'), reuse: (scene, plant) => reuse('reuse', scene, plant), pilots: (scene, plant) => reuse('pilots', scene, plant) };
 const run = ([test, filter], plant, build) => OURS[test] ? build ? { status: 0 }
     : OURS[test](filter, plant) : new Promise(done => {
     const file = path.join(OUT, build ? `build.${test.replace('--', '')}.txt` : plant ? `plant${plant}.txt` : `none.${test.replace('--', '')}.${filter}.txt`);
-    const child = spawn('cargo', ['test', '--release', '-j', BUILD, '-p', ['bridge', 'sim_wasm'].includes(test) ? test : 'sim', ...['--lib', 'bridge', 'sim_wasm'].includes(test) ? ['--lib'] : ['--test', test],
+    const child = spawn('cargo', ['test', '--release', '-j', BUILD, '-p', ['bridge', 'sim_wasm'].includes(test) ? test : 'sim', ...['--lib', 'bridge', 'sim_wasm'].includes(test) ? ['--lib'] : ['--test', test], ...test === 'sim_wasm' ? ['--features', 'bridge'] : [],
         ...build ? ['--no-run'] : [filter, '--', '--nocapture']], { cwd: SRC,
         env: { ...process.env, CARGO_TARGET_DIR: path.join(OUT, 'target'), PLANT: String(plant), ...long ? { NOPANIC_CASES: 'all' } : {} } });
     let said = '';

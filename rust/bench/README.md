@@ -1360,9 +1360,11 @@ one workload class at the expense of the others.
 
 ## Bridge: what the display reads per frame (branch experiment/rust-core-bridge, 2026-12-24, oracle 6ea1ade8)
 
-A measurement prototype. Nothing is wired into the game. The question: if the
-simulation ran in wasm, what would it cost per presented frame to give the
-existing TS renderer and HUD what they read today?
+First a measurement prototype, for the question: if the simulation ran in wasm,
+what would it cost per presented frame to give the existing TS renderer and HUD
+what they read today? Since 2026-12-30 it tells the display all that TypeScript's
+engine tells it (`PROGRESS.md`, "What the display is told"), and its cost was
+measured again: "With everything told", below.
 
 **Answer:** the worker's side is 5-50 µs, 12-15 times less than today's
 `DeltaFrameEncoder`, and does not lower the rollback speedup (K=8 ratio with it:
@@ -1409,13 +1411,13 @@ Per frame, one tick each, 600 ticks (`bridge/survey.mjs`):
 
 (Entities: at the first frame. dense110's number grows, so more than 114 can change.)
 
-### The prototype
+### The encoder
 
 `crates/bridge` writes the same frame as a delta into flat buffers (`ops` u32,
 `nums` f64, `shots` f32, new strings); the format is in its header.
 `sim_wasm --features bridge` exports it (off by default: the benchmark artifact
-does not have it). `bridge/worker_side.mjs` copies the message out of linear memory
-into one transferable buffer, `bridge/decode.mjs` rebuilds the `SimulationFrame`, and
+does not have it). `packages/nova/src/rust_engine/frame_message.ts` copies the message out of linear memory
+into one transferable buffer, `frame_decoder.ts` there rebuilds the `SimulationFrame`, and
 the unchanged `applySimulationFrame` takes it. Each entity has a shadow of the
 typed state last sent, per component group; equal groups are skipped, others are
 encoded with the digest's encoders and compared. The encoder is outside
@@ -1428,13 +1430,10 @@ event queue, value by value. All 74 scenes agree at one frame per tick, at one p
 agree too (dense110 with the rollback). Three deliberate mutants were caught, one of
 which only broke deltas. (That was on 2026-12-24. Nothing ran it again until 2026-12-28, see the end of this section; since then `tiny.sh` does, on four scenes.)
 
-**Not covered:** four events are captured (ZeroArmor, Death, ProjectileExplode,
-ProjectileCollision), all that the benchmark scenes emit. The others would need a tap
-each where they are emitted; the 74 scenes also emit DistressCall, AsteroidBreak,
-FighterDocked, PlayerSound, ReinforcementArrival and AssistComplete. The synthetic
-data has no fire sounds, so SoundEvent (about one per shot fired on real data)
-is absent: an estimated few µs per frame at dense110's rate. Of the state, 49
-components are not sent; both lists, with who reads each, are in `PROGRESS.md`, "What the bridge does not send yet".
+**Not covered by the figures of 2026-12-24 below:** 49 components and 37 events, which it did not
+send then. The benchmark scenes emit none of those events, and the synthetic data
+has no fire sounds, so SoundEvent (about one per shot fired on real data) is absent
+(scene `weapon_sounds` has some).
 
 ### Cost per presented frame
 
@@ -1488,6 +1487,43 @@ not established. Count `apply` as unchanged by the bridge.
 
 The first frame of a system (everything): encode and copy 56-430 µs against
 100-1400, decode 53-275 against 205-2075 (that TS figure is its clone).
+
+### With everything told (2026-12-31)
+
+`bridge/measure.mjs` again, before (95c28f502) and after the engine tells the display every component and event, in
+Chrome 159 headless on the shared box (load 5-16 of 32 cores): one tick a frame, five interleaved rounds of before, after, before
+once more, TS. Mean µs a frame, median of the rounds (range). "Worker" is encode, copy and send; "display"
+receive and decode. `sounds110` is dense110 with fire sounds.
+
+| scene | | worker | display | apply | KiB |
+|---|---|---|---|---|---|
+| bench10 | before | 5.3 (4.7-6.1) | 2.7 | 4.0 | 1.58 |
+| | after | 5.6 (4.9-5.9) | 2.7 | 4.0 | 1.59 |
+| | TS | 38 (33-41) | 12 | 6.3 | |
+| bench50 | before | 11.4 (10.9-13.5) | 5.2 | 21 | 6.76 |
+| | after | 13.4 (12.1-14.4) | 5.8 | 23 | 6.76 |
+| | TS | 153 (130-170) | 43 | 33 | |
+| bench110 | before | 31 (29-35) | 13 | 98 | 21.28 |
+| | after | 33 (30-35) | 13 | 98 | 21.28 |
+| | TS | 451 (378-539) | 121 | 133 | |
+| bench200 | before | 51 (46-65) | 23 | 235 | 38.32 |
+| | after | 56 (48-57) | 24 | 241 | 38.33 |
+| | TS | 888 (586-1167) | 206 | 347 | |
+| dense110 | before | 62 (53-74) | 29 | 298 | 46.73 |
+| | after | 60 (54-68) | 28 | 295 | 46.73 |
+| | TS | 991 (872-1187) | 225 | 457 | |
+| sounds110 | before | 62 (52-71) | 28 | 296 | 46.73 (without the sounds) |
+| | after | 67 (57-69) | 30 | 304 | 47.22 |
+| | TS | 972 (666-1284) | 226 | 436 | |
+
+The worker's side after against before, round by round: 1.01 (dense110) to 1.11 (bench50) at the median; the two runs of
+"before" against each other 0.94 to 0.98, single rounds 0.79 to 1.26. So it costs a few per cent more, 5 µs a frame at the
+most, and only bench50's is more than this machine's noise (above 1 in all five rounds). The first
+frame of a system is as it was to encode (84-575 µs) and up to a fifth dearer to decode (74-343 µs).
+
+These scenes have no players, so most of the 49 components are not in them: the figures say what it costs to look for
+them, and `sounds110` what a dense fight's sounds do. A crowd of pilots with missions, cargo and
+escorts was not timed.
 
 ### hashSimulationState
 
@@ -1558,17 +1594,16 @@ Four faults were found in review 14 and by the checks and the reading that came 
   the origin, list it and beep for it. (`display_texts.mjs` even asked for it.)
 
 Why `bridge/check.mjs` did not see the beams: it can, and `beams` was among its 74 scenes, but it was last run some ten hours before e3ce944e0, by hand, and no script ran it. It could not have been run on the
-later scenes either: it played no player's records, and the first component not sent yet would have ended it. Now it plays them, and the only difference it allows is what `LEFT_OUT` and `NOT_TAPPED`
-(ts_harness/display.mjs) name, each name counted. Whatever else only one side tells, be it an entity, a component or an event, is a mismatch and is named, also what the bridge tells and TS does not. `tiny.sh` runs it on every scene that it
+later scenes either: it played no player's records, and the first component not sent yet would have ended it. Now it plays them, and allows no difference at all. (Until 2026-12-30 it allowed what the bridge did not send yet.) Whatever only one side tells, be it an entity, a component or an event, is a mismatch and is named, also what the bridge tells and TS does not. `tiny.sh` runs it on every scene that it
 plays, with a rollback before each frame; without scenes on `pilot_records`, `capture_contest`, `beams` and `mission_jump_in`, there also with three ticks to a frame. `bridge/met.mjs` adds up what was met over all the scenes and names what
-is on the lists and in no scene: of those nobody has compared anything. TS never tells `PendingMissionJump` at all, so that one is always among them.
+is in no scene: of those nobody has compared anything. It fails on one that is not in `NEVER_TOLD` (ts_harness/display.mjs), which says of each why no frame can have it.
 
 First run over all 307 scenes (2026-12-28): every frame agrees but in one scene, `person_one_form`. A person who becomes one of the cast again has the same name in another place of the memory; the bridge numbered its texts by their place, so it told
-`PersComponent` once more with nothing changed. Now equal texts have one number. Met by no scene: of what is not sent `GateArrival`, `PendingMissionJump`, `SoundEvent`, `ControlEvent`, `ControlState`; of what is sent only
+`PersComponent` once more with nothing changed. Now equal texts have one number. Met by no scene, now that `weapon_sounds` has the `SoundEvent`: `GateArrival`, `PendingMissionJump`, `ControlEvent`, `ControlState`, and
 `Projectile`, `ProjectileData` and `JamDecisionComponent`, which are the shots', and those cross as numbers in their own lane.
 
 What looks now, beside that: `whatever_is_read_is_followed` (crates/bridge) takes each group from each entity of the fixture's rooms and puts another's in its place, and wants the display to hold what a new one is told, so an encoder that reads
-a group which its mask does not follow fails there; a build with debug assertions counts the entities; `a_ship_in_hyperspace_is_told_when_it_arrives` asks each tick who is told; `display_texts.mjs` wants every entity, shot and component of TS's baseline told, but for its list `LEFT_OUT`, and with
+a group which its mask does not follow fails there; a build with debug assertions counts the entities; `a_ship_in_hyperspace_is_told_when_it_arrives` asks each tick who is told; `display_texts.mjs` wants every entity, shot and component of TS's baseline told, and with
 `--one-room` the same of a display that followed the room there; `display_follow.mjs` compares one whose peer goes back and frees with one whose peer only plays.
 
 ## The last timings (`last.sh`)

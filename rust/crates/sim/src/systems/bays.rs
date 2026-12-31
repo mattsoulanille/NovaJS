@@ -512,6 +512,7 @@ pub(crate) fn dock_fighter(w: &mut World, data: &Data, i: usize, home: Uuid) {
         }
     }
     combat::delete_entity(w, data, uuid);
+    crate::outbox::tell(w, "FighterDockedEvent", Some(&[uuid]), |r, _| r.of("carrier", home));
 }
 
 /// TS `BayDockRangeSystem`.

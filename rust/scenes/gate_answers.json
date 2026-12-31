@@ -1,0 +1,15 @@
+{"name": "gate_answers", "_doc": "Missions stage. What traffic control says at a hypergate and at a station (patched: the rock there): cleared at once; asked from outside the zone, by enough pilots for both forms of a gate's answer, and cleared on drifting in; refused to one with a bad record.", "system": "nova:129", "slice": "missions", "ticks": 300, "inputSeed": 5, "patches": {"Planet": {"nova:130": {"govt": "nova:128", "minStatus": -100, "flags": {"uninhabited": false}}, "nova:137": {"flags": {"isStation": true, "uninhabited": false}}}}, "ships": [],
+ "players": [
+  {"uuid": "player0", "peerId": "p0", "shipId": "nova:128", "x": 10, "y": 260, "rotation": 0, "vx": 0, "vy": 0, "keys": [["land", 5, 8], ["land", 60, 63]]},
+  {"uuid": "player1", "peerId": "p1", "shipId": "nova:128", "x": 300, "y": 250, "rotation": 0, "vx": -40, "vy": 0, "keys": [["land", 5, 8]]},
+  {"uuid": "player2", "peerId": "p2", "shipId": "nova:128", "x": 310, "y": 260, "rotation": 0, "vx": -40, "vy": 0, "keys": [["land", 5, 8]]},
+  {"uuid": "player3", "peerId": "p3", "shipId": "nova:128", "x": 320, "y": 240, "rotation": 0, "vx": -40, "vy": 0, "keys": [["land", 5, 8]]},
+  {"uuid": "player4", "peerId": "p4", "shipId": "nova:128", "x": 330, "y": 250, "rotation": 0, "vx": -40, "vy": 0, "keys": [["land", 5, 8]]},
+  {"uuid": "player5", "peerId": "p5", "shipId": "nova:128", "x": 340, "y": 260, "rotation": 0, "vx": -40, "vy": 0, "keys": [["land", 5, 8]]},
+  {"uuid": "player6", "peerId": "p6", "shipId": "nova:128", "x": 350, "y": 240, "rotation": 0, "vx": -40, "vy": 0, "keys": [["land", 5, 8]]},
+  {"uuid": "player7", "peerId": "p7", "shipId": "nova:128", "x": 40, "y": 200, "rotation": 0, "vx": 0, "vy": 0, "keys": [["land", 5, 8]], "pilot": {"SystemLegalRecords": [["nova:129", -1000]]}},
+  {"uuid": "player8", "peerId": "p8", "shipId": "nova:128", "x": -300, "y": -200, "rotation": 0, "vx": 0, "vy": 0, "keys": [["land", 5, 8]]},
+  {"uuid": "player9", "peerId": "p9", "shipId": "nova:128", "x": -600, "y": -220, "rotation": 0, "vx": 40, "vy": 0, "keys": [["land", 5, 8]]}
+ ],
+ "npcs": []
+}

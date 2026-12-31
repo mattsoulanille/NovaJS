@@ -434,7 +434,7 @@ pub fn weapons_system(w: &mut World, data: &Data) {
                             a.current = a.min;
                         }
                     }
-                    w.events.push(crate::events::Event::ZeroArmor { target: w.entities[i].uuid, time: time.time });
+                    crate::outbox::emit(w, crate::events::Event::ZeroArmor { target: w.entities[i].uuid, time: time.time });
                     break;
                 }
             } else if refused && (if weapon.kind == crate::data::WeaponType::Beam {
@@ -776,6 +776,7 @@ pub fn fire_from_entity(w: &mut World, data: &Data, src: usize, weapon_idx: u16,
             Some(owner), target, Some(uuid), Some(movement.velocity), false)
     };
     if let Some((_, at)) = spawned {
+        crate::outbox::sound(w, data, weapon_idx);
         // stampFiringGroup: the firer's FiringGroup (escorts stage), else
         // the owner and the firer's GovtComponent (ai stage).
         w.entities[at].c.firing_group = Some(group.0.unwrap_or(owner));
@@ -868,7 +869,6 @@ pub fn fire_projectile(w: &mut World, data: &Data, weapon_idx: u16, position: Po
     }
     let uuid = w.mint(IdKind::Projectile);
     let i = w.insert(uuid, c);
-    // SoundEvent: presentation only.
     (Some((uuid, i)), false)
 }
 
@@ -1049,6 +1049,7 @@ pub fn fire_subs(w: &mut World, data: &Data, weapon_idx: u16, source: Uuid, end:
                 None
             };
             let mut i = 0usize;
+            let mut heard = false;
             while (i as f64) < sub.count && (replacement || budget > 0.0) {
                 let angle = angles.get(i).copied().unwrap_or(Angle::new(0.0));
                 let heading = base_heading.add_angle(angle);
@@ -1061,6 +1062,10 @@ pub fn fire_subs(w: &mut World, data: &Data, weapon_idx: u16, source: Uuid, end:
                         launch_velocity, true)
                 };
                 if let Some((u, k)) = spawned {
+                    // (`silent`: a burst is heard once.)
+                    if !std::mem::replace(&mut heard, true) {
+                        crate::outbox::sound(w, data, sub.weapon);
+                    }
                     if !replacement {
                         budget -= 1.0;
                     }
@@ -1107,7 +1112,7 @@ pub(crate) mod tests {
             blast_hurts_firing_ship: false,
             vulnerable_to: crate::collision::TypeSet::EMPTY,
             hit_types: crate::collision::TypeSet::NORMAL, hull_template: None, anim_frames: None,
-            submunitions: Vec::new(),
+            submunitions: Vec::new(), sound: None, loop_sound: None,
             beam: None,
         }
     }

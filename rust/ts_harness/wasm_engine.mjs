@@ -83,6 +83,11 @@ export async function loadWasmEngine(wasm) {
             if (!x.dropped_count()) return [];
             return JSON.parse(textOf('dropped'));
         },
+        /** The text that the export `name` makes of texts. */
+        text(name, ...texts) {
+            const held = texts.map(passString);
+            try { return textOf(name, ...held.flat()); } finally { held.forEach(([p, n]) => x.dealloc(p, n)); }
+        },
         /** The whole-state digest line (sim::digest::digest_line). */
         digestLine: tick => textOf('digest_line', tick),
         traceLine: tick => textOf('trace_line', tick),

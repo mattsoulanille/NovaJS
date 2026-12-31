@@ -381,7 +381,6 @@ pub fn day_number([year, month, day]: [f64; 3]) -> f64 {
 pub fn step(w: &mut World, data: &Data) {
     if !w.events.is_empty() {
         for ev in std::mem::take(&mut w.events) {
-            crate::outbox::tap(w, &ev); // bridge-track hook
             match ev {
                 // Its ShipControlEvent, then its ControlTickEvent.
                 Event::InputControl { target } => {
@@ -394,7 +393,8 @@ pub fn step(w: &mut World, data: &Data) {
                         w.events.push(Event::HeldControl { target, held });
                     }
                 }
-                Event::SystemMove { target } => crate::systems::missions::input::system_move(w, data, target), // missions-track hook
+                Event::SystemMove { target, to, keep_coordinates } =>
+                    crate::systems::missions::input::system_move(w, data, target, &to, keep_coordinates), // missions-track hook
                 Event::Delete { uuid } => crate::systems::combat::target_removed_system(w, uuid),
                 // Its WeaponsChanged comes behind StepEvent: the step is still to run on the old clocks.
                 Event::OutfitsChanged { target } => outfits::outfits_changed(w, data, target),

@@ -298,8 +298,8 @@ export async function makeGameTables(gameData: SimulationGameDataInterface,
         law.ranks.push({ id, affilGovt, weight, rankFlags });
     });
     const junk: Record<string, unknown> = {};
-    await rows.each('Junk', ids.Junk ?? [], true, (id, { scanMask, multiplies, decays }) => {
-        law.junk.push({ id, scanMask, multiplies, decays });
+    await rows.each('Junk', ids.Junk ?? [], true, (id, { name, lcName, scanMask, multiplies, decays }) => {
+        law.junk.push({ id, name, lcName, scanMask, multiplies, decays });
         junk[id] = { multiplies, decays };
     });
     const galaxy = Object.fromEntries(sorted(ids.System).map(id => {

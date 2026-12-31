@@ -11,7 +11,7 @@
 //! collision types in `Components` like any collider's, so CollisionSystem,
 //! the proximity fuse and the hull updates treat them like the rest.
 //! `AsteroidBreakEvent` is for the display: nothing in the simulation
-//! handles it, so it is not queued.
+//! handles it, so it is told (crate::outbox) and not queued.
 
 use crate::collision::{Hull, TypeSet, KNOWN_TYPES};
 use crate::components::*;
@@ -90,6 +90,9 @@ pub struct AsteroidInfo {
     /// (`animationRef`: owner, id).
     pub animation_ref: [String; 2],
     pub debris_ref: [String; 2],
+    /// `explosion` and `particles` [count, color]: the display's.
+    pub explosion: Option<String>,
+    pub particles: [f64; 2],
 }
 
 /// The rock / debris state of an entity.
@@ -380,6 +383,16 @@ pub fn asteroid_damage_system_at(w: &mut World, data: &Data, uuid: Uuid, i: usiz
         }
     }
     combat::delete_entity(w, data, uuid);
+    crate::outbox::tell(w, "AsteroidBreakEvent", None, |r, _| {
+        r.at("position", position);
+        match &info.explosion {
+            Some(e) => r.text("explosion", e),
+            None => r.nothing("explosion"),
+        }
+        r.number("particleCount", info.particles[0]);
+        r.number("particleColor", info.particles[1]);
+        r.number("radius", info.radius);
+    });
 }
 
 /// TS `ScoopSystem` (CollisionEvent handler, after BlastCollisionSystem):

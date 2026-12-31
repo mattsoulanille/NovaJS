@@ -21,8 +21,7 @@ pub fn repaired_armor(max: f64, disable_armor_fraction: f64) -> f64 {
     m::js_min(max, (disable_armor_fraction + REPAIR_MARGIN_FRACTION) * max)
 }
 
-/// TS `AssistBehaviorSystem` (args Assisting, MovementState, ...). Its
-/// AssistCompleteEvent has no handler in the simulation.
+/// TS `AssistBehaviorSystem` (args Assisting, MovementState, ...).
 pub fn assist_behavior_system(w: &mut World, data: &Data) {
     if !w.npc_extra.slots().iter().any(|x| x.assisting.is_some()) {
         return;
@@ -38,6 +37,13 @@ pub fn assist_behavior_system(w: &mut World, data: &Data) {
         }
         let done = |w: &mut World| w.group_mut::<NpcExtra>(i).unwrap().assisting = None;
         let client = w.index_of(a.client);
+        let helped = |w: &mut World, repair: bool| {
+            let helper = w.entities[i].uuid;
+            crate::outbox::tell(w, "AssistCompleteEvent", Some(&[a.client]), |r, _| {
+                r.of("helper", helper);
+                r.flag("repair", repair);
+            });
+        };
         let Some((ci, cm)) = client.and_then(|ci| w.entities[ci].c.movement.map(|m| (ci, m))) else {
             done(w);
             continue;
@@ -73,6 +79,7 @@ pub fn assist_behavior_system(w: &mut World, data: &Data) {
                 }
             }
             done(w);
+            helped(w, false);
             continue;
         }
         done(w);
@@ -80,5 +87,6 @@ pub fn assist_behavior_system(w: &mut World, data: &Data) {
         let (Some(armor), Some(ship), Some(_)) = (c.armor.as_mut(), c.ship, c.disabled) else { continue };
         armor.current = m::js_max(armor.current,
             repaired_armor(armor.max, data.ship_disable_fraction[ship as usize]));
+        helped(w, true);
     }
 }

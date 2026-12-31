@@ -79,12 +79,16 @@ pub fn cloak_drain_system(w: &mut World) {
     }
 }
 
+/// cloak_plugin.ts CLOAK_ON_SOUND, CLOAK_OFF_SOUND.
+pub const CLOAK_ON_SOUND: &str = "nova:381";
+pub const CLOAK_OFF_SOUND: &str = "nova:380";
+
 /// `cloak_drain_system` on entity `i`.
 #[inline(always)]
 pub(crate) fn cloak_drain_at(w: &mut World, time: crate::world::Time, i: usize) {
     let World { entities, ship_status, ship_parts, .. } = w;
     let e = &mut entities[i];
-    {
+    let dropped = {
         let Some(h) = e.c.status else { return };
         let st = ship_status.get_mut(h);
         let (Some(active), Some(cloak)) = (st.cloak_active.as_mut(), st.cloak) else { return };
@@ -128,10 +132,15 @@ pub(crate) fn cloak_drain_at(w: &mut World, time: crate::world::Time, i: usize) 
             }
         }
         active.active = next;
-        if was && !active.active {
+        let dropped = was && !active.active;
+        if dropped {
             active.since = Some(time.time);
-            // emit(PlayerSoundEvent): no sim handler.
         }
+        dropped
+    };
+    if dropped {
+        let uuid = w.entities[i].uuid;
+        crate::outbox::player_sound(w, uuid, CLOAK_OFF_SOUND);
     }
 }
 
@@ -146,6 +155,8 @@ pub fn cloak_decloak_on_hit_at(w: &mut World, i: usize) {
     }
     if was && !active.active {
         active.since = Some(now);
+        let uuid = w.entities[i].uuid;
+        crate::outbox::player_sound(w, uuid, CLOAK_OFF_SOUND);
     }
 }
 

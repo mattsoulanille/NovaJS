@@ -18,7 +18,7 @@ cargo build --release -p sim_wasm --features bridge --target wasm32-unknown-unkn
 
 ## One scene in both engines
 
-A scene is a JSON file (`scenes/`, 328 of them, on the synthetic game data of `packages/nova/test_fixtures/synthetic`): ships, their outfits, inputs, what of the data is patched, how many ticks.
+A scene is a JSON file (`scenes/`, 329 of them, on the synthetic game data of `packages/nova/test_fixtures/synthetic`): ships, their outfits, inputs, what of the data is patched, how many ticks.
 
 ```
 DIGEST_EVERY=1 ./parity.sh scenes/<name>.json <out dir>
@@ -87,7 +87,7 @@ four ways of rolling back, one with the records as late as they were in the reco
 | a captured ship's name whose 255th UTF-16 unit is the first half of a character of two: TypeScript keeps the half, Rust leaves it out. Known, not to be changed here. It is no scene that must match: `ts_harness/repro/capture_name_boundary.json` | `NO_PANIC.md`, "Text that is no value" |
 | a ship whose uuid is the empty text: Rust drops the input that brings it ("names an entity \"\"") with what depends on it, TypeScript lets it in and gives its shots no owner. The same for a ship that says that it is `""`'s (`Owner`, `Source`, `PlayerEscort`, `MissionShipComponent`). No client sends one. To take it back: `scene::check_names_said` without `uuid` and `whose` | `NO_PANIC.md`, "A text that is empty" |
 | an accept that would replace a part of the system (a stellar, the asteroid field, the singleton), and a ship that the server or the host would put in the place of one: dropped whole ("a part of the system"), as `removeEntity` of one is; TypeScript does it. No client sends one | `NO_PANIC.md`, "What is a part of the system stays" |
-| what the display is not told yet | `PROGRESS.md`, "What the bridge does not send yet" |
+| what the display is told, and who reads it | `PROGRESS.md`, "What the display is told" |
 | what in the state of a joiner may be written in another way and still be the same | `DESIGN_BASELINE.md` 6.6 |
 
 ## What is a find, and what is not

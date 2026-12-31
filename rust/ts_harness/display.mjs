@@ -1,6 +1,7 @@
-// A display at the far end of the bridge (bench/bridge/decode.mjs), which holds what it was told, as TS's display world does.
-import { Decoder } from '../bench/bridge/decode.mjs';
-import { componentNames, copyMessage } from '../bench/bridge/worker_side.mjs';
+// A display at the far end of the bridge (packages/nova/src/rust_engine/frame_decoder.ts), which holds what it was told, as TS's display world does.
+import './own_checkout.mjs';
+import { FrameDecoder } from 'nova/dist/src/rust_engine/frame_decoder.js';
+import { componentNames, copyMessage } from 'nova/dist/src/rust_engine/frame_message.js';
 
 export const hasBridge = wasm => WebAssembly.Module.exports(new WebAssembly.Module(wasm)).some(e => e.name === 'bridge_encode');
 
@@ -14,32 +15,13 @@ export function overwrite(x, pieces = 40_000, some = undefined) {
     for (const [p, n] of held) x.dealloc(p, n);
 }
 
-/** What the display is not told yet (crates/bridge/src/lib.rs, NOT_BRIDGED_YET; a component is in both or in none. Who reads it: PROGRESS.md, "What the bridge does not send yet"). */
-export const LEFT_OUT = new Set([
-    'ActiveSecondaryWeapon', 'AggressionComponent', 'Autopilot', 'Boarding', 'BombFuses', 'ControlledBy', 'Credits', 'DominatedStellars', 'FoldState',
-    'GateArrival', 'HyperspaceArrival', 'JumpRouteComponent', 'NoRespawn', 'ReinforcementCalls', 'RoomSpeed', 'StellarBribes', 'StrictPlay',
-    'TractorShot', 'TurretAim', 'WormholeWindow', 'SentHail', 'StellarHaggle', 'PendingStellarSetStrings', 'SystemVisit', 'GameDate', 'FuelHaggle',
-    'MercyHaggle', 'MissionShipComponent', 'Missions', 'PendingMissionJump', 'CarriedClock', 'ActiveRanksComponent', 'AggressionSuppressGovtsComponent',
-    'CombatRating', 'ContrabandScanned', 'ControlBitsComponent', 'CronStates', 'PendingAutoAbortShips', 'PendingMissionNotices', 'PlayerNames',
-    'ShipOfferSpentComponent', 'ShipPaint', 'StoredShips', 'SystemLegalRecords', 'EscortIdentity', 'EscortLanding', 'EscortOrders', 'EscortPayroll',
-    'PlayerEscort',
-]);
-
-/** The events that nobody taps in the engine yet (crates/sim/src/outbox.rs has the others). An event that TS registers is here or in `EVENT_NAMES` (decode.mjs), never in both. */
-export const NOT_TAPPED = new Set([
-    'SoundEvent', 'PlayerSoundEvent', 'AsteroidBreakEvent', 'BombExplodedEvent', 'CargoJettisonedEvent', 'ContrabandScanEvent',
-    'BoardingBlockedEvent', 'BoardingRepelledEvent', 'PlunderSelfDestructEvent', 'PlayerPlunderedEvent', 'BoardGrantEvent', 'CaptureAssignedEvent',
-    'BayCaptureEvent', 'EscortRepairedEvent', 'ShipDisabledEvent', 'ShipRepairedEvent', 'AssistCompleteEvent', 'RescueBoardedEvent',
-    'MissionCargoRetrievedEvent', 'FightersRecalledAtJumpEvent', 'DistressCallEvent', 'StellarDominatedEvent', 'ReinforcementArrivalEvent',
-    'LandingRequestEvent', 'LandingClearedEvent', 'LandingBlockedEvent', 'LandEvent', 'FinishJumpEvent', 'GateTransitEvent', 'EscortJumpEvent',
-    'EscortLandedEvent', 'MissionSystemMoveEvent', 'FighterDockedEvent', 'FightersAbandonedEvent', 'ControlEvent', 'ChangeSecondaryEvent',
-    'ControlState',
-]);
-
-/** Of these two lists, what no frame of any scene can have, and why: met.mjs asks for no scene with them. (check.mjs counts what TS's encoder tells, after a step.) */
+/** What no frame of any scene can have, and why: met.mjs asks for no scene with them. (check.mjs counts what both encoders tell.) */
 export const NEVER_TOLD = {
-    GateArrival: 'on a ship only from its record to that same step, which takes it off (GateArrivalSystem): scenes player_arrive, travel_gate',
+    GateArrival: 'on a ship only from its record to that same step, which takes it off (GateArrivalSystem): scenes player_arrive, travel_gate. A GateTransitEvent has it',
     PendingMissionJump: "TS's encoder leaves out a ship that has it: scene mission_jump_in, plant 594",
+    Projectile: 'on shots alone, and every shot goes as numbers in the packed lane (check.mjs compares that one too): TS packs whatever has ProjectileData and a place',
+    ProjectileData: 'as Projectile: the lane has its id',
+    JamDecisionComponent: 'as Projectile',
     ControlEvent: "the client's own, from its keyboard: no simulation gets one",
     ControlState: 'registered, and nothing emits it',
 };
@@ -47,7 +29,7 @@ export const NEVER_TOLD = {
 export class Display {
     constructor(engine) {
         this.x = engine.exports;
-        this.decoder = new Decoder(componentNames(this.x), id => id);
+        this.decoder = new FrameDecoder(componentNames(this.x), id => id);
         /** uuid -> {name, components: Map} */
         this.entities = new Map();
         /** The lane of the last message (packed_render_frame.ts): no entity's, each message has them all. */

@@ -9,7 +9,7 @@
 #               drops (dropped.mjs); the lists,
 #               also with the pools shuffled (caps_days: a thousand times over, which is days of play);
 #               its tables and its room in two texts against the whole bundle, native and in wasm (apart.mjs);
-#               each frame that the display is told against TS's own encoder, with a rollback before each (bench/bridge/check.mjs), and at the end which names of what is not sent yet no scene had (met.mjs);
+#               each frame that the display is told against TS's own encoder, with a rollback before each (bench/bridge/check.mjs), and at the end whether each component and event was in some scene (met.mjs);
 #               every ship of it as TS completed it against the engine's derivation (nova_sim derive); the same
 #               trace, digest and lists with all flags on (sim::flags: a rule that is missing there shows as a difference);
 #               the rollback natively and in wasm, three ways (run_wasm.mjs), and names used again (nova_sim reuse;
@@ -118,7 +118,7 @@ one() { # <scene> [where it is]: a line, with what failed
       check "crossings.$x" node ts_harness/list_soak.mjs --both-ways $both "$o/run.$x" "$o/back.$x"
     done
   fi
-  # (What the display is told: each frame against TS's own encoder, a peer that goes back before each. What was met of the lists of what is not sent stays with TS's run, for met.mjs.)
+  # (What the display is told: each frame against TS's own encoder, a peer that goes back before each. What was met stays with TS's run, for met.mjs.)
   check bridge node bench/bridge/check.mjs "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$r" --scene "$dir/$n.json" --rollback --met "$r/bridge.met"
   [ ! -f "$r/bridge.met" ] || echo "$r/bridge.met" >> "$OUT/met"
   check derive "$t" derive "${b[0]}"
@@ -263,6 +263,7 @@ moved_room() {
 }
 tests() {
   NOVA_TINY_LISTS=1 CARGO_TARGET_DIR="$TINY" cargo test --release -j $((JOBS / 3 + 1)) -p sim -p bridge --features sim/tiny_lists > "$OUT/tests" 2>&1 \
+    && CARGO_TARGET_DIR="$TINY" cargo test --release -j $((JOBS / 3 + 1)) -p sim_wasm --features bridge >> "$OUT/tests" 2>&1 \
     && echo "tests ok" || echo "tests FAILED ($OUT/tests)"
 }
 export -f one random_room hulled with_all always soak tests harness wasm_refusals weapon_refusals moved_room display_texts first_run kept_engine odd_data many_pilots
@@ -302,6 +303,6 @@ export JOBS SEED
 bad=$(grep -c FAILED "$OUT/summary")
 [ -n "$SOAKS" ] && { node ts_harness/list_soak.mjs --tiny "$OUT"/soak/*.log || bad=$((bad + 1)); }
 [ -z "$SCENES" ] || echo "references of TS: $(cat "$OUT/made" 2>/dev/null | wc -l) made in this run, the others kept"
-[ -z "$SCENES" ] || { [ -s "$OUT/met" ] && xargs node bench/bridge/met.mjs < "$OUT/met"; } || { echo "bridge FAILED: nothing was compared"; bad=$((bad + 1)); }
+[ -z "$SCENES" ] || { [ -s "$OUT/met" ] && xargs node bench/bridge/met.mjs ${NAMES[0]+--some} < "$OUT/met"; } || { echo "bridge FAILED: nothing was compared"; bad=$((bad + 1)); }
 echo "tiny.sh: $(grep -c ' ok$' "$OUT/summary") ok, $bad failed"
 [ "$bad" = 0 ]

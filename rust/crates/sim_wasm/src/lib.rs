@@ -54,6 +54,16 @@
 //!                                      Not to call it costs memory; when it is called shows nowhere.
 //!                                      (A log loaded later still starts at the bundle: the entrants are counted from there)
 //!   in_use() -> ptr, last_len()        how many rows of each table are in use
+//!   (feature bridge only: display_bridge.rs, for the display and the room's host)
+//!   bridge_encode() -> ptr             what the display has to hear since the last call, as 8 u32: addresses and lengths of ops, nums, shots and
+//!                                      new strings (crates/bridge; read by packages/nova/src/rust_engine/frame_message.ts and frame_decoder.ts)
+//!   bridge_components() -> ptr, last_len()   the components' names, by the numbers in it
+//!   bridge_reset()                     nothing was told: the next message has everything and says so. Events that wait stay
+//!   bridge_events_after(tick) -> 0 / 1 collect events, but none of that tick or before; restore drops what waits of later ticks than its own
+//!   bridge_events(on) -> 0 / 1         collect them or not
+//!   died() -> ptr, last_len()          who died in the last tick, each time it is played: JSON, a list of uuids
+//!   stamps_of(ptr, len), stamped_with(ptr, len), encoded_entity(ptr, len), entity_count(), hashes(), time_now(), displayed()
+//!                                      what the host asks of the state between two ticks (sim::lookups), as JSON; also after a refused one
 //!   (feature raw_step only, for benchmarks:)
 //!   raw_steps(on), step_raw() -> 0 / 1 the bare step: a void tick stays half done
 //!
@@ -87,7 +97,7 @@
 //! |---|---|---|---|
 //! | `alloc` | nothing yet | the caller's | their `dealloc`, with the same length; `add_data_file` takes both of its own over |
 //! | `last_str` | why a call was refused, or a text of the next row | `LAST` | the next call that is refused or gives such a text |
-//! | `trace_line`, `digest_line`, `state_text`, `state_by_name`, `in_use`, `list_forms`, `dropped`, `bridge_components` | the text, made whole by the call (names of the room are copied into it) | `LAST` | as above |
+//! | `trace_line`, `digest_line`, `state_text`, `state_by_name`, `in_use`, `list_forms`, `dropped`, `bridge_components`, `died`, `stamps_of`, `stamped_with`, `encoded_entity`, `hashes`, `time_now`, `displayed` | the text, made whole by the call (names of the room are copied into it) | `LAST` | as above |
 //! | `input_buffer` | 4 bytes an input ship, for the caller to write | `Engine::input_buf` | the next room (`load_bundle`, `load_room`, and those that derive the hulls) that is taken; it never grows |
 //! | `display_state` | f64s, numbers only: no name | `Engine::display` | the next `display_state`, or room that is taken |
 //! | `bridge_encode` | 8 u32: four addresses with their lengths | `display_bridge::State::out` | the next `bridge_encode`; it lies at one place for good |
@@ -96,7 +106,7 @@
 //!
 //! No other export returns an address; events, names, booty and uuids go as ids of such strings, snapshots and restores by slot. What a caller passes in is read within
 //! the call: nothing keeps it. **ANY call may grow the memory, and then every view of `memory.buffer` that was made before is void**, though
-//! the addresses are not: make the view after the last call before the read. (ts_harness/wasm_engine.mjs and bench/bridge/worker_side.mjs do so for each read. And 0 is no
+//! the addresses are not: make the view after the last call before the read. (ts_harness/wasm_engine.mjs and frame_message.ts do so for each read. And 0 is no
 //! address: they ask.)
 //!
 //! **Inside, one thing remembers addresses from call to call:** the encoder's `Interner` (crates/bridge) knows a string by where it lies, and reads the new ones when all is
@@ -521,6 +531,7 @@ pub extern "C" fn restore(slot: u32) -> u32 {
             return Err(OTHER_LOG.into());
         }
         e.scene.world.restore_from(snap);
+        e.scene.world.outbox.back_to(e.scene.world.time.frame as u64);
         // (What comes next is about as long as this one, not as the last of the way that was left.)
         e.size = snap.len();
         (e.before, e.applied, e.stale, e.stale_inputs) = (Before::Slot(slot), false, false, false);
@@ -775,6 +786,38 @@ mod tests {
         }
         assert_eq!(run(30..60, true), want[30..]);
         assert!(!own(), "a second snapshot, where there was one");
+    }
+
+    /// What the host asks for its way out of a room that this engine cannot follow: of the last tick that was played whole, in a rollback too.
+    #[cfg(feature = "bridge")]
+    #[test]
+    fn a_refused_tick_leaves_the_answers() {
+        use super::display_bridge::*;
+        let text = |p: *const u8| { assert!(!p.is_null(), "{}", why()); why() };
+        let ask = || {
+            let hashes: serde_json::Value = serde_json::from_str(&text(hashes())).unwrap();
+            let uuids: Vec<String> = hashes["entities"].as_array().unwrap().iter().map(|e| e[0].as_str().unwrap().into()).collect();
+            let of = |f: unsafe extern "C" fn(*const u8, usize) -> *const u8, s: &str| text(unsafe { f(s.as_ptr(), s.len()) });
+            let mut said = vec![hashes.to_string(), text(time_now()), text(displayed()), entity_count().to_string(), of(stamped_with, r#"["p-ann"]"#)];
+            for u in &uuids {
+                said.extend([of(stamps_of, u), of(encoded_entity, u)]);
+            }
+            assert!(uuids.len() > 5 && said[4].len() > 2, "{} entities, {}", uuids.len(), said[4]);
+            said
+        };
+        room();
+        run(0..20, true);
+        assert!(!bridge_encode().is_null());
+        let at_20 = ask();
+        run(20..26, true);
+        let at_26 = ask();
+        void(26);
+        assert_eq!(ask(), at_26);
+        // Back to tick 19, and the second tick from there cannot be done.
+        assert_eq!(restore(18 % 8), 0);
+        run(19..20, true);
+        void(20);
+        assert_eq!(ask(), at_20);
     }
 
     #[test]

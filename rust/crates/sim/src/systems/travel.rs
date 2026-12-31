@@ -669,8 +669,10 @@ struct JumpTimings {
     depart: f64,
     spinup: f64,
     min_burn: f64,
+    warp_up: f64,
 }
 
+const WARP_UP_MS: f64 = 4667.0;
 const JUMP_CLOCK_MS: f64 = 4800.0;
 const JUMP_SPINUP_DELAY_MS: f64 = 400.0;
 const JUMP_DEPART_DELAY_MS: f64 = 3400.0;
@@ -687,6 +689,7 @@ fn jump_timings(r: f64, double_speed: bool) -> JumpTimings {
         depart: clock - m::round((JUMP_CLOCK_MS - JUMP_DEPART_DELAY_MS) * s / (r * r)),
         spinup: m::round(JUMP_SPINUP_DELAY_MS * s / r),
         min_burn: m::round(JUMP_MIN_BURN_MS * s / r),
+        warp_up: m::round(WARP_UP_MS * s / r),
     }
 }
 
@@ -872,11 +875,21 @@ pub fn jump_disable_cancel_system(w: &mut World) {
         ms.turning = 0.0;
         ms.set_turn_to(None);
         ms.turn_back = false;
+        if j.stage != JumpStage::Arriving {
+            // Clips the warp-up.
+            let uuid = w.entities[i].uuid;
+            crate::outbox::tell(w, "PlayerSoundEvent", Some(&[uuid]), |r, _| {
+                r.text("id", WARP_UP_SOUND);
+                r.flag("stop", true);
+            });
+        }
     }
 }
 
-/// TS `JumpSequenceSystem` (jump_plugin.ts). (Its warp-up sound is
-/// display-only.)
+const WARP_UP_SOUND: &str = "nova:128";
+const WARP_UP_X2_SOUND: &str = "nova:129";
+
+/// TS `JumpSequenceSystem` (jump_plugin.ts).
 pub fn jump_sequence_system(w: &mut World, data: &Data) {
     let time = w.time;
     for i in 0..w.entities.len() {
@@ -1112,6 +1125,17 @@ fn clocked_jump_at(w: &mut World, data: &Data, time: crate::world::Time, i: usiz
         }
     }
     w.group_mut::<TravelState>(i).unwrap().jump = Some(j);
+    // warpUpStartsNow
+    if let Some(at) = j.depart_at.filter(|_| j.stage != JumpStage::Arriving) {
+        let start = m::js_max(at - timings.clock, at - timings.warp_up);
+        if time.time >= start && time.time - time.delta_ms < start {
+            let uuid = w.entities[i].uuid;
+            crate::outbox::tell(w, "PlayerSoundEvent", Some(&[uuid]), |r, _| {
+                r.text("id", if j.double_speed { WARP_UP_X2_SOUND } else { WARP_UP_SOUND });
+                r.number("fitMs", at - time.time);
+            });
+        }
+    }
 }
 
 /// ShipCargoProvider (ship stage only: `cargo`), JumpSequenceSystem,

@@ -12,12 +12,15 @@ import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { World } from 'nova_ecs/world';
 import { restoreWorld, snapshotWorld } from 'nova_ecs/plugins/snapshot_plugin';
 import { deriveEntityComponents } from 'nova/dist/src/nova_plugin/core/entity_factory.js';
+import { DeathEvent } from 'nova/dist/src/nova_plugin/ship/index.js';
 import { hashSimulationState } from 'nova/dist/src/nova_plugin/simulation_digest.js';
 
+export { FrameDecoder } from 'nova/dist/src/rust_engine/frame_decoder.js';
+export { componentNames, copyMessage } from 'nova/dist/src/rust_engine/frame_message.js';
 export { restoreWorld, snapshotWorld, deriveEntityComponents, hashSimulationState, SerializerResource, TimeResource };
 
 /** simulation_bridge_host.ts's per-frame readout of `world`: subscribe once,
- * then `beforeStep(tick)` before every step and `frame()` per presented frame
+ * then `beforeStep(tick)` before every step's inputs, `afterStep()` behind it and `frame()` per presented frame
  * (snapshotUntimed without pacing and roomSpeed, which come from the host's
  * room clock and not from the simulation). */
 export class TsHost {
@@ -28,6 +31,9 @@ export class TsHost {
         this.events = [];
         this.tick = undefined;
         this.forwarded = -1;
+        /** Who died in the last tick. */
+        this.died = [];
+        world.events.get(DeathEvent).subscribe(({ entities }) => this.died.push(...(entities ?? []).map(e => typeof e === 'string' ? e : e.uuid)));
         this.subscriptions = getRegisteredSimulationBridgeEvents().map(r =>
             world.events.get(r.event).subscribe(({ data, entities }) => {
                 const tick = this.tick;
@@ -42,7 +48,12 @@ export class TsHost {
                 });
             }));
     }
-    beforeStep(tick) { this.tick = tick; }
+    beforeStep(tick) { this.tick = tick; this.died = []; }
+    /** typescript_core.ts `fixEventTimes`: what carries the clock itself keeps this tick's time. */
+    afterStep() {
+        const live = this.world.resources.get(TimeResource);
+        for (const e of this.events) if (e.data === live) e.data = { ...live };
+    }
     frame(tick) {
         const events = this.events;
         this.events = [];

@@ -68,12 +68,13 @@ pub fn take(c: &mut Vec<(CargoKey, f64)>, key: CargoKey, tons: f64) -> f64 {
     taken
 }
 
-/// jettison_cargo.ts `applyJettisonCargo` (its event is the client's).
+/// jettison_cargo.ts `applyJettisonCargo`.
 pub fn jettison(w: &mut World, data: &Data, i: usize) {
     let uuid = w.entities[i].uuid;
     let missions = boarding::mission_cargo_aboard(w, data, i); // missions-track hook
-    if pool::jettison(w, data, uuid, missions) && missions {
-        boarding::jettisoned(w, data, i);
+    if pool::jettison(w, data, uuid, missions) {
+        let failed = missions && boarding::jettisoned(w, data, i);
+        crate::outbox::tell(w, "CargoJettisonedEvent", Some(&[uuid]), |r, _| r.flag("missionFailed", failed));
     }
 }
 

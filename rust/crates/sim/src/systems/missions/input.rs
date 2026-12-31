@@ -61,7 +61,8 @@ pub struct Effects {
     hull: Option<u32>,
     /// Sanitized (`LawData::strings`).
     ship_name: Option<PilotText>,
-    moves: bool,
+    /// `moveToSystem`: the system's id, and `keepCoordinates`.
+    moves: Option<(Box<str>, bool)>,
     pub(crate) ships: Vec<Arc<Arrival>>,
 }
 
@@ -231,7 +232,7 @@ fn effects_alone(v: &Value, what: &str, data: &mut Data) -> Result<Effects, Stri
     let mut e = Effects {
         credits: opt(&v["creditsDelta"], what, num)?.unwrap_or(0.0),
         date: opt(&v["dateDelta"], what, num)?.unwrap_or(0.0),
-        moves: !v["moveToSystem"].is_null(),
+        moves: opt(&v["moveToSystem"], what, |x, w| Ok((text(&x["systemId"], w)?.into(), x["keepCoordinates"].as_bool() == Some(true))))?,
         hull: hull.map(|h| h as u32),
         ..Default::default()
     };
@@ -472,8 +473,8 @@ fn apply_effects(w: &mut World, data: &Data, uuid: Uuid, e: &Effects) {
     if let Some(name) = e.ship_name {
         pilot_mut(w, i).names.get_or_insert_default()[1] = Some(name);
     }
-    if e.moves {
-        w.events.push(Event::SystemMove { target: uuid });
+    if let Some((to, keep_coordinates)) = &e.moves {
+        w.events.push(Event::SystemMove { target: uuid, to: to.clone(), keep_coordinates: *keep_coordinates });
     }
     // insertStartedMissionShips
     for s in &e.ships {
@@ -596,18 +597,25 @@ fn insert_ship(w: &mut World, data: &Data, s: &Arrival) -> Option<usize> {
 
 /// TS `MissionSystemMove` (MissionSystemMoveRequestEvent handler): the ship
 /// leaves this world. Its client takes it to the other one
-/// (MissionSystemMoveEvent: README, "The seams"); its mission's ships stay
+/// (MissionSystemMoveEvent); its mission's ships stay
 /// behind, and MissionShipCleanup removes them.
-pub fn system_move(w: &mut World, data: &Data, uuid: Uuid) {
-    use crate::systems::player_escorts::leave::{sweepable_escorts, Transition};
+pub fn system_move(w: &mut World, data: &Data, uuid: Uuid, to: &str, keep_coordinates: bool) {
+    use crate::systems::player_escorts::leave::{sweep, sweepable_escorts, Transition};
     if w.index_of(uuid).is_none() {
         return;
     }
     for (escort, _) in sweepable_escorts(w, data, uuid, Transition::Gate) {
-        combat::delete_entity(w, data, escort);
+        sweep(w, data, escort, uuid, to);
     }
     // Its ShipControlTick goes with it.
     w.control_ticks.retain(|t| t.uuid != uuid);
+    let i = w.index_of(uuid).expect("it is here");
+    crate::outbox::tell(w, "MissionSystemMoveEvent", Some(&[uuid]), |r, w| {
+        r.entity(w, data, i, &["JumpSequence", "PlanetTargetComponent", "TargetComponent"]);
+        r.of("uuid", uuid);
+        r.text("systemId", to);
+        r.flag("keepCoordinates", keep_coordinates);
+    });
     combat::delete_entity(w, data, uuid);
 }
 

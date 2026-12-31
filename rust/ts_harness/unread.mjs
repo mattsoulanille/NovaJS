@@ -25,11 +25,6 @@ if (ALSO) PASSES.push(ALSO);
 /** What nonsense a value is made for the second run; undefined: it is taken away. */
 const NONSENSE = {
     HitboxHullComponent: hull => { hull.stampPose(1e6, -1e6, 1, 1, undefined); },
-    // (Read, for the AsteroidBreakEvent, which is the display's.)
-    'AsteroidData.particles': () => ({ count: 77, color: 1 }),
-    'AsteroidData.explosion': () => 'nova:1',
-    // (Read, for a StatusMessage.)
-    'PlanetData.name': () => 'nonsense',
     // (That it is there is read, and `known.rs` compares it.)
     'AsteroidData.debrisAnimation': a => a && { nonsense: true },
 };
