@@ -72,6 +72,7 @@ const SITES = {
     'nova/src/spaceport/shipyard_rules.ts': [1, 'pilot'],
     // Not in a room that anybody plays.
     'nova/src/communication/captured_fleet.ts': [2, "what sorts a peer's fleet, from the wire form: thrown away once sorted"],
+    'nova/src/communication/guarded_core.ts': [1, "a Map of a peer's own ships in their wire form, for a core that breaks down"],
     'nova/src/communication/apply_simulation_frame.ts': [2, "the display's"],
     'nova/src/rust_engine/told_state.ts': [1, 'a Map of what the display was told'],
     'nova/src/display/asteroid_display_plugin.ts': [1, "the display's"],
