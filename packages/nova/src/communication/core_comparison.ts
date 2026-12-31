@@ -12,6 +12,7 @@ import {
     CoreOptions, CoreStaging, SimulationCore,
 } from "./simulation_core.js";
 import { SimulationFrame } from "./simulation_frame.js";
+import { InputRecord } from "./simulation_input.js";
 import { TypeScriptCore } from "./typescript_core.js";
 
 /**
@@ -139,16 +140,19 @@ const STAGING_CALLS = ['baseline', 'records', 'entities', 'setString', 'weapons'
 /** `core`, whose staging calls go to `call` with what does them. */
 function withStaging(core: SimulationCore, call: (method: string,
     act: () => Promise<unknown>) => Promise<unknown>,
-    offOldClock: (result: unknown) => void = () => { }): SimulationCore {
+    answered: (method: string, result: unknown) => void = () => { }): SimulationCore {
     const inner = core.staging;
     const staging = Object.fromEntries(STAGING_CALLS.map(method => [method,
         (...args: unknown[]) => call(method, () => (inner[method] as
             (...args: unknown[]) => Promise<unknown>).apply(inner, args))]));
-    staging['offOldClock'] = (...args: unknown[]) => {
-        const result = inner.offOldClock(...args as Parameters<CoreStaging['offOldClock']>);
-        offOldClock(result);
-        return result as never;
-    };
+    for (const method of ['offOldClock', 'decodes'] as const) {
+        staging[method] = (...args: unknown[]) => {
+            const result = (inner[method] as (...args: unknown[]) => unknown)
+                .apply(inner, args);
+            answered(method, result);
+            return result as never;
+        };
+    }
     return new Proxy(core, {
         get(target, property) {
             if (property === 'staging') {
@@ -486,7 +490,7 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
         }
         row('staged', [method, digest(result)]);
         return result;
-    }, result => row('offOldClock', result));
+    }, row);
 
     const hashes = () => {
         const { hash, ...parts } = core.hashes();
@@ -522,8 +526,19 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
             }
         },
         stampsOf: (result, [uuid]) => row('stampsOf', [uuid, result]),
-        captureOwnFleet: (result, [ids]) => row('captureOwnFleet',
-            [[...ids as Set<string>], [...result as Map<string, unknown>]]),
+        futureInputs: result => {
+            const lists = result as InputRecord[][];
+            row('futureInputs', lists);
+            const later = [...inputs].filter(([tick]) => tick > core.tick)
+                .sort(([a], [b]) => a - b);
+            if (lists.length !== later.length
+                || lists.some((list, i) => list !== later[i]![1])) {
+                contract('futureInputs() are not the arrays that were set');
+            }
+        },
+        stampedWith: (result, [ids]) => row('stampedWith',
+            [[...ids as Set<string>], [...result as string[]].sort()]),
+        encodedEntity: (result, [uuid]) => row('encodedEntity', [uuid, result]),
         checkpoints: result => {
             if (states) {
                 row('checkpoints', (result as ReturnType<SimulationCore['checkpoints']>)

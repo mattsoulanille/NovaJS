@@ -1,0 +1,66 @@
+// Docks and lifts off around a reconnect, in a real browser behind a delay proxy (#506).
+//   CHROME_PATH=... [OUT=<dir for screenshots>] node scripts/dock_reconnect_browser.mjs   (from packages/nova, built)
+import { spawn } from 'node:child_process';
+import fs from 'node:fs'; import net from 'node:net'; import os from 'node:os'; import path from 'node:path';
+import puppeteer from 'puppeteer-core';
+import { delayProxy } from './lib/delay_proxy.mjs';
+import { editPilotSave } from './lib/pilot_save.mjs';
+const OUT = process.env.OUT ?? fs.mkdtempSync(path.join(os.tmpdir(), 'dock-reconnect-')), SYSTEM = 'nova:185', PLANET = 'nova:139';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const PORT = await new Promise(r => { const p = net.createServer().listen(0, () => { const { port } = p.address(); p.close(() => r(port)); }); });
+const log = [], errors = [], bad = [];
+const server = spawn(process.execPath, ['dist/server.js'], { env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'] });
+await new Promise(r => { const f = c => { log.push(String(c)); if (String(c).includes('listening at port')) r(); }; server.stdout.on('data', f); server.stderr.on('data', f); });
+const open = async name => {
+    const proxy = await delayProxy({ target: PORT, rttMs: 80 });
+    const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH, headless: true, protocolTimeout: 180000,
+        args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--window-size=1000,700',
+            '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
+        defaultViewport: { width: 1000, height: 700 }, userDataDir: path.join(os.tmpdir(), `nova-dockrc-${process.pid}-${name}`) });
+    const page = await browser.newPage();
+    page.on('pageerror', e => errors.push(`${name}: ${String(e).slice(0, 300)}`));
+    page.on('console', m => { if (m.type() === 'error') errors.push(`${name}: ${m.text().slice(0, 300)}`); });
+    return { name, proxy, browser, page, origin: `http://localhost:${proxy.port}` };
+};
+const boot = async (p, url) => { await p.page.goto(p.origin + url, { waitUntil: 'domcontentloaded', timeout: 90000 });
+    await p.page.waitForFunction(() => window.novaClientState?.().kind === 'inSpace' && window.novaSim?.pacing && window.novaAutopilot, { timeout: 90000 }); await wait(1500); };
+const fleet = (p, owner) => p.page.evaluate(id => { const out = [];
+    for (const [uuid, e] of window.displayWorld.entities) { for (const [c, v] of e.components) { if (c.name === 'MultiplayerData' && v?.owner === id) out.push(uuid); } } return out.sort(); }, owner);
+const uuidOf = p => p.page.evaluate(() => window.communicator.uuid);
+const kind = p => p.page.evaluate(() => window.novaClientState().kind);
+const back = async (p, old) => p.page.waitForFunction(o => window.communicator.uuid !== o, { timeout: 60000, polling: 20 }, old);
+const click = async (p, name) => { const at = await p.page.evaluate(w => { const walk = c => { if (!c.worldVisible && c !== window.app.stage) return; if (c.name === w) return c; for (const k of c.children ?? []) { const f = walk(k); if (f) return f; } };
+        const f = walk(window.app.stage); if (!f) return; const b = f.getBounds(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }, name);
+    if (at) await p.page.mouse.click(at.x, at.y); return !!at; };
+const land = async p => { await p.page.evaluate(x => window.novaAutopilot.navigateTo(`planet ${x}`), PLANET); };
+const docked = p => p.page.waitForFunction(() => window.novaClientState().kind === 'landed', { timeout: 90000, polling: 5 });
+const clearOffers = async p => { for (let i = 0; i < 4; i++) { let any = false; for (const b of ['Button:No', 'Button:OK', 'Button:Okay']) { if (await click(p, b)) { any = true; await wait(400); } } if (!any) return; } };
+const leave = async p => { await wait(600); await clearOffers(p); for (let i = 0; i < 20 && await kind(p) !== 'inSpace'; i++) { await click(p, 'Button:Leave'); await wait(300); if (i % 4 === 3) await clearOffers(p); } };
+let a, b;
+try {
+    a = await open('a'); b = await open('b');
+    await Promise.all([boot(a, `/?reset=1&mute=1&system=${SYSTEM}&enter=1`), boot(b, `/?reset=1&mute=1&system=${SYSTEM}&enter=1`)]);
+    const check = async (what, want) => { await wait(3000); const id = await uuidOf(a);
+        const mine = await fleet(a, id), other = await fleet(b, id); const st = await a.page.evaluate(() => window.novaSim.status());
+        const ok = mine.length === want && other.length === want && !st.resyncFailed && !st.desyncCount;
+        console.log(`${ok ? 'PASS' : 'FAIL'} ${what}: a sees ${mine.length}, b sees ${other.length}, want ${want}, state ${await kind(a)}, refused ${st.rollbackEvents.inputRefused ?? 0}, reenter ${st.rollbackEvents.reenter ?? 0}, desyncs ${st.desyncCount}`);
+        if (!ok) bad.push(what); await a.page.screenshot({ path: path.join(OUT, `${what.replace(/\W+/g, '_')}.png`) }); };
+    await check('start', 1);
+    // 1: dropped at the very moment it docks
+    let id = await uuidOf(a); await land(a); await docked(a); a.proxy.drop(); await back(a, id); await check('dropped as it docked', 0);
+    // 2: dropped as it lifts off
+    id = await uuidOf(a); await leave(a); a.proxy.drop(); await back(a, id); await check('dropped as it lifted off', 1);
+    // 3: docks right after a drop (with a resync asked for)
+    id = await uuidOf(a); await land(a);
+    await a.page.waitForFunction(() => window.novaClientState().kind !== 'inSpace', { timeout: 90000, polling: 1 });
+    await a.page.evaluate(() => void window.novaSim.resync()); a.proxy.drop(); await back(a, id); await check('docked with a resync and a drop', 0);
+    // 4: a reconnect while landed, then a lift-off at once, and one more drop
+    id = await uuidOf(a); a.proxy.drop(); await back(a, id); id = await uuidOf(a); await leave(a); await wait(60); a.proxy.drop(); await back(a, id); await check('reconnect landed, lift-off, drop', 1);
+    // 5: lands over a flapping line
+    id = await uuidOf(a); const landing = land(a); for (let i = 0; i < 4; i++) { await wait(400); a.proxy.drop(); await back(a, id); id = await uuidOf(a); } await landing; await land(a); await docked(a); await check('landed after a flapping line', 0);
+    await leave(a); await check('lifted off at last', 1);
+} catch (e) { errors.push(`run: ${e?.stack ?? e}`); if (a) await a.page.screenshot({ path: path.join(OUT, 'dock_failure.png') }).catch(() => { }); }
+finally { for (const p of [a, b]) { await p?.browser.close().catch(() => { }); p?.proxy.close(); } server.kill(); }
+console.log('desync lines', log.join('').split('\n').filter(l => /desync/i.test(l)).length);
+for (const e of errors) console.log('ERROR', e);
+process.exit(bad.length || errors.length ? 1 : 0);

@@ -71,6 +71,7 @@ const SITES = {
     'nova/src/spaceport/ship_storage.ts': [2, 'pilot'],
     'nova/src/spaceport/shipyard_rules.ts': [1, 'pilot'],
     // Not in a room that anybody plays.
+    'nova/src/communication/captured_fleet.ts': [2, "what sorts a peer's fleet, from the wire form: thrown away once sorted"],
     'nova/src/communication/apply_simulation_frame.ts': [2, "the display's"],
     'nova/src/display/asteroid_display_plugin.ts': [1, "the display's"],
     'nova/src/display/bomb_display_plugin.ts': [1, "the display's"],

@@ -98,7 +98,8 @@ one() { # <scene> [where it is]: a line, with what failed
     echo "$key" > "$r/key"; echo "$n" >> "$OUT/made"
   fi
   local b=("$r/bundle.json" "$r/inputs.json") t="$TINY/release/nova_sim" w="$TINY/wasm32-unknown-unknown/release/sim_wasm.wasm"
-  check() { local what=$1; shift; "$@" >> "$o/$what" 2>&1 || bad="$bad $what"; }
+  # (A check that fails says so with its exit code and the end of what it wrote: on a borrowed machine the files are gone afterwards. Small letters, for the lines with FAILED are counted.)
+  check() { local what=$1 code; shift; "$@" >> "$o/$what" 2>&1 || { code=$?; bad="$bad $what"; echo "$n.$what: exit $code"$'\n'"$(tail -n 15 "$o/$what" | cut -c1-600 | sed "s/^/| $n.$what: /; s/FAILED/failed/g")"; }; }
   check run "$t" run "${b[@]}" "$o/t.trace" --dropped "$o/t.dropped" --digest "$o/t.digest" --digest-every 60 --states "$o/t.states"
   check normal "$NORMAL/release/nova_sim" run "${b[@]}" "$o/n.trace" --digest "$o/n.digest" --digest-every 60 --states "$o/n.states"
   check wasm node ts_harness/run_wasm.mjs "$w" "${b[@]}" "$o/w.trace" --dropped "$o/w.dropped" --digest "$o/w.digest" --digest-every 60
