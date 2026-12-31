@@ -110,7 +110,8 @@ fn extra() -> Vec<(&'static str, &'static str, &'static str, Value)> {
     vec![("grant_bay", "/statics/1/components", "AnimationComponent", Value::Null),
         ("bombs_spawned", "/tsShips/spawnTemplates/nova:128|nova:129|0/provided", "CloakActiveComponent", json!({ "active": true })),
         ("bombs_spawned", "/tsShips/spawnTemplates/nova:128|nova:129|0/provided", "JumpSequence",
-            json!({ "vanish": true, "to": "", "stage": "aligning", "direction": 2.3, "brake": 30 }))]
+            // (What such a ship begins, at rest in the middle and with its nose at 0: `nova_sim derive` holds it against the engine's own.)
+            json!({ "vanish": true, "to": "", "stage": "aligning", "direction": 0, "brake": 30 }))]
 }
 
 #[test]
