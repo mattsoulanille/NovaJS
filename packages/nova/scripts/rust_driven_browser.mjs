@@ -4,14 +4,23 @@
  * inputs come on the same ticks in each (lib/driven.mjs), so every checkpoint's
  * hash and the save at the end have to be the same.
  *
- *   [PORT=17600] [OUT=<dir>] [ENGINES=ts,rust,both] [REFUSE=...]
- *       node scripts/rust_driven_browser.mjs trade|travel|fight|wreck
+ *   [PORT=17600] [OUT=<dir>] [ENGINES=ts,rust,both]
+ *       node scripts/rust_driven_browser.mjs trade|travel|fight|wreck|company
  *   (from packages/nova, after `npm run build` and `npm run build:rust`)
+ *
+ * An engine in ENGINES can be made to give up on the way, after which the
+ * standard one has to go on with the same ship: rust!no@900 says no to playing
+ * tick 900, both!trap@captureShip breaks down on the tick of the player's first
+ * input of that kind, and rust!no@purchase does it where the scenario says
+ * mark('purchase'). @nova:128/addEntity.2+1 is the tick after the second in that
+ * system. both!faulty has the engine of FAULTY=<file> (rust_faulty_engine.mjs)
+ * and has to find by itself that it differs.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { checks, launch, records, wait, words, workFolder } from './lib/rust_switch.mjs';
-import { compare, drivenServer, drivenSession, drivenWorker, incidents } from './lib/driven.mjs';
+import { checks, engineAnswers, launch, records, wait, words, workFolder } from './lib/rust_switch.mjs';
+import { delayProxy } from './lib/delay_proxy.mjs';
+import { compare, drivenServer, drivenSession, drivenWorker, hitch, incidents, sameRoom } from './lib/driven.mjs';
 
 const PORT = Number(process.env.PORT ?? 17600);
 const OUT = process.env.OUT;
@@ -72,6 +81,7 @@ const SCENARIOS = {
         await s.slot();
         await shot('missions');
         await s.press('KeyA');
+        await s.mark('mission');
         await s.slot();
         await shot('accepted');
         for (const name of ['Button:Okay', 'Button:OK']) {
@@ -85,6 +95,7 @@ const SCENARIOS = {
         await s.click('Fuel Tank');
         await s.slot();
         await s.press('KeyB');
+        await s.mark('purchase');
         await s.slot();
         await shot('bought');
         await s.press('Escape');
@@ -160,32 +171,81 @@ const SCENARIOS = {
         await s.slot();
         await shot('accepted');
         await s.hold(['ArrowUp', 'Space'], 2);
-        await s.slot(2);
+        // Out of sight, the game goes on.
+        const played = await s.hidden(6);
+        check(played >= 4, `${s.name}: a hidden page plays on (${played} checkpoints in 6 s)`);
+        await shot('seen_again');
+    } },
+
+    /** Another player in the room, on the standard engine and a bad connection,
+     * whose inputs come late: both have the same room at every checkpoint. (On no
+     * grid, so that sessions cannot be compared with each other.) */
+    company: { seed: 59011, query: '&system=nova:128', grid: 0, async play(s, shot, server) {
+        const proxy = await delayProxy({ target: Number(new URL(server.url).port), rttMs: 300, jitterMs: 60 });
+        const other = await drivenSession(browser, server, { engine: '', port: proxy.port, query: '&system=nova:128',
+            worker: await drivenWorker({ grid: 0 }) });
+        await other.enter();
+        for (const [mine, others] of [['ArrowLeft', 'ArrowUp'], ['ArrowUp', 'ArrowLeft'], ['Space', 'ArrowRight'],
+            ['ArrowRight', 'Space'], ['ArrowUp', 'ArrowDown'], ['Space', 'ArrowUp'], ['ArrowLeft', 'Space']]) {
+            await Promise.all([s.page.keyboard.down(mine), other.page.keyboard.down(others)]);
+            await wait(1200);
+            await Promise.all([s.page.keyboard.up(mine), other.page.keyboard.up(others)]);
+            await wait(300);
+        }
+        await shot('company');
+        // (What is a second old is settled, and its checkpoint told.)
+        await wait(2500);
+        const { rollbackDepth, rollbackEvents } = await s.page.evaluate(() => window.novaSim.status());
+        check(rollbackEvents.rollback > 5, `${s.name}: ${rollbackEvents.rollback} rollbacks by late inputs, to ${rollbackDepth.max} ticks`);
+        const [ok, what] = sameRoom(await s.told(), await other.told());
+        check(ok, `${s.name}: ${what}`);
+        const seen = async (one, two) => (await one.ships()).some(x => x.owner === two);
+        const [me, them] = await Promise.all([s, other].map(x => x.page.evaluate(() => window.communicator.uuid)));
+        check(await seen(s, them) && await seen(other, me), `${s.name}: each sees the other`);
+        await other.page.browserContext().close();
+        proxy.close();
     } },
 };
 
-async function play(name, { engine, refuse }, port) {
+/** 'both!trap@nova:128/addEntity.2+1' as the plan of the worker, and the engine's name. */
+function planned(name) {
+    const [, engine, how, at] = /^([a-z]+)\d?(?:!(no|trap|faulty)(?:@(.*))?)?$/.exec(name);
+    if (how === 'faulty') { return { engine, faulty: true }; }
+    const [, system, tick, on, nth, after] =
+        /^(?:(nova:\d+)\/)?(?:(\d+)|([a-zA-Z]+)(?:\.(\d+))?(?:\+(\d+))?)$/.exec(at ?? '') ?? [];
+    return { engine: engine === 'ts' ? '' : engine, mark: on, refuse: how && (on
+        ? { how, on, system, nth: Number(nth ?? 1), after: Number(after ?? 0) } : { how, system, tick: Number(tick) }) };
+}
+
+async function play(name, port) {
     const scenario = SCENARIOS[NAME];
+    const { engine, refuse, mark, faulty } = planned(name);
     const server = await drivenServer(work, port, scenario.seed);
-    const s = await drivenSession(browser, server, { engine, query: scenario.query, worker: await drivenWorker({ refuse }) });
+    const s = await drivenSession(browser, server, { engine, query: scenario.query,
+        answers: faulty ? engineAnswers(process.env.FAULTY) : {}, worker: await drivenWorker({ refuse, ...(scenario.grid === 0 ? { grid: 0 } : {}) }) });
     // (A slot of its own: it takes long.)
     const shot = async at => {
-        if (OUT) { await s.page.screenshot({ path: path.join(OUT, `${NAME}_${name}_${at}.png`) }); }
+        if (OUT) { await s.page.screenshot({ path: path.join(OUT, `${NAME}_${name.replace('/', '-')}_${at}.png`) }); }
         await s.slot(2);
+    };
+    s.name = name;
+    s.mark = async at => {
+        if (at === mark) { await s.page.evaluate(() => window.refuseNow()); }
     };
     let error;
     try {
         await s.enter();
-        await scenario.play(s, shot);
+        await scenario.play(s, shot, server);
         await s.rest();
     } catch (e) {
         error = String(e.stack ?? e).slice(0, 600);
-        await shot('failed');
+        if (OUT) { await s.page.screenshot({ path: path.join(OUT, `${NAME}_${name.replace('/', '-')}_failed.png`) }); }
     }
     const status = await s.page.evaluate(() => window.novaSim.status());
     await s.page.evaluate(() => window.novaSaveNow?.());
     const saved = await records(s.page);
-    const result = { name, error, late: s.late, status, saved, told: await s.told(), said: await words(s.page),
+    const result = { name, refuse: refuse ?? faulty, error, status, saved, told: await s.told(), said: await words(s.page),
+        frames: await s.page.evaluate(() => window.frames_),
         errors: s.page.errors, complaints: s.complaints, log: server.log(), incidents: incidents(server) };
     await s.page.browserContext().close();
     await server.stop();
@@ -196,20 +256,28 @@ if (OUT) { fs.mkdirSync(OUT, { recursive: true }); }
 const browser = await launch(work);
 const engines = (process.env.ENGINES ?? 'ts,rust,both').split(',');
 const results = await Promise.all(engines.map((name, i) =>
-    play(name, { engine: name.replace(/^ts/, '').replace(/\d$/, '') }, PORT + i)));
+    play(name, PORT + i)));
 await browser.close();
 for (const r of results) {
-    if (OUT) { fs.writeFileSync(path.join(OUT, `${NAME}_${r.name}.json`), JSON.stringify(r, null, 1)); }
+    if (OUT) { fs.writeFileSync(path.join(OUT, `${NAME}_${r.name.replace('/', '-')}.json`), JSON.stringify(r, null, 1)); }
     check(!r.error, `${r.name}: played to its end${r.error ? `: ${r.error}` : ''}`);
-    check(r.late.length === 0, `${r.name}: the script was never late: ${r.late.join('; ')}`);
+    const gated = r.told.reduce((sum, m) => sum + (m.gated ?? 0), 0);
+    check(!r.told.some(m => m.retimed), `${r.name}: the server moved no input to a later tick (else this computer was too busy)`);
+    if (gated > 0) { console.log(`${r.name}: waited ${gated} ms for the script`); }
     const plays = { ts: undefined, rust: 'Rust engine', both: 'Rust engine, compared with the standard one' }[r.name];
-    check(r.said.label === plays && r.said.notice === undefined,
-        `${r.name}: still on that engine${r.said.notice ? `: ${r.said.notice}` : ''}`);
+    if (r.refuse) {
+        const cost = hitch(r);
+        check(cost?.again !== undefined && /^Standard engine/.test(r.said.label), `${r.name}: gave up, and the standard engine plays`);
+        console.log(r.name, 'hitch', cost, r.refuse === true ? r.said.notice : '');
+    } else {
+        check(r.said.label === plays && r.said.notice === undefined,
+            `${r.name}: still on that engine${r.said.notice ? `: ${r.said.notice}` : ''}`);
+    }
     check(r.errors.length === 0, `${r.name}: no errors on the page: ${r.errors.join('; ')}`);
     check(r.incidents.length === 0 && r.status.desyncCount === 0, `${r.name}: no incident on the server`);
     console.log(r.name, r.said, r.status.rollbackEvents);
 }
-for (const r of results.slice(1)) {
+for (const r of SCENARIOS[NAME].grid === 0 ? [] : results.slice(1)) {
     for (const [ok, what] of compare(results[0], r)) { check(ok, `${r.name}: ${what}`); }
 }
 console.log(failures.length ? `${failures.length} FAILED` : 'ALL PASSED');

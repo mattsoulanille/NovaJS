@@ -6,13 +6,15 @@
  * otherwise of the moment are not:
  *
  *  - The page's and the server's uuids and the page's Math.random come from
- *    counters (`scope()` starts them over).
+ *    counters.
  *  - The room's seed is the server's setting (NOVA_ROOM_SEED), and it changes
- *    its speed on a multiple of SPEED_GRID.
+ *    its speed on a multiple of SPEED_GRID. It takes records later than it does.
  *  - What this player does reaches the simulation on GRID ticks only: the
  *    simulation worker holds each input until the next one. So a script that
  *    does the same things in the same second does them on the same ticks,
- *    however long the page took over it.
+ *    however long the page took over it. Should the page not be done with a slot
+ *    when its last tick comes, the worker waits for it (`gate`), as a host waits
+ *    for a room that says nothing; the session tells for how long.
  *  - The first inputs in a room (the ship itself) wait for its tick FIRST, since
  *    how long an entry takes differs most.
  *
@@ -32,6 +34,9 @@ export const GRID = 60;
 export const FIRST = 360;
 /** A room's change to twice the speed. */
 const SPEED_GRID = 240;
+/** How late the server still takes a record on its tick: a second is short on
+ * a busy computer. (With more, a client at twice the speed waits for the room.) */
+const SETTLE_MS = 2000;
 
 const HOST = real => `
     export * from ${JSON.stringify(real)};
@@ -99,17 +104,31 @@ const HOST = real => `
                 super.schedule({ kind: 'control', events: [{ action: 'board', state: 'start' }] });
                 super.schedule({ kind: 'control', events: [{ action: 'board', state: false }] });
                 this.tell({ event: 'alongside', tick: this.rollback.tick });
+                self.driven.happened('alongside', this.rollback.tick);
             }
         }
         earliestStamp(...args) { return grid > 0 ? -Infinity : super.earliestStamp(...args); }
         stepUntimed(count) {
-            if (grid === 0) { super.stepUntimed(count); return; }
+            if (grid === 0) {
+                const { cost } = self.driven, { tick } = this.rollback, from = performance.now();
+                super.stepUntimed(count);
+                const ms = performance.now() - from;
+                cost.ticks += Math.max(0, this.rollback.tick - tick);
+                cost.ms += ms;
+                cost.most = Math.max(cost.most, ms);
+                return;
+            }
             for (let left = count; left > 0;) {
                 const { tick } = this.rollback;
                 const next = Math.max(first, (Math.floor(tick / grid) + 1) * grid);
                 const { helm } = self.driven;
                 const steered = helm && tick >= helm.from && !this.resyncing && !this.joinInFlight;
-                const chunk = Math.min(left, Math.max(1, next - 1 - tick), steered ? HELM - tick % HELM : Infinity);
+                const { gate } = self.driven;
+                if (tick >= gate) {
+                    self.driven.gatedAt ??= Date.now();
+                    return;
+                }
+                const chunk = Math.min(left, gate - tick, Math.max(1, next - 1 - tick), steered ? HELM - tick % HELM : Infinity);
                 if (steered && tick % HELM === 0) { this.steer(); }
                 if (tick + 1 === next && this.waiting.length > 0 && !this.resyncing && !this.joinInFlight) {
                     const { waiting } = this;
@@ -123,8 +142,15 @@ const HOST = real => `
         }
         publishInputs(record) {
             this.tell({ record: { tick: record.tick, inputs: record.inputs } });
-            for (const { kind } of record.inputs) { self.driven.saw(kind, record.tick); }
+            for (const { kind } of record.inputs) {
+                self.driven.saw(kind, record.tick, this.core.systemId);
+                self.driven.happened(kind, record.tick);
+            }
             return super.publishInputs(record);
+        }
+        logRollbackEvent(event, detail) {
+            super.logRollbackEvent(event, detail);
+            if (/^retime/.test(event)) { this.tell({ retimed: detail }); }
         }
         publishStateHashes() {
             const before = new Map(this.checkpointHashes);
@@ -135,7 +161,10 @@ const HOST = real => `
         }
         snapshotUntimed() {
             const frame = super.snapshotUntimed();
-            for (const { name, tick } of frame.events) { this.tell({ event: name, tick }); }
+            for (const { name, tick } of frame.events) {
+                this.tell({ event: name, tick });
+                self.driven.happened(name, tick);
+            }
             return frame;
         }
         async resync(...args) {
@@ -163,8 +192,10 @@ const CORES = real => `
                 if (!fired && self.driven.refuseAt !== undefined && rust.tick + 1 >= self.driven.refuseAt) {
                     fired = true;
                     self.driven.tell({ refused: rust.tick, how: refuse.how, at: Date.now() });
-                    throw refuse.how === 'trap' ? new WebAssembly.RuntimeError('unreachable (made up)')
-                        : new EngineSaysNo('made up for this check');
+                    if (refuse.how === 'trap') { throw new WebAssembly.RuntimeError('unreachable (made up)'); }
+                    // (A refused tick is void: the engine is where it was before the tick's inputs.)
+                    calls.check(exports.restore(rust.ring.at(-1).slot));
+                    throw new EngineSaysNo('made up for this check');
                 }
                 return exports.step();
             } } });
@@ -173,7 +204,7 @@ const CORES = real => `
     }`;
 
 /** The build's simulation worker, driven as `plan` says: `grid` (0: as the
- * build's), `first`, `refuse` ({ how: 'no' | 'trap', on?: an input's kind, nth?,
+ * build's), `first`, `refuse` ({ how: 'no' | 'trap', on?: an input's kind, system?, nth?,
  * after?: ticks after it, tick?: or this very tick }). */
 export async function drivenWorker(plan) {
     const wrapped = new Map([['simulation_bridge_host.js', HOST], ['engine_cores.js', CORES]]);
@@ -196,16 +227,41 @@ export async function drivenWorker(plan) {
             const { refuse } = self.drivenPlan;
             let seen = 0;
             self.driven = {
-                refuseAt: refuse?.tick,
                 tell: message => channel.postMessage(message),
-                saw: (kind, tick) => {
-                    if (refuse?.on === kind && ++seen === (refuse.nth ?? 1)) {
+                // What its steps took, without a grid.
+                cost: { ticks: 0, ms: 0, most: 0 },
+                // The last tick of the slot that the page is in.
+                gate: Infinity,
+                awaits: { what: 'addEntity', ticks: ${2 * GRID} },
+                happened: (what, tick) => {
+                    const { awaits } = self.driven;
+                    if (awaits?.what === what) {
+                        self.driven.awaits = undefined;
+                        self.driven.gate = (Math.floor(tick / ${GRID}) + 1) * ${GRID} - 1 + awaits.ticks;
+                    }
+                },
+                saw: (kind, tick, system) => {
+                    if (refuse?.tick !== undefined && (refuse.system ?? system) === system) {
+                        self.driven.refuseAt = refuse.tick;
+                    }
+                    if (refuse?.on === kind && (refuse.system ?? system) === system && ++seen === (refuse.nth ?? 1)) {
                         self.driven.refuseAt = tick + (refuse.after ?? 0);
                     }
                 },
             };
             channel.onmessage = ({ data }) => {
+                if (data.gate !== undefined) {
+                    if (self.driven.gatedAt) { channel.postMessage({ gated: Date.now() - self.driven.gatedAt }); }
+                    self.driven.gatedAt = undefined;
+                    self.driven.gate = data.gate;
+                    self.driven.awaits = data.awaits;
+                }
                 if (data.refuseNow) { self.driven.refuseAt = 0; }
+                if (data.cost) {
+                    channel.postMessage({ cost: self.driven.cost });
+                    self.driven.cost = { ticks: 0, ms: 0, most: 0 };
+                }
+                if (data.spawn) { void self.driven.host.spawnNpcsAcrossSystem(data.spawn); }
                 if (data.helm) {
                     const { grid, first } = self.drivenPlan, { tick } = self.driven.host.rollback;
                     self.driven.helm = { ...data.helm, held: new Set(), from: Math.max(first, (Math.floor(tick / grid) + 1) * grid) };
@@ -219,10 +275,17 @@ export async function drivenWorker(plan) {
 
 /** In the page, before anything of the game's. */
 function prepare() {
-    let scope = 0, uuids = 0, state = 1;
-    window.scope = n => { scope = n; uuids = 0; state = n + 1; };
-    crypto.randomUUID = () => `${scope.toString(16).padStart(8, '0')}-0000-4000-8000-${
-        (++uuids).toString(16).padStart(12, '0')}`;
+    // (Counted by who asks: some do so once a frame or so.)
+    const asked = new Map();
+    let state = 1;
+    crypto.randomUUID = () => {
+        const by = String(new Error().stack.match(/:\d+:\d+/g)?.slice(1, 5));
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < by.length; i++) { hash = Math.imul(hash ^ by.charCodeAt(i), 0x1000193) >>> 0; }
+        const n = (asked.get(by) ?? 0) + 1;
+        asked.set(by, n);
+        return `${hash.toString(16).padStart(8, '0')}-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+    };
     Math.random = () => {
         state = (state + 0x6d2b79f5) | 0;
         let t = Math.imul(state ^ (state >>> 15), 1 | state);
@@ -232,7 +295,23 @@ function prepare() {
     const told = window.told = [];
     const channel = new BroadcastChannel('driven');
     channel.onmessage = ({ data }) => told.push(data);
+    // Once what the page has just done has reached the worker.
+    window.gate = async (gate, awaits) => {
+        for (let i = 0; i < 2; i++) { await new Promise(requestAnimationFrame); }
+        channel.postMessage({ gate, awaits });
+    };
     window.refuseNow = () => channel.postMessage({ refuseNow: true });
+    window.spawn = ships => channel.postMessage({ spawn: ships });
+    // The worker's `cost` since it was asked last.
+    window.cost = () => new Promise(resolve => {
+        channel.addEventListener('message', function answer({ data }) {
+            if (data.cost) {
+                channel.removeEventListener('message', answer);
+                resolve(data.cost);
+            }
+        });
+        channel.postMessage({ cost: true });
+    });
     window.board = (ship, to) => channel.postMessage({ helm: { ship, to } });
     window.simTick = () => {
         for (const [resource, value] of window.displayWorld?.resources ?? []) {
@@ -240,6 +319,23 @@ function prepare() {
         }
         return -1;
     };
+    // A page in the background: it says so and gets no frame.
+    let hidden = false;
+    const held = [], frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => hidden ? held.push(callback) : frame(callback);
+    Object.defineProperty(Document.prototype, 'hidden', { get: () => hidden });
+    Object.defineProperty(Document.prototype, 'visibilityState', { get: () => hidden ? 'hidden' : 'visible' });
+    window.hide = on => {
+        hidden = on;
+        document.dispatchEvent(new Event('visibilitychange'));
+        if (!on) { held.splice(0).forEach(callback => frame(callback)); }
+    };
+    // Each frame of the page, and the tick that it showed.
+    window.frames_ = [];
+    requestAnimationFrame(function frame() {
+        window.frames_.push([Date.now(), window.simTick()]);
+        requestAnimationFrame(frame);
+    });
     // Caps Lock, which a headless browser does not keep.
     window.capsLock = /[?&]twice/.test(location.search);
     const press = setInterval(() => {
@@ -268,10 +364,16 @@ export async function drivenServer(work, port, seed) {
             registerHooks({ load(url, context, next) {
                 const loaded = next(url, context);
                 if (!url.endsWith('/communication/rollback_relay.js')) { return loaded; }
-                const from = 'const atTick = this.tick + 1;', source = String(loaded.source);
-                if (!source.includes(from)) { throw new Error('the relay changes its speed elsewhere now'); }
-                return { ...loaded, source: source.replace(from,
-                    'const atTick = (Math.floor(this.tick / ${SPEED_GRID}) + 1) * ${SPEED_GRID};') };
+                let source = String(loaded.source);
+                for (const [from, to] of [
+                    ['const atTick = this.tick + 1;',
+                        'const atTick = (Math.floor(this.tick / ${SPEED_GRID}) + 1) * ${SPEED_GRID};'],
+                    ['SETTLE_WINDOW_MS = 1000;', 'SETTLE_WINDOW_MS = ${SETTLE_MS};'],
+                ]) {
+                    if (!source.includes(from)) { throw new Error('the relay is without "' + from + '" now'); }
+                    source = source.replace(from, to);
+                }
+                return { ...loaded, source };
             } });
         }`);
     return await serve(work, port, { env: {
@@ -279,10 +381,11 @@ export async function drivenServer(work, port, seed) {
     }, data: true });
 }
 
-/** One player on a page of its own. `engine`: 'rust', 'both' or ''. */
-export async function drivenSession(browser, server, { engine, worker, query = '' }) {
-    const page = await openPage(await browser.createBrowserContext(),
-        worker ? { [WORKER]: { status: 200, contentType: 'text/javascript', body: worker } } : {});
+/** One player on a page of its own. `engine`: 'rust', 'both' or ''. `port`:
+ * not the server's, but a proxy's before it. */
+export async function drivenSession(browser, server, { engine, worker, query = '', answers = {}, port }) {
+    const page = await openPage(await browser.createBrowserContext(), {
+        ...answers, [WORKER]: { status: 200, contentType: 'text/javascript', body: worker } });
     const complaints = [];
     page.on('console', message => {
         if (message.type() === 'error' || message.type() === 'warn') {
@@ -290,7 +393,9 @@ export async function drivenSession(browser, server, { engine, worker, query = '
         }
     });
     await page.evaluateOnNewDocument(prepare);
-    const url = `${server.url}/?mute=1&nointro${engine ? `&engine=${engine}` : ''}`;
+    // (At twice the speed there is half the time for each slot.)
+    const speed = query.includes('twice') ? 2 : 1;
+    const url = `${port ? `http://127.0.0.1:${port}` : server.url}/?mute=1&nointro${engine ? `&engine=${engine}` : ''}`;
     const session = {
         page, engine, complaints, url,
         async enter(more = query) {
@@ -300,23 +405,21 @@ export async function drivenSession(browser, server, { engine, worker, query = '
         },
         tick: () => page.evaluate(() => window.simTick()),
         /** Until the simulation has played `tick` of this room. */
-        async until(tick, timeout = 60000) {
+        async until(tick, timeout = 25000) {
             await page.waitForFunction(t => window.simTick() >= t, { timeout, polling: 'raf' }, tick);
         },
         /** The slot (of GRID ticks) that it is by the script. */
         at: 0,
-        late: [],
         /** To the beginning of the slot `slots` after the last one. What is done
          * there comes into effect with the next, if it is done in time. */
         async slot(slots = 1) {
-            // (At twice the speed there is half the time for each.)
-            session.at += slots * (query.includes('twice') ? 2 : 1);
+            session.at += slots * speed;
+            await page.evaluate(gate => window.gate(gate), (session.at + 1) * GRID - 1);
             await session.until(session.at * GRID + 3);
-            const now = await session.tick();
-            if (now > session.at * GRID + 40) { session.late.push(`${now} for ${session.at * GRID}`); }
         },
         /** Until the worker has told of `what` once more, and then on a slot after its tick. */
-        async after(what, slots = 2, timeout = 60000) {
+        async after(what, slots = 2, timeout = 25000) {
+            await page.evaluate(awaits => window.gate(Infinity, awaits), { what, ticks: slots * speed * GRID });
             const tick = await (await page.waitForFunction(what => {
                 const found = window.told.findIndex((m, i) => i >= (window.seen ?? 0) && (m.event === what
                     || m.record?.inputs.some(input => input.kind === what)));
@@ -328,10 +431,24 @@ export async function drivenSession(browser, server, { engine, worker, query = '
             await session.slot(slots);
             return Number(tick);
         },
+        /** In the background for `slots`, and two more to be back; how many
+         * checkpoints the worker came to meanwhile. */
+        async hidden(slots) {
+            await page.evaluate(() => window.gate(Infinity));
+            const count = () => page.evaluate(() => window.told.filter(m => m.checkpoint !== undefined).length);
+            const before = await count();
+            await page.evaluate(() => window.hide(true));
+            await wait(slots * GRID * 1000 / 60 / speed);
+            const played = await count() - before;
+            await page.evaluate(() => window.hide(false));
+            await session.slot(slots + 2);
+            return played;
+        },
         /** The simulation stopped on the first tick of the next slot. */
         async rest() {
             const to = (session.at + 1) * GRID;
             await page.evaluate(() => window.novaSim.pause());
+            await page.evaluate(() => window.gate(Infinity));
             await wait(300);
             await page.evaluate(to => window.novaSim.step(to - window.simTick()), to);
             await session.until(to);
@@ -397,6 +514,27 @@ export async function drivenSession(browser, server, { engine, worker, query = '
     return session;
 }
 
+/**
+ * What a refusal cost the player, of the page's `frames` and what the worker
+ * told: how long until the standard engine played on, how long the picture
+ * showed one tick, and the longest time between two frames, all in ms.
+ */
+export function hitch({ told, frames }) {
+    // (An engine that refuses by itself says nothing here: then from the way back on.)
+    const refused = told.find(m => m.refused !== undefined || m.resync !== undefined);
+    if (!refused) { return undefined; }
+    const again = told.find(m => m.resynced !== undefined && m.at >= refused.at);
+    let still = 0, gap = 0, since = frames[0];
+    frames.forEach((frame, i) => {
+        if (frame[1] !== since[1]) {
+            if (since[0] > refused.at - 1000 && since[0] < refused.at + 4000) { still = Math.max(still, frame[0] - since[0]); }
+            since = frame;
+        }
+        if (i > 0 && frame[0] >= refused.at && frame[0] < refused.at + 4000) { gap = Math.max(gap, frame[0] - frames[i - 1][0]); }
+    });
+    return { tick: refused.refused ?? refused.resync, again: again && again.at - refused.at, still, gap };
+}
+
 /** What the server noticed: its incident folders, and what it said of any. */
 export function incidents(server) {
     const dir = path.join(server.cwd, 'desyncs');
@@ -423,6 +561,15 @@ function rooms({ told }) {
         if (checkpoint !== undefined) { rooms.at(-1).hashes.set(checkpoint, hash); }
     }
     return rooms;
+}
+
+/** Two players of one room: [ok, what] of whether each had every checkpoint as the other. */
+export function sameRoom(told, others) {
+    const hashes = new Map(others.filter(m => m.hash).map(m => [m.checkpoint, m.hash]));
+    const both = told.filter(m => m.hash && hashes.has(m.checkpoint));
+    const differs = both.filter(m => hashes.get(m.checkpoint) !== m.hash).map(m => m.checkpoint);
+    return [both.length > 10 && differs.length === 0, `${both.length} checkpoints as the other player's${
+        differs.length ? `, but not ${differs.slice(0, 5)}` : ''}`];
 }
 
 /** The pilot's save without what tells the time of day. */
