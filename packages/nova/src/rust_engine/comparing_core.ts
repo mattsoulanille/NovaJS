@@ -3,7 +3,7 @@ import { CommunicatorResource } from 'nova_ecs/plugins/multiplayer_plugin';
 import { toJsonSafe, type WireWorldSnapshot } from 'nova_ecs/plugins/snapshot_plugin';
 import type { World } from 'nova_ecs/world';
 import type { SimulationHashes } from '../communication/simulation_bridge_api.js';
-import type { SimulationCore, SimulationCoreFactory } from '../communication/simulation_core.js';
+import type { CoreStaging, SimulationCore, SimulationCoreFactory } from '../communication/simulation_core.js';
 import type { InputRecord } from '../communication/simulation_input.js';
 import { TypeScriptCore } from '../communication/typescript_core.js';
 import { SimulationGameDataResource } from '../nova_plugin/core/index.js';
@@ -69,7 +69,6 @@ export async function comparingCoreFactory(engine: RustEngine, world: World,
     const beside = await makeWorld();
     const gameData = beside.resources.get(SimulationGameDataResource);
     if (beside === world || gameData !== world.resources.get(SimulationGameDataResource)) {
-        // (What is staged goes into the cache of the host's world alone.)
         throw new Error('The world to compare with needs the same game data, and to be another one');
     }
     // (Who this peer is: SetControlledShipSystem asks. The rest is the host's.)
@@ -98,6 +97,47 @@ export async function comparingCoreFactory(engine: RustEngine, world: World,
 
 type Checkpoint = [tick: number, hash: string];
 
+/** Stages for both worlds: each has caches of its own (WeaponEntries), and an
+ * entry that nobody staged is not the same one. */
+class StagingForBoth implements CoreStaging {
+    constructor(private readonly host: CoreStaging, private readonly beside: CoreStaging) { }
+
+    private async both(stage: (staging: CoreStaging) => Promise<void>) {
+        await Promise.all([stage(this.host), stage(this.beside)]);
+    }
+
+    baseline(...args: Parameters<CoreStaging['baseline']>) {
+        return this.both(staging => staging.baseline(...args));
+    }
+
+    records(...args: Parameters<CoreStaging['records']>) {
+        return this.both(staging => staging.records(...args));
+    }
+
+    entities(...args: Parameters<CoreStaging['entities']>) {
+        return this.both(staging => staging.entities(...args));
+    }
+
+    setString(...args: Parameters<CoreStaging['setString']>) {
+        return this.both(staging => staging.setString(...args));
+    }
+
+    weapons(...args: Parameters<CoreStaging['weapons']>) {
+        return this.both(staging => staging.weapons(...args));
+    }
+
+    /** (Made once: they are made at random.) */
+    async npcs(...args: Parameters<CoreStaging['npcs']>) {
+        const npcs = await this.host.npcs(...args);
+        await this.beside.entities(npcs, 'an NPC');
+        return npcs;
+    }
+
+    offOldClock(...args: Parameters<CoreStaging['offOldClock']>) {
+        return this.host.offOldClock(...args);
+    }
+}
+
 class ComparingCore implements SimulationCore {
     /** Its own reason; else Rust's (get refusal). */
     private differs?: string;
@@ -105,17 +145,18 @@ class ComparingCore implements SimulationCore {
     private loads = 0;
     private baseline?: WireWorldSnapshot;
     private history: HistoryEntry[] = [];
+    readonly staging: CoreStaging;
 
     constructor(private readonly dataId: string, private readonly rust: RustCore,
         private readonly typescript: TypeScriptCore,
         private readonly told: { rust: Checkpoint[], typescript: Checkpoint[] },
         private readonly capacity: number,
         private readonly onDifference: (difference: CoreDifference) => void) {
+        this.staging = new StagingForBoth(rust.staging, typescript.staging);
         this.compareState();
     }
 
     get refusal() { return this.differs ?? this.rust.refusal; }
-    get staging() { return this.rust.staging; }
     get systemId() { return this.rust.systemId; }
     get systemOrder() { return this.rust.systemOrder; }
 
