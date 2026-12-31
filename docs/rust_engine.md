@@ -229,7 +229,8 @@ played again too.
 The engine refuses in words for whoever works on it: ids, components, stages. The
 log has them, and `EngineRefusal.detail`; the player never does. `rust_engine/refusal_words.ts`
 makes the sentence by the kind of the refusal, so a new one in the engine needs
-nothing there:
+nothing there. If the engine should say something more exact to the player, its text is
+"<A plain sentence> (<its own words>)": the player reads what is before the brackets.
 
 | What is refused | The player reads |
 | --- | --- |
@@ -239,6 +240,7 @@ nothing there:
 | the game's data | This game's data has something that the Rust engine does not take |
 | in any of these, too many of something | This system has more of something in it than the Rust engine takes |
 | in any of these, what is not in the data | Something in this system needs something that this game's data does not have |
+| what the engine itself has a sentence for, its own words in brackets after it | An escort carries an outfit that isn't in this game's data |
 | a weapon whose shot ends in a fighter | This game's data has the weapon "Heron Gun", which releases a fighter where its shot ends |
 | a long chain of submunitions | This game's data has the weapon "Heron Gun", which releases weapons that release others, more than 8 kinds in a chain |
 | tables of another system order | The Rust engine was made for another version of this game |

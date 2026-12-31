@@ -49,6 +49,26 @@ describe('what the player reads of a refusal', () => {
         expect(words('constructor: x')).toBe(words('Divide by zero'));
     });
 
+    it('is the engine\'s own sentence where it has one for the player, without what is in the brackets', () => {
+        const outfit = 'An escort carries an outfit that isn\'t in this game\'s data';
+        const government = 'An escort belongs to a government that isn\'t in this game\'s data';
+        for (const part of PARTS) {
+            // (An input's kind stands before it in a tick.)
+            for (const before of ['', 'addEntity: ', 'unsupported: ']) {
+                expect(playersWords(`${before}${outfit} (ann-0: oütf gone:128 is not in the data)`, part, nameOf)).toBe(outfit);
+                expect(playersWords(`${before}${government} (ann-0: unknown gövt gone:128)`, part, nameOf)).toBe(government);
+            }
+        }
+        expect([outfit, government].flatMap(wrong)).toEqual([]);
+        expect(within(outfit)).toBe('an escort carries an outfit that isn\'t in this game\'s data');
+        // Brackets alone make no sentence for the player.
+        for (const why of ['the ship lacks DeathAIComponent (the harness gives every puppet one)',
+            'The ship lacks DeathAIComponent (nova:130)', 'TS throws (ann-0)', 'A ship nova:130 is odd (ann-0)']) {
+            expect(wrong(playersWords(why, 'tick', nameOf))).withContext(why).toEqual([]);
+            expect(why).not.toContain(playersWords(why, 'tick', nameOf));
+        }
+    });
+
     it('says whether something is missing or too much, and where', () => {
         expect(PARTS.map(part => playersWords(gone, part, nameOf))).toEqual([
             'Something in this game\'s data needs something else that is not there',

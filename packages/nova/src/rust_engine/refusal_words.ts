@@ -9,8 +9,9 @@ import type { SimulationInput } from '../communication/simulation_input.js';
  * of the port. None of those words reach the player. The player's sentence goes
  * by the kind of the refusal: by what the engine was given, for a few by what it
  * had against it, and by the kind of the input. All it takes out of the engine's
- * text is a number, and the name of a weapon as the game calls it. The engine's
- * own words are EngineRefusal's `detail` and stand in the log.
+ * text is a number, the name of a weapon as the game calls it, and a sentence
+ * that the engine has for the player (FOR_THE_PLAYER). The engine's own words
+ * are EngineRefusal's `detail` and stand in the log.
  *
  * So a new refusal of the engine needs nothing here; it is told by where it
  * came from. scripts/refusal_texts.mjs lists all of them with what the player
@@ -81,6 +82,15 @@ const INPUTS: Record<SimulationInput['kind'], string> = {
     roomSpeed: 'This system was given a speed',
 };
 
+/**
+ * A sentence of the engine's for the player, with its own words in brackets
+ * after it: "An escort carries an outfit that isn't in this game's data (ann-0:
+ * oütf gone:128 is not in the data)". Told from its other texts, of which some
+ * have brackets too, by being a whole sentence of plain words: an article with
+ * a capital begins it, and it has no number, sign or name of ours.
+ */
+const FOR_THE_PLAYER = /(?:^|: )((?:An?|The) [a-z]+(?:,? [a-z]+(?:'[a-z]+)?)+) \(.+\)$/s;
+
 /** A plug-in's name for something: one line, and not all of a long one. */
 export function briefly(words: string): string {
     const line = words.replace(/\s+/g, ' ').trim();
@@ -92,6 +102,10 @@ const MAX_WORDS = 160;
  * engine's words. `nameOf`: what a wëap is called. */
 export function playersWords(why: string, part: RefusedPart,
     nameOf: (weapon: string) => string | undefined): string {
+    const sentence = FOR_THE_PLAYER.exec(why)?.[1];
+    if (sentence) {
+        return sentence;
+    }
     const weapon = (id: string) => {
         const name = briefly(nameOf(id) ?? '');
         return name ? `the weapon "${name}"` : 'a weapon without a name';
