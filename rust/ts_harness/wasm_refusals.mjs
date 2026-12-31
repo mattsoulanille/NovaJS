@@ -119,7 +119,7 @@ for (const [what, [input, says]] of Object.entries(dropped)) {
         assert.equal(y.dropped_count(), t === 60 ? 1 : 0, `${what}, tick ${t}`);
         if (rows.length) {
             const [{ why: reason, ...row }] = rows;
-            assert.deepEqual(row, { tick: 60, peer: 'p-ann', seq: 1000, input: 0, kind: what === 'an unknown input' ? 'unknown' : input.kind, uuid: null, because_of: null });
+            assert.deepEqual(row, { tick: 60, peer: 'p-ann', seq: 1000, input: 0, kind: what === 'an unknown input' ? 'unknown' : input.kind, uuid: null, because_of: null, alone: true });
             assert.match(reason, says, what);
         }
         for (const z of [y, twin]) assert.equal(z.step(), 0, why(z));
@@ -550,9 +550,10 @@ const calls = {
     stamps_of: text('stamps_of'),
     stamped_with: text('stamped_with'),
     encoded_entity: text('encoded_entity'),
+    set_records: text('set_records'),
     input_buffer: () => { const p = x.input_buffer(); if (p) x.apply_input_buffer(); },
     ...Object.fromEntries(['apply_input_buffer', 'step', 'step_raw', 'display_state', 'display_len', 'digest', 'last_str', 'last_len', 'dropped_count', 'dropped',
-        'in_use', 'state_hash', 'state_text', 'state_by_name', 'check_lists', 'list_forms', 'bridge_reset', 'bridge_components', 'bridge_encode', 'died', 'entity_count', 'hashes', 'time_now', 'displayed'].map(f => [f, () => x[f]()])),
+        'in_use', 'state_hash', 'state_text', 'state_by_name', 'check_lists', 'list_forms', 'bridge_reset', 'bridge_components', 'bridge_encode', 'died', 'entity_count', 'hashes', 'time_now', 'displayed', 'answers', 'apply_as_ts'].map(f => [f, () => x[f]()])),
     ...Object.fromEntries(['apply_recorded', 'apply_player_records', 'check_player_records', 'raw_steps', 'snapshot', 'restore', 'forget_unused', 'trace_line', 'digest_line',
         'bridge_events', 'bridge_events_after'].map(f => [f, () => x[f](number())])),
 };

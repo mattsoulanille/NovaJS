@@ -52,6 +52,10 @@ export interface SimulationCore extends SimulationTimeline {
      * returns false, in the call that refuses too, and so does rewindTo ever
      * after: the host looks at `refusal` before it makes anything of a false.
      *
+     * If restoreGenesis or restoreBaseline is what refuses, the core is at the
+     * beginning it was to be given: the state of the genesis or of that
+     * baseline, and its tick.
+     *
      * After a refusal in a rollback the display has seen later ticks than the
      * core has. The host knows which ships the client took out in those, and
      * finds in the records which it put in. What the simulation did is undone,
@@ -160,7 +164,8 @@ export interface SimulationCore extends SimulationTimeline {
 
     /**
      * The host has left this core for another and asks nothing more of it: its
-     * memory can go. What staging has begun may still end. (A host that is
+     * memory can go. What it is asked all the same it answers as after a
+     * refusal. What staging has begun may still end. (A host that is
      * done with itself doesn't say so: its worker is terminated, and all that
      * is in it goes.)
      */

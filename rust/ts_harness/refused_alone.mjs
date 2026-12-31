@@ -1,9 +1,11 @@
 // What the engine refuses of an input that TS lets in: only this may be taken out for TS too, and only in a room that no client could have made
 // (many_pilots.mjs --anything, --values). In a room of what a client does send nothing may be. Each reason stands in NO_PANIC.md.
 
-/** Reasons for which TS refuses it too. (A row of kind `missionShip` is TS's own as well: `authorizeMissionShips`.) */
-const OF_TS = /^the uuid is held by|^declares (controller|owner)|^names the singleton/;
-export const isOfTs = d => OF_TS.test(d.why) || d.kind === 'missionShip';
+/** Whether TS drops it too. The engine says so itself (`alone`, player/input.rs). */
+export const isOfTs = d => {
+    if (typeof d.alone !== 'boolean') throw new Error(`a dropped input without \`alone\`: ${JSON.stringify(d)}`);
+    return !d.alone;
+};
 
 const LIST = [
     ['a part of the system taken away', 'removeEntity', /^unsupported in the player stage: removeEntity of ".*", a part of the system$/],

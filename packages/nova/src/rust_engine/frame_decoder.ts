@@ -67,6 +67,9 @@ export class FrameDecoder {
     constructor(private readonly components: readonly string[],
         private readonly weapon: (id: string) => unknown) { }
 
+    /** Whether the engine started over with the last message. */
+    startedOver = false;
+
     /** The strings are running out: the engine should start over before it
      * must stop. */
     get stringsRunOut(): boolean {
@@ -80,6 +83,7 @@ export class FrameDecoder {
         const data = new Float32Array(buffer, HEAD_BYTES + numsLength * 8 + opsLength * 4, shotsLength);
         const [records, gone, eventCount, count, missileCount, weapons, startsOver] = ops;
         const before = startsOver ? this.slots : [];
+        this.startedOver = startsOver !== 0;
         if (startsOver) {
             this.strings = [];
             this.slots = [];

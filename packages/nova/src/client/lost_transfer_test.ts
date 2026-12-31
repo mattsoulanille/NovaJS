@@ -16,6 +16,7 @@ import {
 import { RollbackRelay } from '../communication/rollback_relay.js';
 import { RoomArchive } from '../communication/room_archive.js';
 import { SimulationBridgeClient } from '../communication/simulation_bridge_client.js';
+import { newHost } from '../communication/host_for_specs.js';
 import { SimulationBridgeHost } from '../communication/simulation_bridge_host.js';
 import type { SimulationFrame } from '../communication/simulation_frame.js';
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
@@ -147,7 +148,7 @@ describe('a transfer whose event never reaches the client (#342)', () => {
         const world = await makeSystem(systemId, gameData, 'worker',
             { npcs: false });
         world.resources.set(CommunicatorResource, comms.get(PEER)!);
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const serializer = world.resources.get(SerializerResource)!;
         const client = new SimulationBridgeClient(host, serializer);
         const display = new World();

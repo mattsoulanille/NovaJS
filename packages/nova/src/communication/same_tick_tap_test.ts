@@ -24,7 +24,7 @@ import { RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { applyInputRecords, InputRecord } from './simulation_input.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
-import { SimulationBridgeHost } from './simulation_bridge_host.js';
+import { newHost } from './host_for_specs.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 
 /**
@@ -216,7 +216,7 @@ describe('a tap whose press and release land on one tick (#377)', () => {
             const world = await makeSystem(SYNTHETIC.systems.thessaly,
                 gameData, 'worker', { npcs: false });
             world.resources.set(CommunicatorResource, comms.get(peerId)!);
-            const host = new SimulationBridgeHost(world, gameData);
+            const host = await newHost(world, gameData);
             const client = new SimulationBridgeClient(host,
                 world.resources.get(SerializerResource)!);
             return { world, host, client };

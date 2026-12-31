@@ -19,7 +19,7 @@ import {
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { RollbackRelay } from './rollback_relay.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
-import { SimulationBridgeHost } from './simulation_bridge_host.js';
+import { newHost } from './host_for_specs.js';
 
 /**
  * Two pilots in one room, one painted and carrying a nonlethal bomb, the
@@ -68,7 +68,7 @@ describe('paint and bombs in a room', () => {
         const world = await makeSystem('test:system', gameData, 'node',
             { npcs: false });
         world.resources.set(CommunicatorResource, comms.get(peerId)!);
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const client = new SimulationBridgeClient(host,
             world.resources.get(SerializerResource)!);
         const exploded: string[] = [];

@@ -106,7 +106,7 @@ fn a_pilot_who_was_there_after_all() {
     let (mut s, log) = room(b, &truth);
     let want = play(&mut s, &log, 0..200);
     let (mut s, truth) = room(b, &truth);
-    let guess = truth.without(&[Dropped { tick: 85, peer: "p-lost".into(), seq: Some(50), input: 0, kind: "addEntity", uuid: None, because_of: None, why: String::new() }]);
+    let guess = truth.without(&[Dropped { tick: 85, peer: "p-lost".into(), seq: Some(50), input: 0, kind: "addEntity", uuid: None, because_of: None, why: String::new(), alone: true }]);
     play(&mut s, &guess, 0..60);
     let snap = s.world.snapshot();
     let first = play(&mut s, &guess, 60..200);

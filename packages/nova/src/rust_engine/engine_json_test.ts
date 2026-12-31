@@ -1,6 +1,6 @@
 import 'jasmine';
 import { Stat } from '../nova_plugin/core/index.js';
-import { engineJson, jsonSafe } from './engine_json.js';
+import { engineJson, jsonSafe, recordsJson } from './engine_json.js';
 
 const text = (value: unknown) => engineJson(jsonSafe(value));
 
@@ -33,6 +33,14 @@ describe('JSON for the Rust engine', () => {
         expect(jsonSafe(stat)).toEqual(
             jasmine.objectContaining({ current: 3, max: 10, recharge: 0.5, min: -2 }));
         expect(jsonSafe({ _hidden: 1, shown: 2 })).toEqual({ shown: 2 });
+    });
+
+    it('writes records with an infinite number as one that no engine can take for another', () => {
+        expect(recordsJson([{ a: Infinity, b: [-Infinity, -0, 1], c: 'x' }]))
+            .toBe('[{"a":1e400,"b":[-1e400,-0.0,1],"c":"x"}]');
+        const plain = [{ a: 1, b: undefined, c: [undefined, null] }];
+        expect(recordsJson(plain)).toBe(JSON.stringify(plain));
+        expect(() => recordsJson([{ a: [NaN] }])).toThrowError(/none/);
     });
 
     it('refuses what holds itself', () => {

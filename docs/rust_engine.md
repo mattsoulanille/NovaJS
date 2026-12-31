@@ -6,11 +6,78 @@ page whose address asks for it; nobody else loads or waits for any of this.
 
 ## Playing on it
 
+### How to start it on this computer
+
+Needs node 22 with npm, and Rust: `rustup` from <https://rustup.rs>, then once
+`rustup target add wasm32-unknown-unknown`. In the folder of the checkout:
+
 ```sh
-npm run build && (cd packages/nova && npm run build:rust)
+npm ci
+npm run build
+(cd packages/nova && npm run build:rust)
 cd packages/nova
-PORT=8470 NOVA_DATA_PATH=<a folder with "Nova Files" and "Plug-ins"> node dist/server.js
+PORT=8470 NOVA_DATA_PATH="<the folder with your Nova Files and Plug-ins>" node dist/server.js
 ```
+
+(In a git worktree, `scripts/setup_worktree.sh` does the first two and links the game's
+files. Leave `NOVA_DATA_PATH=...` out then.) When it says
+`listening at port 8470`, open
+
+**<http://localhost:8470/?engine=rust>**
+
+and play as ever. A small label at the top says "Rust engine". Another address or port has
+other pilots, since the browser keeps them by the address: to play one of yours, use Export
+in Open Pilot there and Import here. After any change to the checkout, build both again.
+
+### What works
+
+Played in a browser on the Rust engine, input for input the same as on the standard one,
+with the same pilot at the end: flying, shooting, hails, landing and lift-off, buying
+outfits, trading, taking missions at a mission computer and from a ship in flight,
+finishing one and being paid, trading the ship for another, launching fighters, boarding
+and capturing a ship, hiring one, orders to escorts, jumps with a fleet, a hypergate and
+a wormhole, being disabled and destroyed and the new ship after it, twice the speed, a
+page in the background.
+
+Also played: a second player on a bad connection (both had the same system all along),
+and connections that break off, also while docking and lifting off (no ship was lost).
+
+That was with the made-up data of the tests. On the real game's data, stock and with
+plug-ins, a script has played for some minutes from one system to the next: fights,
+landings, missions taken, outfits, trade, jumps.
+
+**Not covered yet:** on the real game's data, all that is not named there; plundering;
+bay fighters that come back and refill; cloaks; mining; more than two players; sessions
+of more than an hour; a graphics card, a phone, Firefox and Safari. Your own game files
+(instead of the server's) are never played on Rust.
+
+### What sends you back to the standard engine
+
+Something that the Rust engine does not know, a fault in it, or a page that cannot have
+it at all. **The game goes on by itself, with the same ship, cargo, credits, missions
+and escorts.** The picture stands still for a moment (0.1 to 0.7 seconds here, on a busy computer),
+the label changes to "Standard engine (why?)", and a box says the reason:
+
+> The Rust engine can't play this: ... You are now on the standard engine. Nothing was lost.
+
+The page then stays on the standard engine until it is loaded again. To go back
+yourself, open the address without `?engine=rust`: same pilots, standard engine.
+
+### Where your pilot's copies are
+
+You can save and play on: the browser copies a pilot before Rust plays it. The first copy,
+from before its first session on Rust, always stays. Up to three later ones are kept beside
+it, each from when a session on Rust began.
+
+To take one back: title screen, **Open Pilot**, click the pilot, and under it "Bring back
+the first, <date>: from before its first Rust session" or "Bring back <date>: from when a
+Rust session began". It comes as a pilot of its own, "<name> (copy of <date>)"; yours stays
+as it is.
+
+A pilot's first session on Rust begins only once that is written to the disk. If it can't
+be, you stay on the standard engine, and the page says so.
+
+## More about it
 
 The server says in its log whether it has the engine ("Rust engine: ..." or "No Rust
 engine: ..." with the reason). Then
@@ -35,21 +102,32 @@ then on the page stays on the standard engine until it is loaded again. Only a
 pilot that could not be copied is tried again at its next session.
 
 **Nothing of the pilot can be lost.** Before Rust plays a pilot, the pilot is
-copied: its save, its history and what it has discovered. There are two copies at most:
+copied: its save, its history and what it has discovered. There are four copies at most:
 
 - the first, from before it was ever on Rust. It is never overwritten;
-- the latest, made anew at the start of a session on Rust if the standard engine (or
-  an import, a restored copy, another build) has saved the pilot since. It is
-  numbered above every latest copy in the database, also after the clock has gone
-  back, so that the newest is always known; the date that Open Pilot shows is the
-  clock's when it was made.
+- up to three later ones. One is made at the start of a session on Rust unless Rust
+  saved the pilot last (or a copy has it as it is). Rust leaves a mark beside what it
+  saves. If the mark does not fit, the standard engine (or an import, a restored copy,
+  another build) has saved the pilot since, or Rust has and its mark was lost: that
+  can't be told apart. So the new copy is kept beside the older ones, and Open Pilot
+  says only that it is "from when a Rust session began". If there are more than
+  three the oldest goes, but never the newest one that is surely from before Rust
+  (there was no mark at all). What the standard engine saved last is lost only if three
+  later copies in a row are made without one of its own among them (two, if an older one
+  is surely from before Rust). A lost mark is not the only cause of such a copy.
+  Later copies are numbered above every one in the database, also after the clock has
+  gone back, so that the newest is always known; the date that Open Pilot shows is
+  the clock's when it was made.
+
+A pilot's first session on Rust begins only when its mark is on disk; else the page stays
+on the standard engine and says so.
 
 A copy that this build can't read is never removed, and hides no older one that it
 can.
 
-To get one back: title screen, Open Pilot, select the pilot, and "Bring back
-the first" or "the latest" with its date. It is added as a pilot of its own, named
-"<name> (before Rust, <date>)"; the played one and the copy stay. This works without
+To get one back: title screen, Open Pilot, select the pilot, and "Bring back the
+first" or "Bring back <date>". It is added as a pilot of its own, named
+"<name> (copy of <date>)", its file "<name>_copy_<date>.plt"; the played one and the copy stay. This works without
 `?engine=` too. Deleting a pilot deletes its copies with it (the dialog says so);
 one that was brought back is another pilot and stays. If another tab was copying
 the pilot at that moment, its copy is cleared at the next start on Rust.
@@ -80,7 +158,7 @@ Maps as pairs):
 | | The tables | A room |
 |---|---|---|
 | Made by | `makeGameTables(gameData)` (`rust_engine/game_tables.ts`) | `makeRoom(world, {baseline})`, `roomText(dataId, room)` (`rust_engine/room_text.ts`) |
-| Of | all of the game's data that the engine reads | one system: a world of `makeSystem` that has made **one step**, or a server's snapshot (`baseline`) with the world that has restored it |
+| Of | all of the game's data that the engine reads | one system: a world as `makeSystem` made it, that nobody has stepped, or a server's snapshot (`baseline`) with the world that has restored it |
 | Named by | `dataId`, a hash of all the rest of the text | the `dataId` of its tables: the engine refuses a room of others |
 
 `systemOrder` in the tables is the build's (`rust_engine/system_order.ts`): the
@@ -158,8 +236,8 @@ of its own: it leaves that room behind.
 The engine names only the first thing that it refuses. So that a part that is
 missing hides nothing, the function asks about the tables without the names
 that lead nowhere, and gives the outfits to bare hulls where no ship is sound.
-A refusal of another kind is told as "This game's data has something that
-the Rust engine does not take", with the engine's words in brackets, shortened.
+A refusal of another kind is told as "Something in this game's data is new to
+the Rust engine".
 
 Two things to know of the answer:
 
@@ -176,6 +254,110 @@ reason. When the engine itself fails (a trap), its memory is in no known state:
 that is an `EngineBrokenError`, and that instance answers every later call with
 it. Make a new one.
 
+## Playing a room
+
+The bridge host plays on a `SimulationCore` (`communication/simulation_core.ts`),
+and is given a factory of another than TypeScript's:
+
+```ts
+const engine = await startRustEngine(module, tables);     // rust_engine/rust_core.ts
+const makeCore = await rustCoreFactory(engine, world);     // or comparingCoreFactory
+new SimulationBridgeHost(world, gameData, { makeCore });
+```
+
+One engine is kept from system to system and plays one room at a time. `world` is
+the system as `makeSystem` made it. It is not stepped: it gives the room's
+beginning, and new data (ships that come in, for one) is loaded with it. The next room
+can only be asked for once the core of the last one is closed (`close()`): until
+then the engine refuses, in the player's words. A closed core still answers, from
+what it kept. A maker whose room another has replaced before it made a core refuses too.
+
+- **The records stay in TypeScript.** The wasm gets those of one tick just before
+  it plays it (`set_records`). It is never given the whole log.
+- **The states** of the last ticks are snapshots in the wasm, each in a slot.
+- **Frames are decoded in the worker**, so the page gets the same `SimulationFrame`
+  from both engines and knows nothing of this one. Decoding costs about 0.03 ms a
+  frame with 50 ships and 0.13 ms with 110. If the page decoded, it would
+  save the posting of objects, about 0.4 ms a frame in both threads together with
+  50 ships; that would need a second format on the page.
+
+### When it cannot go on
+
+`refusal` then has a sentence for the player (below), and the host goes back into the
+room on the TypeScript engine. The records stay, those of ticks that were not
+played again too.
+
+- **It says no.** An input that TypeScript drops too is dropped, and the log says
+  so. One that this engine alone would drop is a refusal *before* that tick is
+  played (`apply_as_ts`): silence there would be a desync.
+- **It breaks down** (a trap). Nothing in that wasm is asked any more. Every 15
+  ticks the core takes out what the host may ask for (stamps and wire forms of all
+  entities), and answers from there: `tick` is then up to 15 ticks earlier, and
+  the records after it are all still to come. Ships that died in between are left
+  out. While nothing is kept yet the answers are the genesis world's, or the
+  baseline's that the room was loaded from: never an empty fleet, which would lose the
+  player's ships. A rollback goes back in what is kept first, so that a trap in it
+  never answers from the way that is left. The next room gets a new instance.
+- **It throws all the same** (a fault of the wrapper). `communication/guarded_core.ts` stands
+  between the host and every such core: whatever it throws is a refusal as in a
+  breakdown, and it is played no more. Every 15 ticks, and whenever one comes, goes or
+  dies, it captures this peer's own ships, and answers from there after a throw: the
+  connection may go before the room is back, and the ships must be put in again. That
+  costs about 0.03 ms a tick with eight ships.
+- **On `?engine=both` TypeScript throws** beside Rust: that is a refusal with a sentence of its
+  own, so that nobody looks for it in Rust.
+
+### What the player reads
+
+The engine refuses in words for whoever works on it: ids, components, stages. The
+log has them, and `EngineRefusal.detail`; the player never does. `rust_engine/refusal_words.ts`
+makes the sentence by the kind of the refusal, so a new one in the engine needs
+nothing there. If the engine should say something more exact to the player, its text is
+"<A plain sentence> (<its own words>)": the player reads what is before the brackets.
+
+| What is refused | The player reads |
+| --- | --- |
+| an input (every kind has its words) | Something about a ship that came into this system is new to the Rust engine |
+| anything else in a tick | Something that happened in this system is new to the Rust engine |
+| a system, as it is entered or taken over | Something in this system is new to the Rust engine |
+| the game's data | Something in this game's data is new to the Rust engine |
+| in any of these, too many of something | This system has more of something than the Rust engine can hold |
+| in any of these, what is not in the data | Something in this system needs something that is missing from this game's data |
+| what the engine itself has a sentence for, its own words in brackets after it | An escort carries an outfit that isn't in this game's data |
+| a weapon whose shot ends in a fighter | This game's data has the weapon "Heron Gun", which releases a fighter where its shot ends |
+| a long chain of submunitions | This game's data has the weapon "Heron Gun", which releases weapons that release others, more than 8 kinds in a chain |
+| tables of another system order | The Rust engine was made for another version of this game |
+| a trap | The Rust engine broke down |
+
+`node scripts/refusal_texts.mjs` (in `packages/nova`) lists every text in the engine's
+sources with what the player reads; `refusal_words_test.ts` goes through the same list.
+
+### Both at once
+
+`comparing_core.ts` has Rust play what the player sees and TypeScript the same
+beside it, and compares the digests at every checkpoint, after every rollback to
+one and at the end of a fast forward. It also compares after every call where both are, how far
+back they can go, and what a rollback answered. At the first difference it refuses
+and hands over a JSON with the beginning, the records and both digests.
+
+The history does not grow with the room. After 1,800 ticks a new part of it begins at a
+checkpoint of TypeScript's that both had agreed on, and the last two parts are kept. So a
+report may begin at a baseline and not at the room's start. With four pilots who
+steer all the time it is 2 to 3 MB, however long they stay. A new part costs some 4 ms (13 at most
+in 40,000 ticks), once in about 1,600 ticks: 0.003 ms a tick. A room that goes back again and
+again without getting on begins a new part after 20,000 entries. If a report then does
+not reach 1,800 ticks back, it says so (`shortened`). Which orders are not
+compared, and why, is at `canonical` in `communication/core_comparison.ts`.
+
+To play a report again:
+
+```sh
+cd rust && node ts_harness/replay_difference.mjs <file> [--wasm]
+```
+
+It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
+`packages/nova`) measures all three.
+
 ## Testing
 
 * Specs: `client/engine_switch_test.ts`, `client/rust_copies_test.ts`,
@@ -183,6 +365,40 @@ it. Make a new one.
   `server/breathe_test.ts`, `common/kept_promise_test.ts`,
   `client/byo/data_worker_answer_test.ts`, `scripts/engine_sources_test.ts`.
   Those that load the engine need `build:rust`.
+* The specs of the room and of reconnects on this engine: `node scripts/rust_specs.mjs`
+  (in `packages/nova`). `both` runs each host on both engines at once. `replay` gives
+  what TypeScript's host was given to both, and compares state, frames, events and
+  answers after every tick. It lists the specs that can't be run so, and why.
+* A breakdown at any moment: `rust_engine/breakdown_test.ts` puts a trap into every
+  export of the wasm (it asks the wasm which there are) at every moment of a room, at the core and
+  at the host: each must end on TypeScript with the same ships and pilots.
+* The guard of a core that throws: `communication/guarded_core_test.ts`.
+* What the worker makes of `?engine=`: `communication/browser_worker_entry_test.ts`.
+* Rooms at random, with late records: `node scripts/late_inputs_fuzz.mjs <from> <to>
+  --cores=scripts/lib/rust_cores.mjs` (or `both_cores.mjs`).
+* One engine kept through many systems: `node scripts/kept_engine_check.mjs`.
+* Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
+  into the wrapper, the comparison and the worker, one at a time, and names the check
+  that must notice each.
+* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|rooms|company`: one
+  session of the real client, played again on each engine with the player's inputs on the
+  same ticks: every checkpoint, every record and the save at the end are compared. An engine
+  can be made to refuse or to break down on the way (`rust!no@captureShip`), after which
+  everything has to be as if TypeScript had played all along. The wasm itself can break in
+  any of its exports (`rooms` with `rust!trap@nova:129/load_room`: at a jump's arrival).
+  `cut` loses the connection, `notice` is short, for what the page says to a refusal in
+  the engine's words (`SAYS`). `company` is a second player
+  with late inputs. How it is made repeatable: `scripts/lib/driven.mjs`. `wander` finds
+  its own way, so it plays any game (`DATA=<folder>`), for some minutes; its output then
+  belongs outside the repository.
+* `scripts/rust_visits_browser.mjs`: many systems of any game, each in another ship, with all
+  weapons firing, and the refusals counted by reason. `scripts/rust_long_browser.mjs`: one
+  long session, and once a minute what the engine, the worker and the page hold in memory.
+* `scripts/rust_faulty_engine.mjs` makes an engine with a fault that only a comparison
+  finds; `FAULTY=<file>` gives it to the two scripts before and after this line.
+* `scripts/rust_costs_browser.mjs`: load time, frames and the worker's time on each engine,
+  also on a slowed page. `scripts/dock_reconnect_browser.mjs` and
+  `scripts/entry_control_lag.mjs` take `ENGINE=rust|both`.
 * Headless: `scripts/rust_switch_browser.mjs` (made-up data and pilots): the page
   without the switch, each way to the standard engine with its sentence, the way
   back at a tick of a seed (a core of TypeScript's that refuses in Rust's place),

@@ -23,6 +23,8 @@ import type { InputRecord } from "../communication/simulation_input.js";
  */
 export class TickInputs {
     private readonly byTick = new Map<number, InputRecord[]>();
+    /** Of ticks that the ring has left, as far back as `ringFrom` was told. */
+    private readonly left = new Map<number, InputRecord[]>();
 
     get(tick: number): InputRecord[] | undefined {
         return this.byTick.get(tick);
@@ -38,30 +40,41 @@ export class TickInputs {
      * taken out), in the order of the ticks, whatever order they came in.
      */
     futureInputs(present: number): InputRecord[][] {
-        return [...this.byTick].filter(([tick]) => tick > present)
+        return [...this.left, ...this.byTick].filter(([tick]) => tick > present)
             .sort(([a], [b]) => a - b).map(([, records]) => records);
     }
 
     /** States were kept, and the oldest there is now is `earliest`'s: nothing
-     * goes back to before it, so its records are never played again. */
-    ringFrom(earliest: number) {
-        this.forget(tick => tick <= earliest);
+     * goes back to before it, so its records are never played again. Those after
+     * `needed` are still among `futureInputs`, for an engine that may find itself
+     * at that tick, earlier than any it could go back to (RustCore.leaveWasm). */
+    ringFrom(earliest: number, needed = earliest) {
+        for (const tick of this.left.keys()) {
+            if (tick <= needed) {
+                this.left.delete(tick);
+            }
+        }
+        for (const [tick, records] of this.byTick) {
+            if (tick <= earliest) {
+                this.byTick.delete(tick);
+                if (tick > needed) {
+                    this.left.set(tick, records);
+                }
+            }
+        }
     }
 
     /** The room is at `tick` and stays: what was to come is discarded. */
     rewoundTo(tick: number) {
-        this.forget(later => later > tick);
+        for (const later of this.byTick.keys()) {
+            if (later > tick) {
+                this.byTick.delete(later);
+            }
+        }
     }
 
     clear() {
         this.byTick.clear();
-    }
-
-    private forget(gone: (tick: number) => boolean) {
-        for (const tick of this.byTick.keys()) {
-            if (gone(tick)) {
-                this.byTick.delete(tick);
-            }
-        }
+        this.left.clear();
     }
 }

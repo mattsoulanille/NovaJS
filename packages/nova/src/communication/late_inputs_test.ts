@@ -26,6 +26,7 @@ import {
 import { RollbackRelay, SETTLE_WINDOW_MS } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { MAX_LEAD_MS } from './send_lead.js';
+import { newHost } from './host_for_specs.js';
 import {
     MAX_UNCONFIRMED_TICKS, ROLLBACK_HISTORY_CAPACITY, SimulationBridgeHost,
 } from './simulation_bridge_host.js';
@@ -223,7 +224,7 @@ class Room {
         this.members();
         peer.world = world;
         peer.world.resources.set(CommunicatorResource, peer.comm);
-        peer.host = new SimulationBridgeHost(peer.world, gameData, {
+        peer.host = await newHost(peer.world, gameData, {
             directLink: {
                 send: bytes => this.sendDirect(peer, bytes),
                 received: peer.direct,
@@ -810,7 +811,7 @@ describe('a direct copy of another player\'s record', () => {
         world.resources.set(CommunicatorResource, comm);
         const received = new Subject<{ source: string, bytes: Uint8Array }>();
         const sent: Uint8Array[] = [];
-        const host = new SimulationBridgeHost(world, gameData, {
+        const host = await newHost(world, gameData, {
             directLink: { send: bytes => sent.push(bytes), received },
         });
         expect(await host.joinRoom(1000)).toBeTrue();

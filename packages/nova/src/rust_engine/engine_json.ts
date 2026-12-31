@@ -90,3 +90,39 @@ export function engineJson(value: unknown): string {
     const text = JSON.stringify(marked);
     return Object.is(marked, value) ? text : text.replaceAll(NEGATIVE_ZERO_TEXT, '-0.0');
 }
+
+// (As NEGATIVE_ZERO.)
+const INFINITE = '\uE000inf\uE000';
+
+/**
+ * The text of player records. An infinite number, which JSON.stringify makes
+ * null of, is written 1e400: no f64 either, but no less than that, and the
+ * engine then says that it can't take it instead of missing something else.
+ * What is no number at all has no such word, and throws.
+ */
+export function recordsJson(records: unknown): string {
+    let infinite = false;
+    const mark = (value: unknown): unknown => {
+        if (typeof value === 'number' && !Number.isFinite(value)) {
+            if (Number.isNaN(value)) {
+                throw new Error('a record with a number that is none');
+            }
+            infinite = true;
+            return (value < 0 ? '-' : '') + INFINITE;
+        }
+        return value;
+    };
+    // (Seldom there: looked for first, and only then copied.)
+    const has = (value: unknown): boolean => typeof value === 'number' ? !Number.isFinite(value)
+        : typeof value === 'object' && value !== null && Object.values(value).some(has);
+    const copy = (value: unknown): unknown => {
+        if (Array.isArray(value)) {
+            return value.map(copy);
+        }
+        return typeof value === 'object' && value !== null
+            ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, copy(inner)]))
+            : mark(value);
+    };
+    const text = engineJson(has(records) ? copy(records) : records);
+    return infinite ? text.replaceAll(`"-${INFINITE}"`, '-1e400').replaceAll(`"${INFINITE}"`, '1e400') : text;
+}

@@ -1,15 +1,17 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { MockCommunicator } from "nova_ecs/plugins/mock_communicator";
+import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
 import { CommunicatorResource } from "nova_ecs/plugins/multiplayer_plugin";
 import { TimeResource } from "nova_ecs/plugins/time_plugin";
 import { World } from "nova_ecs/world";
 import { Subject } from "rxjs";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
+import { PEER_LOCAL_COMPONENTS } from "../nova_plugin/player/index.js";
 import { unwrapRollbackMessage } from "./rollback_protocol.js";
 import { SimulationBridgeHost } from "./simulation_bridge_host.js";
 import {
-    CoreOptions, CoreStaging, SimulationCore,
+    CoreOptions, CoreStaging, SimulationCore, SimulationCoreFactory,
 } from "./simulation_core.js";
 import { SimulationFrame } from "./simulation_frame.js";
 import { InputRecord } from "./simulation_input.js";
@@ -106,12 +108,41 @@ function randomStream(seed: number): () => number {
 
 const HOST_SEED = 11;
 
-/** `value` as JSON, whatever order its keys were made in. */
-function canonical(value: unknown): string {
-    return JSON.stringify(value, (_key, inner: unknown) =>
-        typeof inner === 'object' && inner !== null && !Array.isArray(inner)
+/**
+ * `value` as JSON, whatever order its keys were made in.
+ *
+ * WHICH ORDERS ARE NOT COMPARED, here or where a trace is made of it, and why
+ * nothing goes by them:
+ *  - The keys of an object. They are read by name everywhere, and the wire
+ *    writes them in the order of its schema.
+ *  - The `components` of an entity. Whoever takes them in sets each by itself,
+ *    and the digest sorts them. The host too finds them by name.
+ *  - In a frame which entities changed, which components of one, and what is
+ *    removed: the display does each by itself, by uuid and name. (Not so
+ *    `added`: it makes the entities in that order, which is compared.)
+ *  - The uuids of stampedWith and of displayed(): in any order by the interface.
+ *    The host sorts the ships that it makes records of, and makes a set of the others.
+ * Every other list is compared as it stands: a map's entries too (the wire has
+ * them as a list), the records of a tick, the events, and a frame's shots.
+ */
+export function canonical(value: unknown): string {
+    return JSON.stringify(value, (key, inner: unknown) => {
+        if (key === 'components' && Array.isArray(inner)) {
+            return byName(inner as [string, ...unknown[]][]);
+        }
+        if (typeof inner === 'number') {
+            // (JSON has none of these.)
+            return Object.is(inner, -0) ? '-0' : Number.isFinite(inner) ? inner : String(inner);
+        }
+        return typeof inner === 'object' && inner !== null && !Array.isArray(inner)
             ? Object.fromEntries(Object.entries(inner)
-                .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : inner) ?? 'undefined';
+                .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : inner;
+    }) ?? 'undefined';
+}
+
+/** Rows by the name they begin with, where their order says nothing (canonical). */
+function byName<Row extends readonly [string, ...unknown[]]>(rows: readonly Row[]): Row[] {
+    return [...rows].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
 }
 
 function digest(value: unknown): string {
@@ -133,6 +164,9 @@ function sentRow(message: unknown, requests: string[]): unknown {
     return rollback?.kind === 'desyncDump'
         ? ['desyncDump', rollback.dump.tick, rollback.dump.desyncTick] : message;
 }
+
+/** How many ticks lie between two looks at the wire form of all entities. */
+const WIRE_FORMS_EVERY = 20;
 
 const STAGING_CALLS = ['baseline', 'records', 'entities', 'setString', 'weapons',
     'npcs'] as const;
@@ -177,7 +211,8 @@ function joinRequestId(message: unknown): string | undefined {
 export class FeedRecorder {
     readonly feed: HostFeed;
 
-    constructor(private readonly communicator: MockCommunicator,
+    constructor(private readonly communicator: Pick<MockCommunicator,
+        'uuid' | 'messages' | 'connected' | 'sendMessage'>,
         direct?: Subject<{ source: string, bytes: Uint8Array }>, zeroTimerMs = 0) {
         this.feed = {
             start: performance.now(), uuid: communicator.uuid,
@@ -250,7 +285,8 @@ export class FeedRecorder {
         return new Proxy(host, {
             get: (target, property) => {
                 const value: unknown = Reflect.get(target, property, target);
-                if (typeof value !== 'function') {
+                // (A spec's spy is set on the host itself, and wants to be found.)
+                if (typeof value !== 'function' || Object.hasOwn(target, property)) {
                     return value;
                 }
                 return (...args: unknown[]): unknown => {
@@ -496,14 +532,31 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
         const { hash, ...parts } = core.hashes();
         return [hash, digest(parts)];
     };
-    const play = (what: string) => (result: unknown, args: unknown[]) =>
+    const wire = (uuid: string) => {
+        const entity = core.encodedEntity(uuid);
+        return entity && { ...entity,
+            // (An engine may lack those, simulation_core.ts.)
+            components: entity.components.filter(([name]) => !PEER_LOCAL_COMPONENTS.has(name)) };
+    };
+    const play = (what: string) => (result: unknown, args: unknown[]) => {
         row(what, [what === 'step' ? undefined : args[0], result,
             core.tick, core.earliestTick, core.refusal,
             tickHashes ? hashes() : undefined]);
+        // Every entity, not only those that the host asks for: a digest leaves
+        // out what a record of the ship would be without. (A digest for each
+        // component, so that a difference says which.)
+        if (tickHashes && core.refusal === undefined && core.tick % WIRE_FORMS_EVERY === 0) {
+            row('wire forms', [core.tick, core.hashes().entities.map(([uuid]) => {
+                const entity = wire(uuid);
+                return [uuid, entity && { ...entity, components: entity.components
+                    .map(([name, state]) => [name, digest(state)] as [string, string]) }];
+            })]);
+        }
+    };
     const inputs = new Map<number, unknown>();
     const restored = () => {
         inputs.clear();
-        row('restored', [core.tick, core.earliestTick, core.entityCount, hashes()]);
+        row('restored', [core.tick, core.earliestTick, core.entityCount, core.refusal, hashes()]);
     };
     row('core', [core.systemId, core.systemOrder, core.tick]);
     return tapped(holdToSettled(core, contract), {
@@ -538,7 +591,7 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
         },
         stampedWith: (result, [ids]) => row('stampedWith',
             [[...ids as Set<string>], [...result as string[]].sort()]),
-        encodedEntity: (result, [uuid]) => row('encodedEntity', [uuid, result]),
+        encodedEntity: (_result, [uuid]) => row('encodedEntity', [uuid, wire(uuid as string)]),
         checkpoints: result => {
             if (states) {
                 row('checkpoints', (result as ReturnType<SimulationCore['checkpoints']>)
@@ -560,6 +613,8 @@ export interface PlayOptions {
     /** The core, made on a second such world, its own; the TypeScript one if
      * omitted. */
     makeCore?(world: World, options: CoreOptions): SimulationCore;
+    /** Or this, for an engine that takes its time to load the room of `world`. */
+    prepareCore?(world: World): Promise<SimulationCoreFactory>;
     /** The digest after every tick, not only at checkpoints. On if omitted. */
     tickHashes?: boolean;
     /** False for an engine that has no checkpoint states to give
@@ -569,10 +624,15 @@ export interface PlayOptions {
 
 /** Gives `feed` to a new host with that core. */
 export async function playFeed(feed: HostFeed,
-    { makeWorld, gameData, makeCore, tickHashes = true, states = true }: PlayOptions): Promise<HostTrace> {
+    { makeWorld, gameData, makeCore, prepareCore, tickHashes = true, states = true }: PlayOptions): Promise<HostTrace> {
     const rows: TraceRow[] = [];
     const counts: Record<string, number> = {};
     const world = await makeWorld(), own = await makeWorld();
+    const communicator = new MockCommunicator(feed.uuid);
+    communicator.connected.next(feed.connected);
+    world.resources.set(CommunicatorResource, communicator);
+    own.resources.set(CommunicatorResource, communicator);
+    const prepared = await prepareCore?.(own);
     const clock = new VirtualClock(feed.start, 1, feed.zeroTimerMs);
     const restore = await clock.install();
     const random = randomStream(HOST_SEED);
@@ -580,16 +640,12 @@ export async function playFeed(feed: HostFeed,
     let core: SimulationCore | undefined;
     try {
         console.log = console.warn = console.error = () => { };
-        const communicator = new MockCommunicator(feed.uuid);
-        communicator.connected.next(feed.connected);
-        world.resources.set(CommunicatorResource, communicator);
-        own.resources.set(CommunicatorResource, communicator);
         const direct = new Subject<{ source: string, bytes: Uint8Array }>();
         const row = (what: string, value: unknown) => {
             counts[what] = (counts[what] ?? 0) + 1;
             rows.push({ at: clock.now, tick: core?.tick ?? 0, what,
                 value: typeof value === 'string' ? value
-                    : JSON.stringify(value) ?? 'undefined' });
+                    : canonical(value) });
         };
         const requests: string[] = [];
         communicator.sendMessage = message => {
@@ -600,7 +656,7 @@ export async function playFeed(feed: HostFeed,
         const count = (what: string) => () => { counts[what] = (counts[what] ?? 0) + 1; };
         const host = new SimulationBridgeHost(world, gameData, {
             makeCore: options => core = watchCore(
-                inner => factory(own, inner), options, row, count('unwanted'), count('emitted'),
+                inner => prepared?.(inner) ?? factory(own, inner), options, row, count('unwanted'), count('emitted'),
                 { tickHashes, states, staged: feed.staged, clock }),
             ...(feed.direct ? {
                 directLink: {
@@ -614,6 +670,10 @@ export async function playFeed(feed: HostFeed,
                 row('event', event);
             }
             row('frame', { ...rest, events: rest.events.length,
+                removed: [...rest.removed].sort(),
+                changed: byName(rest.changed).map(([uuid, delta]) => [uuid, {
+                    ...delta, changed: byName(delta.changed),
+                    removed: [...delta.removed].sort() }]),
                 packed: packedProjectiles && { ...packedProjectiles,
                     data: [...packedProjectiles.data] } });
         };

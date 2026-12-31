@@ -87,6 +87,33 @@ impl InputLog {
         Ok(())
     }
 
+    /// Puts `text`, a JSON list of records that all name tick `t`, in the place of what the log has for that tick. An
+    /// error changes nothing. No state that was made with the old ones may be used any more.
+    pub fn set_tick(&mut self, text: &str, t: usize, data: &mut crate::data::Data) -> Result<(), String> {
+        data.begin_log();
+        let before = data.interned();
+        let read = serde_json::from_str::<Vec<&serde_json::value::RawValue>>(text).map_err(|e| e.to_string())
+            .and_then(|raw| crate::systems::player::input::load(&raw, data))
+            .and_then(|mut l| match l.as_slice() {
+                [] => Ok(None),
+                [one] if one.tick == t as u64 => Ok(l.pop()),
+                _ => Err(format!("records of other ticks than {}", t)),
+            });
+        match read {
+            Ok(new) => {
+                let k = self.records.partition_point(|r| r.tick < t as u64);
+                let had = self.records.get(k).is_some_and(|r| r.tick == t as u64);
+                self.records.splice(k..k + had as usize, new);
+                Ok(())
+            }
+            Err(why) => {
+                data.forget_after(&before);
+                data.index_uuid_order_if_none();
+                Err(why)
+            }
+        }
+    }
+
     /// The players' records of tick `t`.
     fn at(&self, t: usize) -> Option<&Tick> {
         self.records.binary_search_by_key(&(t as u64), |r| r.tick).ok().map(|k| &self.records[k])

@@ -2,6 +2,7 @@ import { DEFAULT_MISSILE_GUIDANCE } from '../nova_plugin/combat/index.js';
 import { ENGINE_LIMITS } from '../nova_plugin/core/index.js';
 import { EngineBrokenError, EngineLoader } from './engine_loader.js';
 import { engineJson, jsonSafe } from './engine_json.js';
+import { BROKE_DOWN, EngineRefusal, playersWords } from './refusal_words.js';
 
 /**
  * ============================================================================
@@ -34,35 +35,6 @@ interface Tables {
     };
     outfitOrder: Record<string, string[]>;
     weaponOrder: Record<string, string[]>;
-}
-
-/** Words that are not ours (the engine's, a plug-in's name): one line, and not all of a long one. */
-function briefly(words: string): string {
-    const line = words.replace(/\s+/g, ' ').trim();
-    return line.length > MAX_WORDS ? line.slice(0, MAX_WORDS - 1) + '…' : line;
-}
-const MAX_WORDS = 160;
-
-/** Why, in a sentence for the player. */
-function inPlainWords(why: string, { gameData }: Tables): string {
-    const weapon = (id: string) => {
-        const name = briefly(gameData.Weapon[id]?.name ?? '');
-        return name ? `the weapon "${name}" (${id})` : `the weapon ${id}`;
-    };
-    const fighter = /wëap (.+) submunitions into a bay/.exec(why);
-    if (fighter) {
-        return `This game's data has ${weapon(fighter[1]!)}, which releases a fighter where its shot ends`;
-    }
-    const chain = /submunition chains of (.+): \d+, at most (\d+)/.exec(why);
-    if (chain) {
-        return `This game's data has ${weapon(chain[1]!)}, which releases weapons that release others, more than ${chain[2]} kinds in a chain`;
-    }
-    if (/^system order /.test(why)) {
-        // (It goes on with every system of both.)
-        return 'The Rust engine was made for another version of this game (its systems are others)';
-    }
-    // Rarer ones, limits against broken data.
-    return `This game's data has something that the Rust engine does not take (${briefly(why)})`;
 }
 
 /** An empty system where `ships` may appear, and a person who gives `outfits`. */
@@ -140,7 +112,7 @@ function withBareHulls(tables: Tables): Tables {
 
 /**
  * Loads the tables into `engine` and asks it for every shïp and oütf in them.
- * Why the game can't be played on it, in a sentence for the player, or
+ * Why the game can't be played on it, or
  * undefined: then the tables are loaded, and there may be a room of no use
  * on it. Before the first room, or on an instance of its own.
  *
@@ -153,8 +125,10 @@ function withBareHulls(tables: Tables): Tables {
  * rocks or planets than fit, and a wëap that only an armed stellar has: the
  * tables have no row of a stellar.
  */
-export function whatRustCannotPlay(engine: EngineLoader, tables: Uint8Array): string | undefined {
+export function whatRustCannotPlay(engine: EngineLoader, tables: Uint8Array): EngineRefusal | undefined {
     const read = JSON.parse(new TextDecoder().decode(tables)) as Tables;
+    const nameOf = (id: string) => read.gameData.Weapon[id]?.name;
+    const refused = (why: string) => new EngineRefusal(playersWords(why, 'game', nameOf), why);
     /** What it says, or undefined if it takes it. A broken one is told as it is. */
     const refusal = (load: () => void): string | undefined => {
         try {
@@ -168,9 +142,9 @@ export function whatRustCannotPlay(engine: EngineLoader, tables: Uint8Array): st
         }
     };
     const ask = () => {
-        const refused = refusal(() => engine.loadTables(tables));
-        if (refused !== undefined) {
-            return inPlainWords(refused, read);
+        const ofTables = refusal(() => engine.loadTables(tables));
+        if (ofTables !== undefined) {
+            return refused(ofTables);
         }
         let changed = false;
         const loadChanged = (others: Tables) => {
@@ -183,13 +157,13 @@ export function whatRustCannotPlay(engine: EngineLoader, tables: Uint8Array): st
         if (changed) {
             engine.loadTables(tables);
         }
-        return why === undefined ? undefined : inPlainWords(why, read);
+        return why === undefined ? undefined : refused(why);
     };
     try {
         return ask();
     } catch (e) {
         if (e instanceof EngineBrokenError) {
-            return e.message;
+            return new EngineRefusal(BROKE_DOWN, e.message);
         }
         throw e;
     }

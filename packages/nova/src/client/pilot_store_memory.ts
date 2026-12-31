@@ -1,6 +1,7 @@
 /** What the pilot store (pilot_store.ts) stands on, in memory: for specs. */
 import {
     BackendContents, isSideKey, LocalStorageLike, PilotStoreBackend, SideName, StoreWrite,
+    SureWrite,
 } from './pilot_store.js';
 
 export function quotaError(): Error {
@@ -89,8 +90,12 @@ export class MemoryBackend implements PilotStoreBackend {
             this.rows.delete(key);
         }
     }
-    write(writes: readonly StoreWrite[]): Promise<void> {
+    write(writes: readonly StoreWrite[], sure?: SureWrite): Promise<void> {
         this.writeCalls.push([...writes]);
+        if (sure && (!sure.wanted() || writes.some(
+            w => (this.rows.get(w.key)?.seq ?? 0) > w.seq))) {
+            return Promise.reject(new Error('superseded'));
+        }
         if (this.hold) {
             return new Promise(() => undefined);
         }

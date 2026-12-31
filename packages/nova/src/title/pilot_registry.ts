@@ -747,9 +747,9 @@ export interface OpenedPilot {
  * Starts nothing: the title stays on its menu showing the pilot. Undefined
  * (nothing changed) for an unknown id.
  */
-export function openPilot(id: string,
+export async function openPilot(id: string,
     options: { readonly atLastDeparture: boolean },
-    storage?: PrefsStorage, at?: number): OpenedPilot | undefined {
+    storage?: PrefsStorage, at?: number): Promise<OpenedPilot | undefined> {
     const pilot = selectPilot(id, storage);
     if (!pilot) {
         return undefined;
@@ -762,7 +762,7 @@ export function openPilot(id: string,
     }
     return {
         pilot,
-        departure: rewindToLastDeparture(pilot.saveKey, storage, at),
+        departure: await rewindToLastDeparture(pilot.saveKey, storage, at),
     };
 }
 
@@ -1363,7 +1363,7 @@ function addPilotFromFile(parsed: unknown, storage: PrefsStorage | undefined,
  * existing pilot is disambiguated, never overwritten. The writes are all
  * or nothing (commitNewPilot): a full storage refuses the import cleanly.
  *
- * A copy from before the Rust engine that was saved as a file
+ * A copy from before a session on the Rust engine that was saved as a file
  * (rustCopyFileName) is taken in as bringing it back would.
  */
 export function importPilot(text: string, storage?: PrefsStorage):
@@ -1377,10 +1377,10 @@ export function importPilot(text: string, storage?: PrefsStorage):
     if ((parsed as { format?: unknown } | null)?.format === COPY_FORMAT) {
         const copy = readRustCopy(text);
         if (copy && copy.save === null && copy.history === null && copy.discovery === null) {
-            return { ok: false, reason: 'That file is a copy from before the Rust engine, but has no game in it.' };
+            return { ok: false, reason: 'That file is a copy from before a session on the Rust engine, but has no game in it.' };
         }
         return copy ? bringBackRustCopy(copy, storage)
-            : { ok: false, reason: 'That file is a copy from before the Rust engine, in a form this build cannot read.' };
+            : { ok: false, reason: 'That file is a copy from before a session on the Rust engine, in a form this build cannot read.' };
     }
     return addPilotFromFile(parsed, storage, 'imported pilot');
 }
@@ -1428,15 +1428,18 @@ export function forkDefaultName(id: string, at: ForkPoint,
 
 /** The name a pilot goes by that is brought back from a copy of `at`. */
 export function rustCopyName(pilotName: string, at: number): string {
+    return `${pilotName} (copy of ${dayOf(at)})`;
+}
+
+function dayOf(at: number): string {
     const date = new Date(at);
     const two = (n: number) => String(n).padStart(2, '0');
-    return `${pilotName} (before Rust, ${date.getFullYear()}-`
-        + `${two(date.getMonth() + 1)}-${two(date.getDate())})`;
+    return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
 /** The file that such a copy is saved as, as it is stored. */
 export function rustCopyFileName(pilotName: string, at: number | undefined): string {
-    return exportFileName(at === undefined ? `${pilotName} before Rust` : rustCopyName(pilotName, at));
+    return exportFileName(`${pilotName} copy${at === undefined ? '' : ` ${dayOf(at)}`}`);
 }
 
 /**

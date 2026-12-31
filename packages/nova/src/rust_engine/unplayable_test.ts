@@ -9,6 +9,7 @@ import { readEngine } from '../server/engine_routes.js';
 import { EngineBrokenError, EngineLoader, engineLoader } from './engine_loader.js';
 import { engineNeeds } from './engine_manifest.js';
 import { makeGameTables } from './game_tables.js';
+import { EngineRefusal } from './refusal_words.js';
 import { makeRoom, roomText } from './room_text.js';
 import { whatRustCannotPlay } from './unplayable.js';
 
@@ -52,30 +53,28 @@ describe('what the Rust engine cannot play', () => {
         const { engine, rooms } = fake(some);
         expect(whatRustCannotPlay(engine, tables)).toBeUndefined();
         expect(rooms()).toBeLessThan(70);
-        const why = whatRustCannotPlay(fake({
+        const refused = whatRustCannotPlay(fake({
             ...some, 'outfit:200': 'a përs\' gift: unsupported in the missions stage: wëap weapon:3 submunitions into a bay, wëap weapon:4',
         }).engine, tables);
-        expect(why).toBe(`This game's data has the weapon "weapon no. 3" (weapon:3), which releases a fighter where its shot ends`);
+        expect(refused?.message).toBe('This game\'s data has the weapon "weapon no. 3", which releases a fighter where its shot ends');
+        expect(refused?.detail).toMatch(/^a përs' gift: .*wëap weapon:4$/);
     });
 
     it('is what the engine says of the tables themselves', () => {
         const { engine } = fake({});
         const refusing = (why: string) => whatRustCannotPlay(
             { ...engine, loadTables: () => { throw new Error(why); } }, tables);
-        expect(refusing('17 of something, at most 16')).toBe(
-            "This game's data has something that the Rust engine does not take (17 of something, at most 16)");
-        // On one line, and not without end.
-        const long = refusing('these:\n  ' + 'a thing, '.repeat(100))!;
-        expect(long).toContain('(these: a thing, a thing,');
-        expect(long).not.toContain('\n');
-        expect(long.length).toBeLessThan(250);
+        expect(refusing('17 of something, at most 16')).toEqual(new EngineRefusal(
+            'This game\'s data has more of something than the Rust engine can hold', '17 of something, at most 16'));
+        expect(refusing('unsupported: nova:128')?.message).toBe(
+            'Something in this game\'s data is new to the Rust engine');
     });
 
     it('is the engine itself where it breaks down, and nothing is asked of it after that', () => {
         const { engine, rooms } = fake({});
         const broken = new EngineBrokenError('a room', new Error('unreachable'));
         const why = whatRustCannotPlay({ ...engine, loadRoom: text => { engine.loadRoom(text); throw broken; } }, tables);
-        expect(why).toBe('The Rust engine broke down while it loaded a room (unreachable), and has to be started anew');
+        expect(why).toEqual(new EngineRefusal('The Rust engine broke down', broken.message));
         expect(rooms()).toBe(1);
     });
 
@@ -101,10 +100,10 @@ describe('what the Rust engine cannot play', () => {
             const changed = structuredClone(game);
             const gun = Object.values<any>(changed.gameData.Weapon).find(w => w.type === 'ProjectileWeaponData');
             change(gun, changed);
-            return { gun, why: whatRustCannotPlay(await built()(), encode(changed)) };
+            return { gun, why: whatRustCannotPlay(await built()(), encode(changed))?.message };
         }
-        const endsInFighter = ({ name, id }: { name: string, id: string }) =>
-            `This game's data has the weapon "${name}" (${id}), which releases a fighter where its shot ends`;
+        const endsInFighter = ({ name }: { name: string }) =>
+            `This game's data has the weapon "${name}", which releases a fighter where its shot ends`;
         const releasing = (id: string) =>
             [{ id, count: 1, theta: 0, limit: 0, fireAtNearest: false, subIfExpire: true }];
 
@@ -144,7 +143,7 @@ describe('what the Rust engine cannot play', () => {
                     lacking(game, Object.values(Ship));
                 });
                 expect(why).withContext(`${ofShips}`).toBe(
-                    endsInFighter(ofShips ? gun : { id: 'x:0', name: 'Lone Wolf' }));
+                    endsInFighter(ofShips ? gun : { name: 'Lone Wolf' }));
             }
         });
 
@@ -161,7 +160,7 @@ describe('what the Rust engine cannot play', () => {
                     ship.outfits = { 'x:0': 1 };
                 }
             });
-            expect(why).toBe(endsInFighter({ id: 'x:1', name: 'Lone' }));
+            expect(why).toBe(endsInFighter({ name: 'Lone' }));
         });
 
         it('leaves the tables there that it was given', async () => {
@@ -180,7 +179,7 @@ describe('what the Rust engine cannot play', () => {
 
         it('is another system order, and not by the names of all systems', async () => {
             const { why } = await after((_gun, game) => { game.systemOrder.reverse(); });
-            expect(why).toBe('The Rust engine was made for another version of this game (its systems are others)');
+            expect(why).toBe('The Rust engine was made for another version of this game');
         });
 
         it('is a chain of more than 8 weapons, also of an oütf that no shïp has', async () => {
@@ -193,7 +192,7 @@ describe('what the Rust engine cannot play', () => {
                 Outfit['x:1'] = { ...outfit, id: 'x:1', weapons: { 'x:0': 1 } };
                 expect(id).not.toBe('x:1');
             });
-            expect(why).toMatch(/^This game's data has the weapon "Matryoshka" \(x:0\), which releases .* more than 8 kinds in a chain$/);
+            expect(why).toMatch(/^This game's data has the weapon "Matryoshka", which releases .* more than 8 kinds in a chain$/);
         });
 
         it('is no weapon that is only missing', async () => {

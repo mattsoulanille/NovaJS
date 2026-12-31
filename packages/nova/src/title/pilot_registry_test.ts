@@ -168,10 +168,10 @@ describe('pilot registry', () => {
             }
 
             it('makes the pilot active and mirrors its profile, starting '
-                + 'nothing', () => {
+                + 'nothing', async () => {
                     const store = new MemoryStorage();
                     const a = flownPilot(store, 'Alpha');
-                    const opened = openPilot(a.id,
+                    const opened = await openPilot(a.id,
                         { atLastDeparture: false }, store);
                     expect(opened?.pilot.id).toBe(a.id);
                     expect(opened?.departure).toBeUndefined();
@@ -186,10 +186,10 @@ describe('pilot registry', () => {
                 });
 
             it('with the setting on, puts a pilot that flew on back at its '
-                + 'last departure', () => {
+                + 'last departure', async () => {
                     const store = new MemoryStorage();
                     const a = flownPilot(store, 'Alpha');
-                    const opened = openPilot(a.id,
+                    const opened = await openPilot(a.id,
                         { atLastDeparture: true }, store, 7);
                     expect(opened?.departure).toEqual({
                         rewind: true, index: 0, label: 'Departed Earth',
@@ -201,18 +201,18 @@ describe('pilot registry', () => {
                         .map(c => c.label)).toEqual(['Departed Earth',
                         'Before rewind', 'Rewound to: Departed Earth']);
                     // Opening it again changes nothing.
-                    const again = openPilot(a.id,
+                    const again = await openPilot(a.id,
                         { atLastDeparture: true }, store, 8);
                     expect(again?.departure?.rewound).toBeFalse();
                     expect(loadHistory(a.saveKey, store)!.checkpoints.length)
                         .toBe(3);
                 });
 
-            it('changes nothing for an unknown pilot', () => {
+            it('changes nothing for an unknown pilot', async () => {
                 const store = new MemoryStorage();
                 const a = flownPilot(store, 'Alpha');
                 const active = getActivePilot(store)?.id;
-                expect(openPilot('nope', { atLastDeparture: true }, store))
+                expect(await openPilot('nope', { atLastDeparture: true }, store))
                     .toBeUndefined();
                 expect(getActivePilot(store)?.id).toBe(active);
                 expect(store.raw(a.saveKey)).toBe(encodeSave(LATEST_SAVE));
@@ -241,11 +241,11 @@ describe('pilot registry', () => {
             });
 
             it('is over once Open Pilot loads one (that one or another)',
-                () => {
+                async () => {
                     const store = new MemoryStorage();
                     const a = createPilot(profile('Alpha'), store);
                     unloadActivePilot(store);
-                    openPilot(a.id, { atLastDeparture: false }, store);
+                    await openPilot(a.id, { atLastDeparture: false }, store);
                     expect(noPilotLoaded(store)).toBeFalse();
                     expect(getActiveSaveKey()).toBe(a.saveKey);
                 });
@@ -468,14 +468,14 @@ describe('pilot registry', () => {
         });
 
         it('deletes a pilot\'s quarantined history too', () => {
-            // loadHistory parks an unreadable history at
+            // The next checkpoint parks an unreadable history at
             // <saveKey>:history:quarantine; a deleted pilot's bytes must
             // not survive there (PR #239 review finding F2).
             const store = new MemoryStorage();
             const a = createPilot(profile('Alpha'), store);
             store.setItem(historyKeyFor(a.saveKey), '{not json');
             spyOn(console, 'warn');
-            expect(loadHistory(a.saveKey, store)).toBeUndefined();
+            recordCheckpoint(a.saveKey, { version: 1 }, { label: 'x' }, store);
             expect(store.has(historyQuarantineKeyFor(a.saveKey))).toBeTrue();
             deletePilot(a.id, store);
             expect(store.has(historyQuarantineKeyFor(a.saveKey))).toBeFalse();
@@ -922,14 +922,14 @@ describe('pilot registry', () => {
                     .toEqual(['Forker', 'Second Chance']);
             });
 
-        it('gives the fork a past of its own to rewind within', () => {
+        it('gives the fork a past of its own to rewind within', async () => {
             const store = new MemoryStorage();
             const a = pilotWithHistory(store);
             const originalHistory = store.raw(historyKeyFor(a.saveKey));
             const result = forkPilot(a.id, 2, 'Branch', store);
             expect(result.ok).toBeTrue();
             if (!result.ok) { return; }
-            expect(rewindPilotSave(result.pilot.saveKey, 0, store, 1))
+            expect(await rewindPilotSave(result.pilot.saveKey, 0, store, 1))
                 .toBeTrue();
             expect(store.raw(result.pilot.saveKey))
                 .toBe(JSON.stringify(JSON.parse(encodeSave(SAMPLE_SAVE))));

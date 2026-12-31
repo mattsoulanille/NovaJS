@@ -18,18 +18,31 @@
  * The save itself is never touched: reinstalling the plug-in makes it
  * loadable again, exactly as it was.
  *
+ * WHAT IS CHECKED is what the game cannot fly without: the ship, its
+ * outfits, the pending hires' ships, and the ships and outfits of the
+ * escorts (#511). Whatever else a save names opens and plays as it is, so
+ * it is not checked: a stored ship is kept and the hangar refuses to bring
+ * it out (spaceport/ship_storage.ts, 'notLoaded'); a mission's special
+ * ships are not built; a queued escort upgrade is dropped at the next
+ * lift-off when its class no longer upgrades to that ship; the bay a
+ * fighter came from; cargo, ranks and legal records.
+ *
  * Client-only bookkeeping; never runs in the simulation.
  */
 import { builtInOutfitWeaponId } from 'novaparse/built_in_weapon_outfit';
 import type { SaveData } from './save_game.js';
+import { savedEscortHull, savedEscortOutfits } from './saved_escort_content.js';
 
 /** One piece of a save that the installed game data does not define. */
 export interface MissingSaveContent {
     /**
      * `hire`: the ship of a bar hire that had not lifted off when the
      * save was written (SaveData.pendingHires).
+     * `escort`: the ship of an escort in the fleet (SaveData.escorts).
+     * `escortOutfit`: an outfit aboard an escort in the fleet, or in the
+     * ammunition it is rearmed to (saved_escort_content.ts).
      */
-    readonly kind: 'ship' | 'outfit' | 'hire';
+    readonly kind: 'ship' | 'outfit' | 'hire' | 'escort' | 'escortOutfit';
     /** The global id the save names, e.g. `missing-plugin:128`. */
     readonly id: string;
     /**
@@ -62,9 +75,11 @@ export interface SaveContentIds {
 }
 
 /**
- * The ship, outfits and pending hires `save` names that `ids` does not
- * define, ship first, outfits in save order, then the hires' ships, each
- * id once per kind. A hire is checked because the first system entry
+ * The ship, outfits, pending hires and escorts `save` names that `ids`
+ * does not define, ship first, outfits in save order, then the hires'
+ * ships, then the escorts' ships and outfits, each id once per kind. An
+ * escort is checked because one with a missing outfit enters without
+ * physics and never moves, and one with a missing ship never enters (#511). A hire is checked because the first system entry
  * builds its hull, and a hull that cannot be loaded fails that entry
  * (client/fleet_insertion.ts): unreported, such a pilot could not be
  * opened at all. An implicit outfit id is
@@ -108,12 +123,28 @@ export function missingSaveContent(save: SaveData, ids: SaveContentIds):
             missing.push(record('hire', ship));
         }
     }
+    const hulls = new Set<string>();
+    const fleetOutfits = new Set<string>();
+    for (const escort of save.escorts) {
+        const hull = savedEscortHull(escort);
+        if (hull !== undefined && !ships.has(hull)) {
+            hulls.add(hull);
+        }
+        for (const id of savedEscortOutfits(escort)) {
+            if (!outfitDefined(id)) {
+                fleetOutfits.add(id);
+            }
+        }
+    }
+    missing.push(...[...hulls].map(id => record('escort', id)),
+        ...[...fleetOutfits].map(id => record('escortOutfit', id)));
     return missing;
 }
 
 /** How a missing piece is named to the player. */
 const KIND_LABEL: Record<MissingSaveContent['kind'], string> = {
     ship: 'ship', outfit: 'outfit', hire: 'hired escort',
+    escort: 'escort', escortOutfit: 'escort\'s outfit',
 };
 
 /**

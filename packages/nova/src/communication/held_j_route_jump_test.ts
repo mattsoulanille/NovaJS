@@ -27,6 +27,7 @@ import { RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { InputRecord } from './simulation_input.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
+import { newHost } from './host_for_specs.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 
@@ -90,7 +91,7 @@ describe('the held-j route jump', () => {
         const world = await makeSystem(systemId, gameData, 'worker',
             { npcs: false });
         world.resources.set(CommunicatorResource, comms.get(PEER)!);
-        const host = new SimulationBridgeHost(world, gameData);
+        const host = await newHost(world, gameData);
         const client = new SimulationBridgeClient(host,
             world.resources.get(SerializerResource)!);
         const finishJumps: FinishJump[] = [];

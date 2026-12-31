@@ -268,7 +268,7 @@ fn a_ship_let_go_comes_again() {
         let mut s = load_bundle(&g.bundle.to_string()).unwrap();
         // (She is late: nobody has her ship until 50.)
         let mut l = InputLog::from_json(&moved(60), &mut s.data).unwrap();
-        l = l.without(&[Dropped { tick: 60, peer: "p-bea".into(), seq: Some(0), input: 0, kind: "addEntity", uuid: None, because_of: None, why: String::new() }]);
+        l = l.without(&[Dropped { tick: 60, peer: "p-bea".into(), seq: Some(0), input: 0, kind: "addEntity", uuid: None, because_of: None, why: String::new(), alone: true }]);
         play(&mut s, &l, 0..50).unwrap();
         if frees {
             free_from(&mut s, &mut l, 50);
