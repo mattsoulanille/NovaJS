@@ -72,11 +72,19 @@ const HOST = real => `
         tell(message) { self.driven.tell({ room: this.room, system: this.core.systemId, ...message }); }
         schedule(input) {
             // The display turns a ship on by the time between two frames, and it is
-            // the display's that a docked one lifts off with. And one that came from
-            // another room has the time there when the page took it out.
+            // the display's that a docked one lifts off with, and its escorts
+            // beside it. And one that came from
+            // another room has the time there when the page took it out, and before
+            // a gate its place and shield then, to a tick (the arrival gives it a
+            // place).
+            const arrives = input.kind === 'addEntity' && input.entity.components.some(([name]) => name === 'GateArrival');
             for (const [name, value] of input.kind === 'addEntity' ? input.entity.components : []) {
-                if (name === 'MovementState') { value.rotation.angle = Math.round(value.rotation.angle * 1e5) / 1e5; }
-                if (name === 'CarriedClock' && value.leftAt !== undefined) { value.leftAt = Math.floor(value.leftAt / 1000) * 1000; }
+                if (name === 'MovementState') {
+                    value.rotation.angle = Math.round(value.rotation.angle * 1e5) / 1e5;
+                    for (const axis of ['x', 'y']) { value.position[axis] = arrives ? 0 : Math.round(value.position[axis] * 1e6) / 1e6; }
+                }
+                if (name === 'Shield' && arrives) { value.current = Math.floor(value.current); }
+                if (name === 'CarriedClock' && value.leftAt !== undefined) { value.leftAt = Math.floor(value.leftAt / 10000) * 10000; }
             }
             if (grid > 0) { this.waiting.push(input); } else { super.schedule(input); }
         }
@@ -274,21 +282,28 @@ export async function drivenWorker(plan) {
 }
 
 /** In the page, before anything of the game's. */
-function prepare() {
+function prepare(player) {
     // (Counted by who asks: some do so once a frame or so.)
     const asked = new Map();
-    let state = 1;
-    crypto.randomUUID = () => {
-        const by = String(new Error().stack.match(/:\d+:\d+/g)?.slice(1, 5));
-        let hash = 0x811c9dc5;
+    let drawn = 0;
+    const count = () => {
+        const by = String(new Error().stack.match(/:\d+:\d+/g)?.slice(2, 6));
+        let hash = 0x811c9dc5 + player;
         for (let i = 0; i < by.length; i++) { hash = Math.imul(hash ^ by.charCodeAt(i), 0x1000193) >>> 0; }
         const n = (asked.get(by) ?? 0) + 1;
         asked.set(by, n);
+        return [hash, n];
+    };
+    crypto.randomUUID = () => {
+        const [hash, n] = count();
         return `${hash.toString(16).padStart(8, '0')}-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
     };
     Math.random = () => {
-        state = (state + 0x6d2b79f5) | 0;
-        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        // (Not by where in the bundle it is: another build is to play the same.
+        // And one after another until there is a ship, for the place it gets.)
+        const n = window.told.length > 0 ? count()[1] : ++drawn;
+        let t = Math.imul(n + player * 1000, 0x6d2b79f5) + 1;
+        t = Math.imul(t ^ (t >>> 15), 1 | t);
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
@@ -382,8 +397,9 @@ export async function drivenServer(work, port, seed) {
 }
 
 /** One player on a page of its own. `engine`: 'rust', 'both' or ''. `port`:
- * not the server's, but a proxy's before it. */
-export async function drivenSession(browser, server, { engine, worker, query = '', answers = {}, port }) {
+ * not the server's, but a proxy's before it. `player`: another number for each
+ * in a room, whose uuids are its own. */
+export async function drivenSession(browser, server, { engine, worker, query = '', answers = {}, port, player = 0 }) {
     const page = await openPage(await browser.createBrowserContext(), {
         ...answers, [WORKER]: { status: 200, contentType: 'text/javascript', body: worker } });
     const complaints = [];
@@ -392,7 +408,7 @@ export async function drivenSession(browser, server, { engine, worker, query = '
             complaints.push(`${message.type()}: ${message.text().slice(0, 400)}`);
         }
     });
-    await page.evaluateOnNewDocument(prepare);
+    await page.evaluateOnNewDocument(prepare, player);
     // (At twice the speed there is half the time for each slot.)
     const speed = query.includes('twice') ? 2 : 1;
     const url = `${port ? `http://127.0.0.1:${port}` : server.url}/?mute=1&nointro${engine ? `&engine=${engine}` : ''}`;
@@ -516,22 +532,21 @@ export async function drivenSession(browser, server, { engine, worker, query = '
 
 /**
  * What a refusal cost the player, of the page's `frames` and what the worker
- * told: how long until the standard engine played on, how long the picture
- * showed one tick, and the longest time between two frames, all in ms.
+ * told: how long until the standard engine had the room, how long until the
+ * picture went on, and the longest time between two frames, all in ms.
  */
 export function hitch({ told, frames }) {
     // (An engine that refuses by itself says nothing here: then from the way back on.)
     const refused = told.find(m => m.refused !== undefined || m.resync !== undefined);
     if (!refused) { return undefined; }
     const again = told.find(m => m.resynced !== undefined && m.at >= refused.at);
-    let still = 0, gap = 0, since = frames[0];
-    frames.forEach((frame, i) => {
-        if (frame[1] !== since[1]) {
-            if (since[0] > refused.at - 1000 && since[0] < refused.at + 4000) { still = Math.max(still, frame[0] - since[0]); }
-            since = frame;
-        }
-        if (i > 0 && frame[0] >= refused.at && frame[0] < refused.at + 4000) { gap = Math.max(gap, frame[0] - frames[i - 1][0]); }
+    let gap = 0;
+    frames.forEach(([at], i) => {
+        if (i > 0 && at >= refused.at && at < refused.at + 2000) { gap = Math.max(gap, at - frames[i - 1][0]); }
     });
+    const shown = frames.findLast(([at]) => at <= refused.at)?.[1];
+    const on = frames.find(([at, tick]) => at > refused.at && tick > shown);
+    const still = on && on[0] - refused.at;
     return { tick: refused.refused ?? refused.resync, again: again && again.at - refused.at, still, gap };
 }
 

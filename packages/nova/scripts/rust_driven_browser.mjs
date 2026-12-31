@@ -133,7 +133,7 @@ const SCENARIOS = {
      * a hulk, plunders and captures it, orders its escorts about, and jumps with
      * all of them. */
     fight: { seed: 59127, query: '&system=nova:130&ship=nova:130', async play(s, shot) {
-        const { page } = s;
+        const { page } = s, hulk = x => x.ship === 'nova:129' && x.disabled;
         await s.press('KeyR');
         await s.slot();
         for (const key of ['KeyA', 'ArrowUp', 'Space']) { await page.keyboard.down(key); }
@@ -142,10 +142,10 @@ const SCENARIOS = {
         await page.keyboard.down('ControlLeft');
         await s.slot(3);
         await page.keyboard.up('ArrowUp');
-        await s.slot(7);
+        for (let i = 0; i < 14 && !(await s.ships()).some(hulk); i++) { await s.slot(); }
         for (const key of ['KeyA', 'Space', 'ControlLeft']) { await page.keyboard.up(key); }
         await shot('fought');
-        await board(s, x => x.ship === 'nova:129');
+        await board(s, hulk);
         await shot('boarded');
         await s.click('Button:Capture Ship');
         await s.slot();
@@ -166,8 +166,10 @@ const SCENARIOS = {
         const to = stellar => s.page.evaluate(id => window.novaAutopilot.navigateTo(`planet ${id}`), stellar);
         await to('nova:128');
         await s.after('removeEntity', 1);
-        for (const [i, button] of ['Bar', 'Hire Escort', 'Hire Escort', 'Done'].entries()) {
-            await s.click(`Button:${button}`);
+        // (The first click on it is lost to the bar, on every engine.)
+        for (const [i, button] of ['Button:Bar', 'Button:Hire Escort', 'Button:Hire Escort', 'Corsair',
+            'Button:Hire Escort'].entries()) {
+            await s.click(button);
             await s.slot();
             await shot(`bar${i}`);
         }
@@ -178,6 +180,10 @@ const SCENARIOS = {
         await shot('hired');
         await jump(s, shot, 'nova:129');
         await to('nova:130');
+        await s.after('removeEntity', 1);
+        await s.press('Tab');
+        await s.slot();
+        await s.click('Button:Done');
         await s.after('addEntity', 1);
         await shot('through_the_gate');
         await to('nova:136');
@@ -207,7 +213,7 @@ const SCENARIOS = {
      * grid, so that sessions cannot be compared with each other.) */
     company: { seed: 59011, query: '&system=nova:128', grid: 0, async play(s, shot, server) {
         const proxy = await delayProxy({ target: Number(new URL(server.url).port), rttMs: 300, jitterMs: 60 });
-        const other = await drivenSession(browser, server, { engine: '', port: proxy.port, query: '&system=nova:128',
+        const other = await drivenSession(browser, server, { engine: '', port: proxy.port, player: 1, query: '&system=nova:128',
             worker: await drivenWorker({ grid: 0 }) });
         await other.enter();
         for (const [mine, others] of [['ArrowLeft', 'ArrowUp'], ['ArrowUp', 'ArrowLeft'], ['Space', 'ArrowRight'],

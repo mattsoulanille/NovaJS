@@ -21,7 +21,7 @@ PORT=8470 NOVA_DATA_PATH="<the folder with your Nova Files and Plug-ins>" node d
 
 (In a git worktree, `scripts/setup_worktree.sh` does the first two and links the game's
 files. Leave `NOVA_DATA_PATH=...` out then.) When it says
-`Server listening at port 8470`, open
+`listening at port 8470`, open
 
 **<http://localhost:8470/?engine=rust>**
 
@@ -31,20 +31,22 @@ in Open Pilot there and Import here. After any change to the checkout, build bot
 
 ### What works
 
-Played in a browser on the Rust engine, input for input the same as on the standard
-one, with the same pilot at the end (the made-up data of the tests, not the real
-game's): flying, shooting, hails, landing and lift-off, buying outfits, trading, taking
-missions at a mission computer and from a ship in flight, launching fighters, boarding
-and plundering, capturing a ship, orders to escorts, jumps with a fleet, being disabled
-and destroyed and the new ship after it, twice the speed, a page in the background, a
-second player on a bad connection, and connections that break off (also while docking and
-lifting off).
+Played in a browser on the Rust engine, input for input the same as on the standard one,
+with the same pilot at the end: flying, shooting, hails, landing and lift-off, buying
+outfits, trading, taking missions at a mission computer and from a ship in flight,
+launching fighters, boarding and capturing a ship, hiring one, orders to escorts, jumps
+with a fleet, a hypergate and a wormhole, being disabled and destroyed and the new ship
+after it, twice the speed, a page in the background.
 
-**Not covered yet:** hypergates, wormholes and hired escorts; the end of a mission and its
-pay; buying a ship; bay fighters that come back and refill; cloaks; asteroids and mining;
-more than two players; long sessions; the real game's data in a browser; a graphics
-card, a phone, Firefox and Safari. Your own game files (instead of the server's) are never
-played on Rust.
+Also played: a second player on a bad connection (both had the same system all along), and
+connections that break off, also while docking and lifting off (no ship was lost).
+
+All of this was with the made-up data of the tests, not with the real game's.
+
+**Not covered yet:** the real game's data in a browser; the end of a mission and its pay;
+buying a ship; plundering; bay fighters that come back and refill; cloaks; mining; more than
+two players; long sessions; a graphics card, a phone, Firefox and Safari. Your own game
+files (instead of the server's) are never played on Rust.
 
 ### What sends you back to the standard engine
 
