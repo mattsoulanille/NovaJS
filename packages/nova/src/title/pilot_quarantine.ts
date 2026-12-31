@@ -131,12 +131,16 @@ export class LoadAnywayNotRecordedError extends Error {
     }
 }
 
-/** What the title tells the player when the load was refused that way. */
+/**
+ * What the title tells the player when the load was refused that way. The
+ * reload is needed: on a full disk Chrome can close the database under the
+ * page, and it stays closed however much room is made.
+ */
 export const LOAD_ANYWAY_NOT_RECORDED_NOTICE = 'The game could not keep the '
     + 'saved game as it was in the pilot\'s history, so the pilot was not '
     + 'entered. Nothing has been changed. The browser\'s storage may be full, '
     + 'or not answering: export the pilot from Open Pilot to be safe, make '
-    + 'some room, and try again.';
+    + 'some room, then reload the page and try again.';
 
 /**
  * How long a Load Anyway waits for the browser's storage, in ms, before it

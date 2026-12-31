@@ -1312,6 +1312,44 @@ describe('a Load Anyway through the pilot store (issue #511)', () => {
             expect(backend.value(HISTORY)).toBe(store.getItem(HISTORY));
         });
 
+    it('has every earlier write on disk before the entry counts',
+        async () => {
+            const { backend, store } = await open();
+            const write = backend.write.bind(backend);
+            // The database is slow with the earlier write only.
+            backend.write = async writes => {
+                if (writes.some(w => w.key === KEY)) {
+                    await new Promise(resolve => setTimeout(resolve, 5));
+                }
+                await write(writes);
+            };
+            store.setItem(KEY, save(9));
+            await store.commit(HISTORY, 'entry');
+            expect(backend.value(KEY)).toBe(save(9));
+            expect(backend.value(HISTORY)).toBe('entry');
+        });
+
+    it('keeps what was written to localStorage while the entry was on its '
+        + 'way', async () => {
+            const { local, backend, store } = await open();
+            backend.failKeys.add(HISTORY);
+            store.setItem(HISTORY, 'fallen back');
+            await store.flush();
+            backend.failKeys.clear();
+            const write = backend.write.bind(backend);
+            let release = () => { /* set below */ };
+            backend.write = writes => new Promise((resolve, reject) => {
+                release = () => void write(writes).then(resolve, reject);
+            });
+            const entry = store.commit(HISTORY, 'entry');
+            await new Promise(resolve => setTimeout(resolve, 1));
+            store.setItem(HISTORY, 'newer');
+            release();
+            await entry;
+            expect(store.getItem(HISTORY)).toBe('newer');
+            expect(local.getItem(HISTORY)).toBe('newer');
+        });
+
     it('finds an entry that landed late there at the next try', async () => {
         const { backend, store } = await open();
         const write = backend.write.bind(backend);
