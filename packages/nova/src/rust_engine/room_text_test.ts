@@ -4,7 +4,9 @@ import type { SimulationGameDataInterface } from '../client/gamedata/simulation_
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
 import { deriveEntityComponents } from '../nova_plugin/core/index.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
-import { loadWireSnapshotGameData } from '../nova_plugin/spawn/index.js';
+import { loadWireSnapshotGameData, reinforcementDelayMs } from '../nova_plugin/spawn/index.js';
+import { alteredGameData } from '../test_support/altered_game_data.js';
+import { misread } from '../test_support/engine_text.js';
 import { makeRoom, roomText } from './room_text.js';
 
 interface Row { uuid: string; kind?: string; name?: string; components: Record<string, unknown> }
@@ -31,10 +33,49 @@ describe('a room for the Rust engine', () => {
                 expect(Object.keys(components).sort())
                     .toEqual([...entity.components.keys()].map(component => component.name).sort());
                 expect(kind === 'ship').withContext(uuid).toBe('Ship' in components);
+                for (const [component, value] of entity.components) {
+                    // (A box adrift has its picture as the wire does.)
+                    if (component.name !== 'AnimationComponent' || !('Debris' in components)) {
+                        expect(misread(components[component.name], value === undefined ? true : value))
+                            .withContext(`${uuid} ${component.name}`).toBeUndefined();
+                    }
+                }
             }
             // The tables' part is not in it: the engine refuses it there.
             expect(room.gameData ?? room.systems ?? room.law).toBeUndefined();
         }
+    });
+
+    it("has the system's own: its interference, govt, defence fleets, reinforcements and rocks", async () => {
+        // Of data with all of them in one system.
+        const altered = alteredGameData(gameData, {
+            Planet: { 'nova:128': planet => ({ ...planet, defense: { dude: 'nova:128', count: 7 } }) },
+            System: { 'nova:128': system => ({ ...system, interference: 35, asteroids: 3, asteroidTypes: ['nova:128'],
+                reinforcements: { fleet: 'nova:128', delayFrames: 90, regenerationDays: 4 } }) },
+            Fleet: { 'nova:128': fleet => ({ ...fleet, govt: 'nova:129' }) },
+        });
+        const system = await altered.data.System.get('nova:128');
+        const room = JSON.parse(roomText('x', await makeRoom(await makeSystem('nova:128', altered, 'node'))));
+        expect(room.systemInterference).toBe(35);
+        expect(room.systemGovt).toBe(system.govt);
+        const dude = await altered.data.Dude.get('nova:128');
+        expect(Object.keys(room.defenseFleets)).toEqual(['planet nova:128']);
+        const defense = room.defenseFleets['planet nova:128'];
+        expect(defense.count).toBe(7);
+        expect(defense.dude.govt).toBe(dude.govt);
+        expect(defense.dude.ships.map((ship: { id: string }) => ship.id)).toEqual(
+            dude.ships.filter(ship => ship.weight > 0).map(ship => ship.id));
+        const { fleet, ...call } = room.encounters.reinforcements;
+        expect(call).toEqual({ govt: 'nova:129', delayMs: reinforcementDelayMs(90), intervalDays: 4 });
+        expect(fleet.leadShip).toBe((await altered.data.Fleet.get('nova:128')).leadShip);
+        const rock = await altered.data.Asteroid.get('nova:128');
+        expect(room.encounters.asteroids['nova:128']).toEqual(
+            jasmine.objectContaining({ name: rock.name, strength: rock.strength, mass: rock.mass, yieldQuantity: rock.yieldQuantity }));
+
+        const plain = await makeRoom(await makeSystem('nova:131', gameData, 'node'));
+        expect(plain['systemInterference']).toBe(0);
+        expect(plain['defenseFleets']).toEqual({});
+        expect((plain['encounters'] as object)).not.toEqual(jasmine.objectContaining({ reinforcements: jasmine.anything() }));
     });
 
     it('reads a world and changes nothing of it', async () => {

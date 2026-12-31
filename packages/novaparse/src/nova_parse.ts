@@ -14,6 +14,10 @@ import { MissionData } from "novadatainterface/mission_data";
 import { NebulaData } from "novadatainterface/nebula_data";
 import { DialogData } from "novadatainterface/dialog_data";
 import { NovaDataInterface, NovaIDNotFoundError } from "novadatainterface/nova_data_interface";
+import {
+    BrokenResourceError, isBrokenResourceError, isOutOfMemory,
+} from "novadatainterface/broken_resource_error";
+import { isNovaIDNotFoundError } from "novadatainterface/nova_id_not_found_error";
 import { PlayerStartData } from "novadatainterface/player_start_data";
 import { NovaIDs } from "novadatainterface/nova_ids";
 import { OutfitData } from "novadatainterface/outfit_data";
@@ -479,9 +483,28 @@ export class NovaParse implements GameDataInterface {
 
     private makeGettable<T extends BaseResource, O>(resourceType: NovaResourceType, parseFunction: ParseFunction<T, O>): Gettable<O> {
         return new Gettable(async (id: string) => {
-            return await parseFunction(await this.resourceOf<T>(resourceType, id),
-                this.resourceNotFoundFunction);
+            const resource = await this.resourceOf<T>(resourceType, id);
+            return this.parsed(resourceType, id,
+                () => parseFunction(resource, this.resourceNotFoundFunction));
         });
+    }
+
+    /**
+     * What `parse` makes of a resource that is there. Every file has been
+     * read by now, so what fails here is the data's fault and will fail
+     * again: a BrokenResourceError, which whoever makes something of all
+     * the data can tell from a failure that passes.
+     */
+    private async parsed<O>(resourceType: NovaResourceType, id: string,
+        parse: () => Promise<O>): Promise<O> {
+        try {
+            return await parse();
+        } catch (e) {
+            if (isNovaIDNotFoundError(e) || isBrokenResourceError(e) || isOutOfMemory(e)) {
+                throw e;
+            }
+            throw new BrokenResourceError(resourceType + " " + id, e);
+        }
     }
 
     /** The `resourceType` resource `id`; NovaIDNotFoundError if there is none. */
@@ -722,7 +745,9 @@ export class NovaParse implements GameDataInterface {
         const hulls = this.spriteSheetViews.get(id, "hulls");
         hulls.catch(() => { });
         const rled = await this.resourceOf<RledResource>(NovaResourceType.rlëD, id);
-        const base = await BaseParse(rled, this.resourceNotFoundFunction);
-        return { ...base, hulls: await hulls };
+        return this.parsed(NovaResourceType.rlëD, id, async () => {
+            const base = await BaseParse(rled, this.resourceNotFoundFunction);
+            return { ...base, hulls: await hulls };
+        });
     }
 }

@@ -13,7 +13,8 @@ import {
     systemResourcesPath, dataFingerprintPath, engineTablesPath,
 } from "../common/game_data_paths.js";
 import { SystemResourceCache } from "./system_resources.js";
-import { makeGameTables } from "../rust_engine/game_tables.js";
+import { keptPromise } from "../common/kept_promise.js";
+import { GameTablesCache } from "../rust_engine/game_tables.js";
 import { makeBreather } from "./breathe.js";
 import { GameDataInterface } from "novadatainterface/game_data_interface";
 import { NovaDataType } from "novadatainterface/nova_data_interface";
@@ -108,7 +109,7 @@ class GameDataServer {
     private readonly dataPayloadCache = new BoundedPayloadCache();
     private readonly systemResourcesPayloadCache = new BoundedPayloadCache(16 * 1024 * 1024);
     private preloadDataPayload?: Promise<CompressedPayload>;
-    private engineTablesPayload?: Promise<CompressedPayload>;
+    private readonly engineTables: GameTablesCache;
     private dataFingerprintPayload?: Promise<CompressedPayload>;
     private idsPayload?: Promise<CompressedPayload>;
     private controlBitNamespacesPayload?: Promise<CompressedPayload>;
@@ -126,6 +127,7 @@ class GameDataServer {
         private readonly dataFingerprint?: Promise<DataFingerprintJson>,
         private readonly staticFiles: { [urlPath: string]: string } = {}) {
         this.systemResources = new SystemResourceCache(gameData);
+        this.engineTables = new GameTablesCache(gameData, { breathe: makeBreather() });
         this.setupRoutes();
     }
 
@@ -312,30 +314,14 @@ class GameDataServer {
         return this.preloadDataPayload;
     }
 
-    private getEngineTablesPayload(): Promise<CompressedPayload> {
-        if (!this.engineTablesPayload) {
-            const pending = (async () => {
-                const { bytes, dataId, missing } = await makeGameTables(
-                    this.gameData, { breathe: makeBreather() });
-                if (missing.length > 0) {
-                    console.warn(`The Rust engine's tables lack ${missing.length} rows that do not load: `
-                        + missing.slice(0, 10).map(({ type, id, reason }) => `${type} ${id} (${reason})`).join(', '));
-                }
-                // The ETag is of the tables' own hash, which covers the
-                // data and the build's system order: another data set's or
-                // build's never answers 304.
-                return new CompressedPayload(
-                    Buffer.from(bytes.buffer), 'application/json; charset=utf-8', true, dataId);
-            })();
-            pending.catch(() => {
-                if (this.engineTablesPayload === pending) {
-                    this.engineTablesPayload = undefined;
-                }
-            });
-            this.engineTablesPayload = pending;
-        }
-        return this.engineTablesPayload;
-    }
+    private readonly getEngineTablesPayload = keptPromise(async () => {
+        const { bytes, dataId } = await this.engineTables.get();
+        // The ETag is of the tables' own hash, which covers the data and
+        // the build's system order: another data set's or build's never
+        // answers 304.
+        return new CompressedPayload(
+            Buffer.from(bytes.buffer), 'application/json; charset=utf-8', true, dataId);
+    });
 
     private getDataFingerprintPayload(fingerprint: Promise<DataFingerprintJson>):
         Promise<CompressedPayload> {

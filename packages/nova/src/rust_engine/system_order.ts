@@ -1,4 +1,5 @@
 import type { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
+import { keptPromise } from '../common/kept_promise.js';
 import { makeEmptySimulationWorld } from '../nova_plugin/make_system.js';
 
 /**
@@ -19,23 +20,18 @@ export function engineSystemOrder(systemNames: readonly string[]): string[] {
     return systemNames.filter(name => !NOT_IN_RUST.has(name));
 }
 
-let order: Promise<string[]> | undefined;
-
 /**
  * The system order of this build. It is the same for every system, data set
  * and platform (system_order_test.ts), so it is read once, off a world
  * that has the plugins and nothing else.
  */
-export function buildSystemOrder(): Promise<string[]> {
-    order ??= (async () => {
-        // The plugins read no game data as they are added. If one ever does,
-        // it fails here, by name.
-        const noData = {
-            data: {}, ids: Promise.reject(new Error('A plugin asks for game data as it is added')),
-        } as unknown as SimulationGameDataInterface;
-        noData.ids.catch(() => { /* Only if somebody asks. */ });
-        return engineSystemOrder(
-            (await makeEmptySimulationWorld(noData, 'node')).systemNames);
-    })();
-    return order;
-}
+export const buildSystemOrder = keptPromise(async (): Promise<string[]> => {
+    // The plugins read no game data as they are added. If one ever does,
+    // it fails here, by name.
+    const noData = {
+        data: {}, ids: Promise.reject(new Error('A plugin asks for game data as it is added')),
+    } as unknown as SimulationGameDataInterface;
+    noData.ids.catch(() => { /* Only if somebody asks. */ });
+    return engineSystemOrder(
+        (await makeEmptySimulationWorld(noData, 'node')).systemNames);
+});

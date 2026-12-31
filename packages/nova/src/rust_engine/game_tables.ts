@@ -3,8 +3,11 @@ import type { OutfitData } from 'novadatainterface/outfit_data';
 import type { ShipData } from 'novadatainterface/ship_data';
 import type { SystemData } from 'novadatainterface/system_data';
 import type { WeaponData } from 'novadatainterface/weapon_data';
+import { isBrokenResourceError } from 'novadatainterface/broken_resource_error';
+import { isNovaIDNotFoundError } from 'novadatainterface/nova_id_not_found_error';
 import { sha256Hex } from 'novaparse/data_fingerprint';
 import type { SimulationGameDataInterface, SimulationGameDataResources } from '../client/gamedata/simulation_game_data.js';
+import { keptPromise } from '../common/kept_promise.js';
 import { loadWithRetries } from '../nova_plugin/core/index.js';
 import { engineJson, jsonSafe } from './engine_json.js';
 import { buildSystemOrder } from './system_order.js';
@@ -16,8 +19,11 @@ import { buildSystemOrder } from './system_order.js';
  *
  * The engine is loaded with two texts: the TABLES, all of the game's data
  * that it reads, the same for every system, and the ROOM (room_text.ts).
- * This makes the first, from whatever serves the simulation its data: the
- * server's own files, a player's (docs/byo_data.md), or the network.
+ * This makes the first, from the parsed files: the server's own, or a
+ * player's (docs/byo_data.md). Not from rows that came over the network:
+ * JSON has dropped the sign of every -0 and all of Infinity in them, and
+ * the tables would be others than their server's. A client asks for its
+ * server's instead (`engineTablesPath`).
  *
  * One text of one data set and one build: `dataId` is a hash of all the
  * rest, the system order included, and a room names the tables it was made
@@ -29,8 +35,8 @@ export interface GameTables {
     readonly bytes: Uint8Array<ArrayBuffer>;
     readonly dataId: string;
     /**
-     * Rows that the data set lists and does not give (a plug-in's broken
-     * shïp), each with the reason. TypeScript plays without them until
+     * Rows that the data set lists and does not have, or cannot read (a
+     * plug-in's broken shïp), each with the reason. TypeScript plays without them until
      * something names one, and so does the engine: it refuses what needs it.
      */
     readonly missing: readonly MissingRow[];
@@ -41,7 +47,8 @@ export interface GameTablesOptions {
     /**
      * Called between rows, and waited for: where something else runs on the
      * same thread (the server's rooms) it lets that have its turn. Without
-     * it the rows are asked for many at a time, as a network wants it.
+     * it the rows are asked for many at a time, so that the workers that
+     * convert a player's sprite sheets (client/byo/sheet_pool.ts) all work.
      */
     breathe?: () => void | Promise<void>;
 }
@@ -58,14 +65,29 @@ class Rows {
     constructor(private readonly gameData: SimulationGameDataInterface,
         readonly breathe: (() => void | Promise<void>) | undefined) { }
 
-    private get<T extends keyof SimulationGameDataResources>(type: T, id: string) {
-        return loadWithRetries(
-            () => this.gameData.data[type].get(id) as Promise<Row<T>>, `${type} ${id}`);
+    /**
+     * A row, or `lacking`: the error of one that the data set does not have
+     * or cannot read, and never will. Any other failure passes (a file that
+     * could not be opened just then), so it is tried again and at last
+     * thrown: these tables are kept, and one row less in them would stay so.
+     */
+    private get<T extends keyof SimulationGameDataResources>(type: T, id: string):
+        Promise<{ row: Row<T>, lacking?: undefined } | { lacking: Error }> {
+        return loadWithRetries(async () => {
+            try {
+                return { row: await this.gameData.data[type].get(id) as Row<T> };
+            } catch (e) {
+                if (isNovaIDNotFoundError(e) || isBrokenResourceError(e)) {
+                    return { lacking: e };
+                }
+                throw e;
+            }
+        }, `${type} ${id}`);
     }
 
     /**
-     * `use` for each row, in the order of `ids`. A row that does not load is
-     * `missing`; with `needed`, the whole fails, as makeSystem does for
+     * `use` for each row, in the order of `ids`. One that the data set lacks
+     * is `missing`; with `needed`, the whole fails, as makeSystem does for
      * every room: no table of these rows is whole without it.
      */
     async each<T extends keyof SimulationGameDataResources>(type: T,
@@ -74,24 +96,18 @@ class Rows {
         const batch = this.breathe ? 1 : BATCH;
         for (let i = 0; i < ids.length; i += batch) {
             const some = ids.slice(i, i + batch);
-            const rows = await Promise.all(some.map(id =>
-                needed ? this.get(type, id) : this.getOrMiss(type, id)));
-            for (const [k, row] of rows.entries()) {
-                if (row !== undefined) {
-                    await use(some[k]!, row);
+            const rows = await Promise.all(some.map(id => this.get(type, id)));
+            for (const [k, got] of rows.entries()) {
+                const id = some[k]!;
+                if (!got.lacking) {
+                    await use(id, got.row);
+                } else if (needed) {
+                    throw got.lacking;
+                } else {
+                    this.missing.push({ type, id, reason: got.lacking.message });
                 }
             }
             await this.breathe?.();
-        }
-    }
-
-    private async getOrMiss<T extends keyof SimulationGameDataResources>(
-        type: T, id: string): Promise<Row<T> | undefined> {
-        try {
-            return await this.get(type, id);
-        } catch (e) {
-            this.missing.push({ type, id, reason: e instanceof Error ? e.message : String(e) });
-            return undefined;
         }
     }
 }
@@ -305,23 +321,23 @@ export async function makeGameTables(gameData: SimulationGameDataInterface,
     return { bytes, dataId, missing: rows.missing };
 }
 
-/** One data set's tables, made at the first asking and then kept. A failure is not. */
+/**
+ * One data set's tables, made at the first asking and then kept. A failure
+ * is not. What they lack is told in the log: the server's, or the page's.
+ */
 export class GameTablesCache {
-    private made: Promise<GameTables> | undefined;
+    readonly get: () => Promise<GameTables>;
 
-    constructor(private readonly gameData: SimulationGameDataInterface,
-        private readonly options: GameTablesOptions = {}) { }
-
-    get(): Promise<GameTables> {
-        if (!this.made) {
-            const made = makeGameTables(this.gameData, this.options);
-            this.made = made;
-            made.catch(() => {
-                if (this.made === made) {
-                    this.made = undefined;
-                }
-            });
-        }
-        return this.made;
+    constructor(gameData: SimulationGameDataInterface, options: GameTablesOptions = {}) {
+        this.get = keptPromise(async () => {
+            const tables = await makeGameTables(gameData, options);
+            const { missing } = tables;
+            if (missing.length > 0) {
+                console.warn(`The Rust engine's tables lack ${missing.length} rows that the game data cannot give: `
+                    + missing.slice(0, 10).map(({ type, id, reason }) => `${type} ${id} (${reason})`).join(', ')
+                    + (missing.length > 10 ? ', ...' : ''));
+            }
+            return tables;
+        });
     }
 }
