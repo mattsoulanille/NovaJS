@@ -46,6 +46,8 @@ npm ci          # never `npm install`: the lockfile is the build
 npm run build   # turbo run build — every package, in dependency order
 ```
 
+The second engine, in Rust, is optional and built apart: [docs/rust_engine.md](docs/rust_engine.md).
+
 ### Game data
 
 Put (or symlink) your `Nova Files` and `Plug-ins` directories in `packages/nova/Nova_Data/`, so that `packages/nova/Nova_Data/Nova Files/Nova Data 1.ndat` exists. Files must be `.ndat` or Mac resource-fork format; Windows `.res` is not supported. On macOS a symlink is better than a copy, because the resource forks live in extended attributes that some copies drop. `NOVA_DATA_PATH=/some/dir` overrides the location.

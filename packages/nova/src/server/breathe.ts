@@ -4,7 +4,7 @@
  * turn once `sliceMs` have passed since the last time, and costs nothing
  * before.
  */
-export function makeBreather(sliceMs = 4): () => void | Promise<void> {
+export function makeBreather(sliceMs = 2): () => void | Promise<void> {
     let since = performance.now();
     return () => {
         if (performance.now() - since < sliceMs) {
