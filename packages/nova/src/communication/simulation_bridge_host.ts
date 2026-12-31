@@ -341,8 +341,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     /** Why the core this host started with could not go on, once it could not
      * (leaveCore): the rest of the session is played on the standard one. */
     coreRefusal?: string;
-    /** From then until the room is joined again on the standard one. */
-    private recovering = false;
+    /** When that was (Date.now), until the room is joined again on the
+     * standard one. */
+    private recoveringSince?: number;
     /** What the display still has from the core before this one. */
     private leftOnDisplay?: string[];
     private readonly communicator?: Communicator;
@@ -1223,12 +1224,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             }
             again = true;
             try {
-                if (this.recovering && !this.wasConnected) {
+                if (this.recoveringSince !== undefined && !this.wasConnected) {
                     await this.connection();
                 }
                 if (await this.reconstructFromRoom(serverKnown() ? timeoutMs
                     : Math.min(timeoutMs, OFFLINE_JOIN_TIMEOUT_MS), { fresh })) {
-                    this.recovering = false;
+                    this.recoveringSince = undefined;
                     return true;
                 }
             } catch (error) {
@@ -1243,7 +1244,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 if (!this.onStandardCore && this.rollback.tick === 0) {
                     this.takeStandardCore();
                 }
-                this.recovering = false;
+                this.recoveringSince = undefined;
                 return false;
             }
             const next = await this.nextAttempt(attempt, 'join');
@@ -1280,7 +1281,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             console.error(`The simulation core cannot go on: ${this.coreRefusal}`);
             this.logRollbackEvent('coreRefused');
             this.takeStandardCore();
-            this.recovering = true;
+            this.recoveringSince = Date.now();
         }
         this.core.restoreGenesis();
         // The clock just jumped back to genesis; a horizon from
@@ -1304,7 +1305,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // over (restoreGenesis).
             return attempt;
         }
-        if (this.recovering && !this.wasConnected) {
+        if (this.recoveringSince !== undefined && !this.wasConnected) {
             // A peer whose core goes on plays on alone while its connection
             // is down, however long. This one has nothing to play on: it
             // waits as long (connection).
@@ -2343,7 +2344,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             for (let attempt = 1; ; ) {
                 this.restoreGenesis();
                 try {
-                    if (this.recovering && !this.wasConnected) {
+                    if (this.recoveringSince !== undefined && !this.wasConnected) {
                         await this.connection();
                     }
                     const rejoined = await this.reconstructFromRoom(
@@ -2356,7 +2357,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                         return false;
                     }
                     if (rejoined) {
-                        this.recovering = false;
+                        this.recoveringSince = undefined;
                         return true;
                     }
                 } catch (error) {
@@ -2422,15 +2423,23 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * on a connection whose id is not known yet, the world just rebuilt has
      * no fleet, and the captured one must be kept until the id comes and it
      * is put back (reenter). An id that does not come within the grace, or a
-     * connection that goes down first, makes this a failed attempt.
+     * connection that goes down first, makes this a failed attempt. (While it
+     * recovers, the player has nothing to look at but a still picture, and
+     * another attempt would wait for the same id: past the grace it ends.)
      */
     private async identityLearned(): Promise<boolean> {
         const since = Date.now();
         while (this.answeredAs === undefined && !this.resyncFailed
             && this.communicator?.uuid
                 === this.lostPeerId) {
-            if (!this.wasConnected
-                || Date.now() - since > this.identityGraceMs) {
+            if (!this.wasConnected) {
+                return false;
+            }
+            if (Date.now() - since > this.identityGraceMs) {
+                if (this.recoveringSince !== undefined) {
+                    this.giveUpIdentityRecovery(
+                        'it was never told the id of its new connection');
+                }
                 return false;
             }
             await new Promise(resolve => setTimeout(resolve, IDENTITY_POLL_MS));
@@ -2551,7 +2560,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             .filter(({ peerId }) => peerId !== undefined
                 && this.ownPeerIds.has(peerId))
             .flatMap(({ inputs }) => inputs)) {
-            if (input.kind === 'addEntity') {
+            if (input.kind === 'addEntity'
+                && this.core.staging.decodes(input.entity)) {
                 coming.set(input.uuid, input.entity);
             }
         }
@@ -2936,6 +2946,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 ? { coreRefusal: this.coreRefusal } : {}),
             ...(this.identityRecoveryFailed
                 ? { identityRecoveryFailed: true } : {}),
+            ...(this.recoveringSince !== undefined && !this.resyncFailed ? {
+                recovery: {
+                    since: this.recoveringSince,
+                    waitingFor: this.wasConnected ? 'room' : 'connection',
+                },
+            } : {}),
         };
     }
 

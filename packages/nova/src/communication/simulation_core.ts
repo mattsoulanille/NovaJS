@@ -52,6 +52,13 @@ export interface SimulationCore extends SimulationTimeline {
      * returns false, in the call that refuses too, and so does rewindTo ever
      * after: the host looks at `refusal` before it makes anything of a false.
      *
+     * After a refusal in a rollback the display has seen later ticks than the
+     * core has. The host knows which ships the client took out in those, and
+     * finds in the records which it put in. What the simulation did is undone, for all entities alike: a ship that died, jumped or went
+     * back into its bay since is there, as it was on that tick. It counts only
+     * if the connection goes too, before the room is joined again: then this
+     * peer's ships go back into the room as they were.
+     *
      * Events and deaths of the tick that was not played whole may have been
      * told by then, or not: the display gets none of them. The host drops
      * whatever it was given and has not shown yet, as with every resync.
@@ -117,8 +124,12 @@ export interface SimulationCore extends SimulationTimeline {
      * any order, whatever it is (a mission ship, a shot). */
     stampedWith(peerIds: ReadonlySet<string>): string[];
     /**
-     * An entity in its wire form at the present tick, with all its serialized
-     * components; undefined when there is no such entity. The host copies what
+     * An entity in its wire form at the present tick; undefined when there is
+     * no such entity. Exactly what the serializer of the TypeScript engine
+     * gives (serializer_plugin.ts encode): every component that has a codec,
+     * with all its fields. What is captured of it goes into the room as a
+     * record, and every peer and the server make their ship of that: a
+     * component that is missing here is missing for all. The host copies what
      * it keeps of it, and changes nothing. It sorts a peer's ships by this
      * alone (captured_fleet.ts), so every engine's are sorted alike. (It
      * leaves out PEER_LOCAL_COMPONENTS itself; an engine may lack those.)
@@ -247,6 +258,9 @@ export interface CoreStaging {
     /** Entities that are about to be inserted. Throws on one that cannot be
      * decoded, naming it as `what`. */
     entities(entities: EncodedEntity[], what: string): Promise<void>;
+    /** Whether `entity`, staged, can be decoded: every world drops the
+     * insertion of one that cannot. */
+    decodes(entity: EncodedEntity): boolean;
     /** What a set string's result names: outfits granted, a change of ship. */
     setString(effects: SetStringEffects): Promise<void>;
     weapons(ids: string[]): Promise<void>;
