@@ -2302,7 +2302,7 @@ describe('a socket reconnect mid-game (#354)', () => {
             await addEscort(a, 'escort a', 150);
             await step(120);
             // The room puts the docking off. The server is gone before it
-            // hears of the lift-off, which is applied here at once.
+            // hears of the lift-off, which waits here for the docking.
             await behind(a, () => a.client.removeEntity(a.shipUuid));
             const ship = await makePlayerShip(a.world, a.worker.uuid!, 100);
             await stopServer(); desyncs = []; reports = [];
@@ -2310,11 +2310,91 @@ describe('a socket reconnect mid-game (#354)', () => {
             a.host.step(1);
             expect(a.host['rollback'].futureInputs().flat()
                 .flatMap(({ inputs }) => inputs.map(({ kind }) => kind)))
-                .withContext('still to come').toEqual(['removeEntity']);
+                .withContext('still to come').toEqual(['removeEntity', 'addEntity']);
             await startServer(port);
             await reconnect(a);
             await settle();
             expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
+        }, SPEC_MS);
+
+        for (const known of [true, false]) {
+            it('keeps a ship that lifted off '
+                + (known ? 'after' : 'before') + ' word came that the room had '
+                + 'put its docking off, the connection dropping next', async () => {
+                const a = await makePeer('a', 100, { hostOptions: lead });
+                await addEscort(a, 'escort a', 150);
+                await step(120);
+                const ship = await makePlayerShip(a.world, a.communicator.uuid!, 100);
+                const dock = () => a.client.removeEntity(a.shipUuid);
+                if (known) {
+                    await behind(a, dock);
+                    await a.client.addEntity(a.shipUuid, ship);
+                    a.host.step(1);
+                } else {
+                    relay.advanceTicks(25);
+                    dock();
+                    a.host.step(1);
+                    await a.client.addEntity(a.shipUuid, ship);
+                    a.host.step(1);
+                    await until(() => a.host['remoteInputs'].length > 0, 'the echo');
+                    // (That of the lift-off does not make it.)
+                    a.host['remoteInputs'].splice(1);
+                }
+                halfOpen(a); a.socket.disconnect();
+                await step(60);
+                expect(a.world.entities.has(a.shipUuid)).withContext('in space').toBeTrue();
+                await reconnect(a);
+                await settle();
+                expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
+            }, SPEC_MS);
+        }
+
+        it('keeps what a player does in the order it was done in, on the tick '
+            + 'the room logs it at, and never holds the steering back for it', async () => {
+            const a = await makePeer('a', 100, { hostOptions: lead });
+            await addEscort(a, 'escort a', 150);
+            await step(120);
+            const own = () => relay.inputLog.filter(({ peerId, seq }) =>
+                peerId === a.communicator.uuid && seq !== undefined);
+            const tickOf = (seq: number) => a.host['sentRecords'].get(seq);
+            const steer = (state: 'start' | false) => a.client.controlEvents([
+                { action: 'accelerate', state }]);
+            const speed = () => a.world.entities.get(a.shipUuid)!.components
+                .get(MovementStateComponent)!.velocity.length;
+            const first = a.host['nextSeq'];
+
+            relay.advanceTicks(25);
+            a.client.removeEntity('escort a');
+            a.host.step(1);
+            await addEscort(a, 'escort a', 150);
+            a.host.step(1);
+            // Steering, sent before the echoes come...
+            steer('start');
+            a.host.step(1);
+            const pressed = speed();
+            expect(pressed).withContext('at once').toBeGreaterThan(0);
+            await until(() => a.host['remoteInputs'].length > 0, 'the echo');
+            const rest = a.host['remoteInputs'].splice(1);
+            a.host.step(0);
+            const moved = tickOf(first)!;
+            expect(moved).toBeGreaterThan(a.host.status().tick);
+            expect(tickOf(first + 1)).withContext('the insertion after '
+                + 'the removal').toBe(moved);
+            expect(speed()).withContext('still under way').toBe(pressed);
+            // ...and after the first one.
+            steer(false);
+            a.host.step(1);
+            expect(tickOf(first + 3)).withContext('the next tick')
+                .toBe(a.host.status().tick);
+
+            await until(() => own().length >= first + 4, 'the room\'s log');
+            expect(own().find(({ seq }) => seq === first + 1)!.tick)
+                .withContext('where the room has it').toBe(moved);
+            a.host['remoteInputs'].unshift(...rest);
+            await settle();
+            expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
+            expect(desyncs).toEqual([]);
+            expectInLockstep(a, relay.tick - 330);
         }, SPEC_MS);
 
         it('keeps the fleet when its re-insertion is not applied yet', async () => {

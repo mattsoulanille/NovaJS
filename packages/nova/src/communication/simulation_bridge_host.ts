@@ -343,6 +343,12 @@ function emptyPerfWindow(startedAt: number): PerfWindow {
     };
 }
 
+/** Whether the steering of the player's ship is all that `inputs` holds. */
+function onlySteering(inputs: readonly SimulationInput[]): boolean {
+    return inputs.every(({ kind }) => kind === 'control'
+        || kind === 'analogControl' || kind === 'setTurretAim');
+}
+
 export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private queuedEvents: EncodedSimulationBridgeEvent[] = [];
     /**
@@ -379,6 +385,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * cannot become a lasting lead over the clock: see step().
      */
     private lastRecordTick = -Infinity;
+    /** The latest tick the relay has logged a record of this peer's at: it
+     * logs none of the later ones before it (rollback_relay.ts
+     * lastRecordTicks). */
+    private lastLoggedTick = -Infinity;
     /** Whether the last takeTickInputs held inputs back: the next record
      * carries what it held back. */
     private holdingBack = false;
@@ -997,8 +1007,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // is gone once `base` (local tick or room clock) moves
                 // past it — a steady per-tick input stream after a
                 // catch-up is stamped at `base` again, not carried ahead.
+                // Nor before one the relay moved on, wherever it was
+                // stamped (keepOrderAfter).
                 const tick = Math.max(base, carriesHeldBack
-                    ? this.lastRecordTick + 1 : this.lastRecordTick);
+                    ? this.lastRecordTick + 1 : this.lastRecordTick,
+                    onlySteering(inputs) ? -Infinity : this.lastLoggedTick);
                 this.lastRecordTick = tick;
                 const communicator = this.world.resources.get(CommunicatorResource);
                 const peerId = communicator?.uuid;
@@ -1413,6 +1426,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // The room clock stamps from here, after whatever of this
                 // peer's own the log already has (a resync's pressed key,
                 // whose release must not go before it).
+                this.lastLoggedTick = -Infinity;
                 this.lastRecordTick = reply.records.reduce((last, record) =>
                     record.peerId === communicator.uuid
                         ? Math.max(last, record.tick) : last, -Infinity);
@@ -1689,6 +1703,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 && record.seq !== undefined) {
                 // Its final tick is known now, whichever branch below.
                 this.unconfirmedRecords.delete(record.seq);
+                this.lastLoggedTick = Math.max(this.lastLoggedTick, record.tick);
                 const oldTick = this.sentRecords.get(record.seq);
                 if (oldTick === record.tick
                     || (oldTick === undefined && this.caughtUp(record))) {
@@ -1737,6 +1752,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     this.moveRecord(oldTick, record);
                     this.sentRecords.set(record.seq, record.tick);
                     correct(oldTick);
+                    this.keepOrderAfter(record, correct);
                     continue;
                 }
             }
@@ -1840,6 +1856,39 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private moveRecord(oldTick: number, record: InputRecord) {
         this.removeRecord(oldTick, record);
         this.addRecord(record.tick, record);
+    }
+
+    /**
+     * The relay moved `moved`, one of this peer's records, to a later tick.
+     * What this peer recorded after it must not take effect before it: a
+     * lift-off that a docking's removal passed took the ship out of the
+     * world, for good if the connection went before the lift-off's own echo.
+     * The relay logs a peer's records in their order, none before the last
+     * one's tick, so they go on that tick too, where it will log them unless
+     * it has to move them further (their echoes say).
+     *
+     * Steering is never put off for it: a record of nothing else is moved only
+     * within the past, and otherwise waits for its echo.
+     */
+    private keepOrderAfter(moved: InputRecord, correct: (tick: number) => void) {
+        for (const [seq, tick] of [...this.sentRecords]) {
+            if (seq <= moved.seq! || tick >= moved.tick
+                || tick <= this.rollback.earliestTick) {
+                continue;
+            }
+            const later = this.rollback.getInputs(tick)?.find(
+                r => r.peerId === moved.peerId && r.seq === seq);
+            if (!later || (moved.tick > this.rollback.tick
+                && onlySteering(later.inputs))) {
+                continue;
+            }
+            this.moveRecord(tick, { ...later, tick: moved.tick });
+            this.sentRecords.set(seq, moved.tick);
+            if (this.unconfirmedRecords.has(seq)) {
+                this.unconfirmedRecords.set(seq, moved.tick);
+            }
+            correct(tick);
+        }
     }
 
     // A seq is only unique PER PEER (every peer numbers its records from
@@ -3028,6 +3077,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             this.logRollbackEvent('rewind', { ticks });
             // The discarded future's records are gone with it.
             this.lastRecordTick = Math.min(this.lastRecordTick,
+                this.rollback.tick);
+            this.lastLoggedTick = Math.min(this.lastLoggedTick,
                 this.rollback.tick);
             // Queued events from the discarded future name ticks that
             // no longer exist; and the re-lived timeline's events
