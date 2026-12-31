@@ -42,6 +42,8 @@ const CASES = {
     ship: s => { s.ship = 'gone:128'; },
     system: s => { s.system = 'gone:128'; },
     outfit: s => { s.outfits.push(['gone:128', 1]); },
+    // (An oütf that a wëap makes of itself. The wëap is here, but no shïp has it built in any more: a plug-in had changed a shïp.)
+    outfit_built_in: s => { s.outfits.push(['nova:128:builtInWeapon', 1]); },
     legal_record: s => { s.legalRecords.push(['gone:128', -50], ['nova:129', 7]); },
     // (A save from before the records were per system: the client gives each system what the old one says of its gövt.)
     govt_records: s => { s.govtRecords = [['gone:128', -50], ['nova:128', -9]]; },
@@ -61,6 +63,7 @@ const CASES = {
     escort_ship: (s, hired) => { part(hired, 'Ship')[1] = { id: 'gone:128' }; },
     escort_outfit: (s, hired) => { part(hired, 'OutfitsStateComponent')[1].push(['gone:128', { count: 1 }]); },
     escort_outfit_and_weapon: (s, hired) => { CASES.escort_outfit(s, hired); CASES.escort_weapon(s, hired); },
+    escort_outfit_built_in: (s, hired) => { part(hired, 'OutfitsStateComponent')[1].push(['nova:128:builtInWeapon', { count: 1 }]); },
     escort_weapon: (s, hired) => { const w = part(hired, 'WeaponsStateComponent')[1]; w.push(['gone:128', { ...structuredClone(w[0][1]), firing: true }]); },
     // (The wëap is there, but it was another then. Or the client is older, and did not write this yet.)
     escort_weapon_changed: (s, hired) => { Object.assign(part(hired, 'WeaponsStateComponent')[1][0][1], { reach: 777.5, subReach: 900, suicideReach: 40, turreted: true, fireGroup: 'secondary', ammoOutfits: ['gone:128'] }); },
@@ -71,7 +74,7 @@ const CASES = {
     escort_junk: (s, hired) => { part(hired, 'Cargo')[1] = [['junk:gone:128', 2]]; },
     escort_jump: (s, hired) => { part(hired, 'JumpSequence')[1] = { to: 'gone:128', stage: 'stopping', direction: 1 }; },
     /** All that is played on both sides, in one save. */
-    all: (...a) => { for (const k of Object.keys(CASES)) if (k !== 'all' && EXPECTED[k].sent && !EXPECTED[k].held && !EXPECTED[k].rust && k !== 'escort_weapon_older') CASES[k](...a); },
+    all: (...a) => { for (const k of Object.keys(CASES)) if (k !== 'all' && EXPECTED[k].sent && !EXPECTED[k].held && !EXPECTED[k].rust) CASES[k](...a); },
     /** (`fly` has made this one.) */
     plugin: () => { },
     fighter_bay: (s, hired, fighter) => { part(fighter, 'BayFighterComponent')[1].bayWeaponId = 'gone:128'; },
@@ -79,20 +82,24 @@ const CASES = {
     fighter_empty: (s, hired, fighter) => { const w = part(fighter, 'WeaponsStateComponent')[1]; w.push(['nova:129', { ...structuredClone(w[0][1]), fireGroup: 'secondary' }], ['gone:129', structuredClone(w[0][1])]); },
     fighter_ammo: (s, hired, fighter) => { part(fighter, 'BayFighterComponent')[1].ammoOutfit = 'gone:128'; },
 };
-/** What becomes of it. `sent`: the ids that reach the room; `held`: what the client does with the rest; `rust`: why the engine alone refuses the ship (elsewhere it plays as TS does). */
+/**
+ * What becomes of it. `sent`: the ids that reach the room; `held`: what the client does with the rest, and `names`: what it tells the player is missing; `ships`: how many ships it sends;
+ * `anew`: not a word is said, and each escort has the wëaps that its oütfs give it here (#511, withoutStaleEscortWeapons); `rust`: why the engine alone refuses the ship (elsewhere it plays as TS does).
+ */
 const UNINSTALLED = 'first refused: This saved game needs content that is not installed', OUTFIT = "carries an outfit that isn't in this game's data";
+const ESCORTS_OUTFIT = { held: UNINSTALLED, names: "(escort's outfit gone:128)", anew: true };
 const EXPECTED = {
-    nothing: {}, ship: { held: UNINSTALLED }, system: {}, outfit: { held: UNINSTALLED }, legal_record: { sent: ['gone:128'] }, govt_records: {}, rank: { sent: ['gone:128'] }, junk: { sent: ['junk:gone:128'] },
+    nothing: {}, ship: { held: UNINSTALLED, names: '(ship gone:128)' }, system: {}, outfit: { held: UNINSTALLED, names: '(outfit gone:128)' },
+    // (TS makes such an oütf of its wëap whenever it is asked for one, and the client lets it pass. The engine has those only that a shïp of the data names: NO_PANIC.md.)
+    outfit_built_in: { rust: OUTFIT }, escort_outfit_built_in: { rust: OUTFIT }, legal_record: { sent: ['gone:128'] }, govt_records: {}, rank: { sent: ['gone:128'] }, junk: { sent: ['junk:gone:128'] },
     mission_cargo: { sent: ['mission:gone:128'] }, mission: { sent: ['gone:128', 'gone:129', 'gone:130', 'gone:131'] }, mission_ships: { sent: ['gone:132', 'gone:133'] }, abort_ships: { sent: [] }, cron: { sent: ['gone:128'] },
     dominated: { sent: ['gone:128'] }, reinforcement_calls: { sent: ['gone:128'] }, stored_ship: { sent: ['gone:128', 'gone:129', 'gone:131', 'junk:gone:130'] }, notice: { sent: ['gone:128'] }, stellar_string: { sent: ['gone:128'] },
-    hire: { sent: ['junk:gone:128'], held: UNINSTALLED }, escort_ship: { held: "kept on the client's roster" },
-    // (TS flies such an escort without a shield and without moving: a fault of the game that is filed and not copied.)
-    escort_outfit: { sent: ['gone:128'], rust: OUTFIT }, escort_outfit_and_weapon: { sent: ['gone:128'], rust: OUTFIT },
-    escort_weapon: { sent: ['gone:128'] }, escort_weapon_changed: { sent: ['gone:128'] }, escort_weapon_older: {}, escort_ammo_stock: { sent: ['gone:128'] }, escort_upgrade: { sent: ['gone:128'] },
+    hire: { sent: ['junk:gone:128'], held: UNINSTALLED, names: '(hired escort gone:128)' }, escort_ship: { held: UNINSTALLED, names: '(escort gone:128)', ships: 2 },
+    escort_outfit: ESCORTS_OUTFIT, escort_outfit_and_weapon: ESCORTS_OUTFIT, escort_ammo_stock: ESCORTS_OUTFIT, escort_weapon: { anew: true }, escort_weapon_changed: { sent: ['gone:128'] }, escort_weapon_older: {}, escort_upgrade: { sent: ['gone:128'] },
     // (No escort of a save has a gövt: a hired one is made without, and a captured one loses its own.)
     escort_govt: { sent: ['gone:128'], rust: 'unknown gövt gone:128' }, escort_junk: { sent: ['junk:gone:128'] }, escort_jump: {},
     all: { sent: ['gone:128', 'gone:129', 'gone:130', 'gone:131', 'gone:132', 'gone:133', 'junk:gone:128', 'junk:gone:130', 'mission:gone:128'] },
-    plugin: { sent: ['gone:200', 'gone:201', 'gone:202', 'junk:gone:200'], held: UNINSTALLED }, fighter_bay: { sent: ['gone:128'] }, fighter_empty: { sent: ['gone:129'] }, fighter_ammo: { sent: ['gone:128'] },
+    plugin: { sent: ['gone:200', 'gone:201', 'gone:202', 'junk:gone:200'], held: UNINSTALLED }, fighter_bay: { sent: ['gone:128'] }, fighter_empty: { anew: true }, fighter_ammo: { sent: ['gone:128'] },
 };
 /** Each field of a save: the case that has an id of it, or why none has. */
 const FIELDS = {
@@ -119,6 +126,10 @@ if (CASE === '--check') {
             if (!of) { bad.push(`${k}: ${made.said.slice(-400)}`); continue; }
             if (`${of.gone_sent.toSorted()}` !== `${want.sent.toSorted()}`) wrong.push(`${of.gone_sent.join(' ') || 'nothing'} is sent, not ${want.sent.join(' ') || 'nothing'}`);
             if (want.held ? !of.held_back.some(h => h.startsWith(want.held)) : of.held_back.length) wrong.push(`held back: ${of.held_back.join('; ') || 'nothing'}`);
+            if (want.names && !of.held_back.some(h => h.includes(want.names))) wrong.push(`the player is not told of ${want.names}: ${of.held_back.join('; ')}`);
+            if (want.ships && of.sent !== want.ships) wrong.push(`${of.sent} ships are sent, not ${want.ships}`);
+            if (want.anew && of.armed_otherwise.length) wrong.push(`${of.armed_otherwise.join(' ')} has other wëaps than the data give it`);
+            if (want.anew && !want.held && of.warned.length) wrong.push(`it is said: ${of.warned.join('; ')}`);
             const ran = await run(path.join(here, 'many_check.mjs'), native, wasm, path.join(dir, k), file, ...(['all', 'plugin'].includes(k) ? ['--joiners', '4,60,150'] : ['--quick'])), r = last(ran.said);
             const why = JSON.stringify(r?.problems ?? ran.said.slice(-600));
             if (want.rust ? r?.ok !== false || !why.includes(want.rust) : r?.ok !== true) wrong.push(want.rust ? `the engine does not refuse it for "${want.rust}": ${why.slice(0, 600)}` : why.slice(0, 900));
@@ -227,6 +238,6 @@ for (const { uuid, entity } of records) {
     if (arms(theirs) !== arms(JSON.parse(JSON.stringify(sent)))) scene.oddCounts.push(uuid);
 }
 scene.records = all.sort((a, b) => a.tick - b.tick).map((r, seq) => ({ tick: r.tick, peerId: PEER, seq, inputs: r.inputs }));
-scene.made_of = { case: CASE, sent: records.length, held_back: heldBack, gone_sent: [...new Set(JSON.stringify(records).match(/[a-z:]*gone:\d+/g) ?? [])], warned: warned.filter(w => /gone/.test(w)).slice(0, 8) };
+scene.made_of = { case: CASE, sent: records.length, held_back: heldBack, armed_otherwise: scene.oddCounts, gone_sent: [...new Set(JSON.stringify(records).match(/[a-z:]*gone:\d+/g) ?? [])], warned: warned.filter(w => /gone/.test(w)).slice(0, 8) };
 fs.writeFileSync(OUT, plainText(scene));
 say(JSON.stringify(scene.made_of));

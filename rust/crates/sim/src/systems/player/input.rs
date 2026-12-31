@@ -157,6 +157,8 @@ struct Held {
     input: Result<Input, Refusal>,
 }
 
+const UNDECODED: &str = "addEntity: its entity does not decode";
+
 #[derive(Clone, Debug, PartialEq)]
 struct Refusal {
     uuid: Option<String>,
@@ -387,7 +389,7 @@ fn parse(v: &Value, data: &mut Data) -> Result<Input, String> {
             crate::systems::missions::input::parse(k, v, data).map(|x| Input::Mission(Box::new(x))),
         "addEntity" if data.stage.has_player() => {
             let a = Arrival::read(v["uuid"].as_str().ok_or("addEntity.uuid")?, &v["entity"], By::AddEntity, data);
-            if a.is_undecoded() { Err("addEntity: its entity does not decode".into()) } else { Ok(Input::AddEntity(a.into())) }
+            if a.is_undecoded() { Err(UNDECODED.into()) } else { Ok(Input::AddEntity(a.into())) }
         }
         "removeEntity" => {
             // (One who is not here: he may come yet, by a record further on in the log.)
@@ -546,7 +548,13 @@ fn apply_one(w: &mut World, data: &Data, tick: u64, r: &Record, h: &Held, withou
                 *refused = uuid.clone().or(Some(String::new()));
             }
             // (A ship that TS does not let in either: nobody misses it. Of a record that is dropped whole TS applies the rest.)
-            let alone = h.kind == "record" || brings.is_empty() || let_in().next().is_some();
+            // (Nor an entity that does not decode. And `mayActOn`: a part of the system is nobody's, so TS itself lets no peer take it away.)
+            let of_ts = match h.kind {
+                "addEntity" => why == UNDECODED,
+                "removeEntity" => why.ends_with(world_input::PART_OF_THE_SYSTEM) && !world_input::may_act_on_all(r.from),
+                _ => false,
+            };
+            let alone = !of_ts && (h.kind == "record" || brings.is_empty() || let_in().next().is_some());
             drop(h, h.kind, uuid.clone(), because_of, why.clone(), alone);
             return Done::Dropped;
         }

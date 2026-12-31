@@ -59,7 +59,8 @@ const TOLD = at => ['told', at];
 // A display that hears nothing between two ticks of the scene, and one that has been told as many strings as it may (display_gap.mjs, display_many_strings.mjs).
 const GAP = at => ['gap', at], MANY = scene => ['many', scene];
 // A random room of what real clients send, in which the engine may refuse nothing alone (many_check.mjs). Caught only by the name of the refusal.
-const CLIENTS = seed => ['clients', String(seed)];
+// With options of many_pilots.mjs, a room of what they don't: caught only where the engine calls a refusal its own, or TS's, and TS says otherwise.
+const CLIENTS = (seed, ...options) => ['clients', [seed, ...options].join(' ')];
 const BRIDGE = t => ['bridge', t];
 // Each frame of the scene, its events and what the host asks, against TS (bench/bridge/check.mjs): with a rollback before each, and with frames that skip ticks.
 const FRAMES = scene => ['frames', scene];
@@ -848,6 +849,8 @@ const PLANTS = [
     [720, `a gate that refuses says that it is a wormhole`, 'sim/src/systems/player/nav.rs', `if info.wormhole { "wormhole" }`, `if info.wormhole || crate::plant(720) { "wormhole" }`, FRAMES('gate_answers')],
     [721, `a rock that breaks says nothing of its explosion`, 'sim/src/systems/asteroids.rs', `Some(e) => r.text("explosion", e),`, `Some(e) if !crate::plant(721) => r.text("explosion", e),\n            Some(_) => r.nothing("explosion"),`, FRAMES('asteroid_field')],
     [722, `after a refused tick the host has no answer`, 'sim_wasm/src/display_bridge.rs', `super::whole(e).map(`, `super::whole(e).filter(|_| !sim::plant(722)).map(`, MODULE('a_refused_tick')],
+    [723, `the engine says that TS takes a stellar away, where TS lets no peer do it`, 'sim/src/systems/player/input.rs', `"removeEntity" => why.ends_with`, `"removeEntity" => !crate::plant(723) && why.ends_with`, CLIENTS(56724, '--anything', '--values')],
+    [724, `the engine says that TS drops an accept in the place of a stellar, which TS plays`, 'sim/src/systems/player/input.rs', `            let alone = !of_ts && (`, `            let alone = !of_ts && !(crate::plant(724) && h.kind == "acceptMission") && (`, CLIENTS(56724, '--anything', '--values')],
 ];
 
 // (A number that is gone, or never was, would be counted as caught.)
@@ -1067,12 +1070,12 @@ const told = async (which, plant) => {
     fs.writeFileSync(file, r.said);
     return { ...r, file };
 };
-const clients = async (seed, plant) => {
-    const [wasm] = await Promise.all([wasmOf(plant), cli()]), scene = path.join(OUT, `clients${seed}.json`), file = path.join(OUT, plant ? `plant${plant}.txt` : `none.clients.${seed}.txt`);
-    await (once[`clients ${seed}`] ??= must('node', [path.join(RUST, 'ts_harness/many_pilots.mjs'), seed, scene]));
+const clients = async (which, plant) => {
+    const [seed, ...options] = which.split(' '), [wasm] = await Promise.all([wasmOf(plant), cli()]), scene = path.join(OUT, `clients${seed}.json`), file = path.join(OUT, plant ? `plant${plant}.txt` : `none.clients.${seed}.txt`);
+    await (once[`clients ${seed}`] ??= must('node', [path.join(RUST, 'ts_harness/many_pilots.mjs'), seed, scene, ...options]));
     const r = await sh('node', [path.join(RUST, 'ts_harness/many_check.mjs'), path.join(OUT, 'target/release/nova_sim'), wasm, path.join(OUT, `clients${plant}`), scene, '--quick'], { PLANT: String(plant) });
     fs.writeFileSync(file, r.said);
-    return { ...r, status: plant ? +/refused by Rust alone, in a room of what a client sends/.test(r.said) : r.status, file };
+    return { ...r, status: plant ? +(options.length ? /whose refusal \(/ : /refused by Rust alone, in a room of what a client sends/).test(r.said) : r.status, file };
 };
 const near = async (seed, plant) => {
     const wasm = await wasmOf(plant, ['near_check']), dir = path.join(OUT, `near${plant}`), file = path.join(OUT, plant ? `plant${plant}.txt` : `none.near.${seed}.txt`);

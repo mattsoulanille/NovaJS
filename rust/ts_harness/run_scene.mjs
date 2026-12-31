@@ -1,13 +1,16 @@
 // The oracle run: node run_scene.mjs <scene.json> <inputs.json> <outDir> [--mode reduced|full] [--digest-every N] [--no-trace]
 // Writes <outDir>/bundle.json (genesis for the Rust engine), <outDir>/bundle.ships.json (what TS makes of the ships that the engine makes itself) and
+// <outDir>/ts_drops.jsonl (what TS itself drops of the inputs, by its own words: refused_alone.mjs) and
 // <outDir>/ts_trace.jsonl (tick 0 = genesis, tick k = after k input ticks; --no-trace: digests alone, for a run of hours of play).
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyInputs, assertFullOrder, buildSceneWorld, makeBundle, readJson, traceLine, writeBundle } from './scene_world.mjs';
 import { readScene } from './visitors.mjs';
 import { stageInputShips } from './missions_scene.mjs';
-import { applyPlayerRecords, recordsByTick, stageRecords } from './player_scene.mjs';
+import { applyPlayerRecords, recordsByTick, stageRecords, whatItDrops } from './player_scene.mjs';
 import { withoutDropped } from './dropped.mjs';
+import { restoreWorld, snapshotWorld } from 'nova_ecs/plugins/snapshot_plugin';
+import { deriveEntityComponents } from 'nova/dist/src/nova_plugin/core/index.js';
 import { checkTokens, digestEveryArg, digestLine, isCheckpoint } from './digest.mjs';
 
 const [scenePath, inputsPath, outDir] = process.argv.slice(2);
@@ -40,14 +43,24 @@ const digest = tick => {
 const trace = tick => { if (!process.argv.includes('--no-trace')) fs.writeSync(out, JSON.stringify(traceLine(world, tick)) + '\n'); };
 trace(0);
 digest(0);
-const records = recordsByTick(withoutDropped(inputs));
+const records = recordsByTick(withoutDropped(inputs)), drops = [];
+// (Where the engine alone drops something, TS is asked first what it says of it: it applies all of the tick's inputs, and goes back.)
+const asked = new Set((inputs.dropped ?? []).filter(d => !d.ts).map(d => d.tick)), whole = recordsByTick(inputs);
 for (let t = 0; t < inputs.frames.length; t++) {
     applyInputs(world, scene, inputs.frames[t]);
-    applyPlayerRecords(world, records, t);
+    let said;
+    if (asked.has(t)) {
+        const before = snapshotWorld(world);
+        said = whatItDrops(() => applyPlayerRecords(world, whole, t));
+        restoreWorld(world, before, deriveEntityComponents);
+        applyPlayerRecords(world, records, t);
+    } else said = whatItDrops(() => applyPlayerRecords(world, records, t));
+    for (const x of said) drops.push(JSON.stringify({ tick: t, said: x }) + '\n');
     world.step();
     trace(t + 1);
     digest(t + 1);
 }
+fs.writeFileSync(path.join(outDir, 'ts_drops.jsonl'), drops.join(''));
 fs.closeSync(out);
 fs.closeSync(dig);
 assertFullOrder(world);

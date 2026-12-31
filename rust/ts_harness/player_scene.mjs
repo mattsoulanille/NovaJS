@@ -368,6 +368,17 @@ export function recordsByTick(inputs) {
     return by;
 }
 
+let later = 0;
+/** What TS says of the inputs that it drops while `apply` runs, a line for each (warnDrop, simulation_input.ts, which tells one a second of a peer's kind: here the clock runs faster). */
+export function whatItDrops(apply) {
+    const { warn } = console, { now } = Date, said = [];
+    later = Math.max(later, now());
+    console.warn = (...a) => { if (/^Dropping /.test(String(a[0]))) said.push(String(a[0])); warn(...a); };
+    Date.now = () => later += 2000;
+    try { apply(); } finally { console.warn = warn; Date.now = now; }
+    return said;
+}
+
 /** Applies tick `t`'s records (after applyInputs, before world.step()). */
 export function applyPlayerRecords(world, byTick, t) {
     const records = byTick.get(t);

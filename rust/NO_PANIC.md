@@ -137,21 +137,27 @@ into every field of a save that can have one, opens it by the client's own code 
 
 | in the save | the client | the room |
 |---|---|---|
-| the pilot's shïp, oütfs, hired shïps | refuses to open; "Load Anyway" leaves them out | never sees them |
+| the pilot's shïp, oütfs, hired shïps | refuses to open, and says what is missing; "Load Anyway" leaves them out | never sees them |
+| an escort's shïp | the same (#511); "Load Anyway" lets the escort go, with the fighters it has out | never sees it |
+| an escort's oütf, or the oütf of its rounds (`ammoStock`) | the same (#511); "Load Anyway" takes it off the escort, whose wëaps are then made anew from what it has left | never sees it |
+| **an oütf that a wëap makes of itself** (`<wëap>:builtInWeapon`, `:builtInAmmo`), the pilot's or an escort's, whose wëap is there while no shïp of the data names the oütf | lets it pass: TS makes such an oütf whenever it is asked for one | **refused**, though TS plays it soundly: the tables that the engine gets have only those that a shïp names (`game_tables.ts`). See below |
 | the system; an escort's jump | puts the pilot elsewhere; ends the jump | never sees them |
-| an escort's shïp | keeps the escort on its roster | never sees it |
 | ships of a mission whose düde is gone | sends none; the mission goes on | played as in TS |
 | junk, missions and their cargo, cröns, dominated stellars, calls for help, stored ships, notices, strings owed | sends them | played as in TS |
 | legal records, ränks | sends them | kept, and nothing asks for them |
-| an escort's rounds (`ammoStock`), its upgrade; a fighter's bay and its oütf | sends them | kept, as in TS. A fighter docks in such a bay, and a lost one is refunded (`refundFighter`), where an oütf that the data have is still its round (scene `missing_docks`) |
-| a wëap in an escort's WeaponsState | sends it | never fires; whoever has one is never "out of rounds" |
+| an escort's upgrade; a fighter's bay and its oütf | sends them | kept, as in TS. A fighter docks in such a bay, and a lost one is refunded (`refundFighter`), where an oütf that the data have is still its round (scene `missing_docks`) |
+| a wëap in an escort's or a fighter's WeaponsState | makes all its wëaps anew from its oütfs, without a word (#511, `withoutStaleEscortWeapons`): nothing that the player owns is lost | never sees it. (One that comes all the same never fires, and whoever has it is never "out of rounds": scenes `missing_ids`, `missing_fight`) |
 | a wëap that is there, but was another then, or of a client that did not write its `reach` yet | sends it | reaches as far as the save says, as in TS, and has the rounds and the `fireGroup` that the save says, or none. (The reach counts once the escort fights by itself, its pilot gone: scenes `missing_fight`, `missing_fights`) |
-| **an escort's oütf** | sends it | **refused**, with a sentence for the player first and the ids behind it in brackets: TS flies the escort without a shield, and it never moves. That is filed as a bug of the game and not copied |
 | an escort's gövt | sends it, but no save has one: a hired ship is made without, a captured one loses its own | **refused**, in the same form |
 | the selected secondary | is not in a save | each such wëap is told by its own id, as in TS, though none fires (scene `missing_secondaries`) |
 
 A save of an older client brings no other kind of id: its migrations (`save_migrations.ts`) only fill in what is not there, and turn the old records per gövt into those per system.
 An id that nobody names any more is freed (`Data::lacking`).
+
+**Who can still bring an oütf that the data lack.** The refusal stands ("An escort carries an outfit that isn't in this game's data", the ids behind it in brackets; `tests/refused.rs` `what_the_data_lack`): TS flies such a ship without a shield, and it never moves. That is filed as a bug of the game and not copied.
+But since #511 no client sends one that the data really lack. Not from a save: every way into the game goes through `preparePlayerStart`. Not an older client, whose escort another pilot would then see, or a joiner get in a baseline: the server lets in only its own build (`version_handshake.ts` `shouldAdmitClient`, also none that names no build),
+and a room has one set of data (`rollback_relay.ts` `checkData`). What is left are the oütfs that a wëap makes of itself. A plug-in that had given a shïp a wëap to be built in, and is gone; or a save of an older build, whose parser gave some shïps such a magazine where they now get a real oütf: the client mends that for the pilot's own shïp and the stored ones
+(`save_built_in_ammo.ts`), and leaves the escorts' as they are. `missing_ids.mjs` has both (`outfit_built_in`, `escort_outfit_built_in`), and expects the refusal. The room is then TypeScript's, so nothing is lost but the engine.
 
 **Text that is no value.** Each input of a log is read by itself. One with half a surrogate pair or a number past every f64
 (`1e400`) falls alone; one nested deeper than 64 takes its record along, as the relay would. Of these only an infinite number crosses the
@@ -176,7 +182,7 @@ and an oütf's `ammoFor`. A gövt `""` of a system, a düde or a ränk and a mas
 room is loaded with, and in what a joiner gets. The short way by which a snapshot writes and reads a shot is taken only for one that has nothing else than a shot has by itself (`snapshot.rs`, `OF_A_SHOT`). `many_pilots.mjs --anything` draws such records.
 
 **What is a part of the system stays: a known difference.** A stellar, the asteroid field, the spawner, the singleton: what `PlayerData::fixtures` holds. An input that would take one away or put something in its place is dropped whole (`world_input::not_of_the_system`: "…, a part of the system"): an accept whose fate is `replace`
-gives no mission, no money and no ship either. TS does it, and a joiner later met a room without a stellar that somebody had bribed, and was refused. The records that can take an entity away or replace it, and what each asks: `removeEntity` and the accept with `replace`, and an `addEntity` of the server's or the host's, ask this test.
+gives no mission, no money and no ship either. TS does it (of the singleton it throws in the middle, so what came before is done), and a joiner later met a room without a stellar that somebody had bribed, and was refused. The records that can take an entity away or replace it, and what each asks: `removeEntity` and the accept with `replace`, and an `addEntity` of the server's or the host's, ask this test. A `removeEntity` of a pilot's TS drops as well (`mayActOn`): there the engine is not alone.
 An `addEntity` or a mission's ship of a player is dropped by TS too if the uuid is held by what is not theirs, as a part of the system never is. The others can only reach ships: `captureShip`, a boarding that puts a fighter in a bay, the sale or release of an escort, an accept that moves the pilot to another system, and `removePeer`.
 A real client's accept names only a ship: `presentShipOffer` (`ship_mission_offer_plugin.ts`), the only place that sends a fate, returns before it asks if the target has no `PersComponent`, and only the spawner gives that, to the ship it makes.
 
@@ -212,9 +218,11 @@ kinds of cargo, peers, entrants, stellars that pilots' lists name, states of wë
 përs, and the names of the system's own entities), checked once as the bundle loads.
 
 **What the engine refuses alone, and who looks.** Everything above that TS takes is a refusal of Rust's alone. The checks that take such an input from TS too would hide one that should not be. `many_check.mjs` did: it let any reason pass. Now
-`ts_harness/refused_alone.mjs` decides. In a room of what real clients send, nothing may be refused by Rust alone. In one made with `--values` or `--anything` (its `made_with`) only what stands on the list there may: a part of the system taken away, or something put
-in its place; a name that is empty; a ship under an id that the room gives to its shots; an accept that has no mission, with which TS does nothing either; and a wing's `carried` or `joining` that is `false`, where TS has `true` or nothing. What falls with
+`ts_harness/refused_alone.mjs` decides. In a room of what real clients send, nothing may be refused by Rust alone. In one made with `--values` or `--anything` (its `made_with`) only what stands on the list there may: something put
+in the place of a part of the system; a name that is empty; a ship under an id that the room gives to its shots; an accept that has no mission, with which TS does nothing either; and a wing's `carried` or `joining` that is `false`, where TS has `true` or nothing. What falls with
 such a ship goes by the ship's reason. Each is counted, and `tiny.sh` prints the counts when all is well. Plant 619 refuses something that clients do send.
+Whose refusal it is, the engine says itself (`alone`), and TS is asked too: `run_scene.mjs` writes down each input that TS drops, by TS's own words (`ts_drops.jsonl`). At a tick where the engine alone refuses something it first gives TS all of the tick's inputs, and goes back by TS's own rollback.
+`many_check.mjs` then compares the two, input by input (`notAsTsSays`, plants 723 and 724). It found one at once: a pilot who would take a part of the system away is refused by TS as well, for it is not theirs; the engine called that its own refusal, and a session would have left for TS without need.
 
 Two more had the hole. `kept_rooms.mjs` took the engine's own digests in the place of TS's in a room with ships turned away; now TS's hash stays, and only the list of those turned away is mixed in behind it, as the engine does. What the engine drops
 must be what the room's list has. `fuzz_data.mjs` let any refusal of changed data pass; now `refused_data.mjs` has the reasons: the scene is of an earlier stage, which has not what the data ask for (never in the last stage, which is a real room's), and, where texts
