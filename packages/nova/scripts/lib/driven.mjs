@@ -213,7 +213,8 @@ const HOST = real => `
             const frame = super.snapshotUntimed();
             for (const { name, tick, entityUuids } of frame.events) {
                 if (name === 'LandEvent' && entityUuids?.includes(this.own) && grid > 0) { this.landed = (Math.floor(tick / grid) + 2) * grid; }
-                this.tell({ event: name, tick, ...(entityUuids?.includes(this.own) ? { own: true } : {}) });
+                this.tell({ event: name, tick, ...(entityUuids?.includes(this.own) ? { own: true } : {}),
+                    ...(/Escort|^Death|Disabled|Docked/.test(name) ? { of: entityUuids } : {}) });
                 self.driven.happened(name, tick, this.core.systemId);
                 if (name === self.driven.resyncOn) {
                     self.driven.resyncOn = undefined;
