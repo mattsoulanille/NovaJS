@@ -9,8 +9,9 @@
 import { BlobDataEntry, BlobDataSource } from 'novaparse/data_source';
 import {
     buildDataContents, DataFileDigester, digestFileBytes, PlannedDataFile, planDataFiles,
-    ResourceDigest, summarizeDataContents,
+    ResourceDigest, sha256Hex, summarizeDataContents,
 } from 'novaparse/data_fingerprint';
+import { modelNumber } from 'novaparse/plugin_models';
 import type { PluginResources } from 'novaparse/data_manifest';
 import type { NovaSubPaths } from 'novaparse/id_space_handler';
 import type { DataFingerprintJson } from '../../common/game_data_routes.js';
@@ -26,6 +27,13 @@ export interface MountedFolder {
     readonly source: BlobDataSource;
     readonly subPaths: NovaSubPaths;
     readonly fingerprint: DataFingerprintJson;
+    /**
+     * What the service worker keeps the parsed answers under: the
+     * fingerprint, and with 3D models also which files those are. They are
+     * no part of the fingerprint, as players with different ones share a
+     * room, but the answers change with them.
+     */
+    readonly cacheKey: string;
     /** Each plug-in's loaded resources (to name the ones that differ). */
     readonly contents: PluginResources;
     /** How the folder was read (layout notes), for the player. */
@@ -124,6 +132,18 @@ export async function listScenario(name: string, layout: FolderLayout):
     };
 }
 
+/** See {@link MountedFolder.cacheKey}. */
+async function cacheKeyOf(fingerprint: string, entries: readonly BlobDataEntry[]):
+    Promise<string> {
+    const models = entries
+        .filter(({ path }) => modelNumber(path.split('/').pop()!) !== undefined)
+        .map(({ path, data, lastModified }) => hashKey(path,
+            data instanceof Blob ? data.size : data.byteLength, lastModified ?? 0))
+        .sort();
+    return models.length === 0 ? fingerprint : `${fingerprint}-${(await sha256Hex(
+        new TextEncoder().encode(JSON.stringify(models)))).slice(0, 16)}`;
+}
+
 function isMacForkFile(file: PlannedDataFile, sizes: ReadonlyMap<string, number>): boolean {
     // A Mac resource-fork plug-in: no bytes this browser can read.
     return file.fork !== 'data' && sizes.get(file.path) === 0;
@@ -215,13 +235,15 @@ export async function fingerprintScenario(listed: ListedScenario): Promise<Mount
                 types: p.types.map(t => ({ ...t })),
             })),
         },
+        cacheKey: await cacheKeyOf(fingerprint, entries),
         contents: new Map(contents.map(c => [c.prefix, c.resources])),
         notes: layout.notes,
         unsupported: plan.filter(f => isMacForkFile(f, sizes)).map(f => f.relativePath),
         // Not game data: skipped by name (a readme, a picture...), or with
         // bytes that are no resource file, or unparseable.
         skipped: [
-            ...entries.map(e => e.path).filter(p => !plan.some(f => f.path === p)),
+            ...entries.map(e => e.path).filter(p => !plan.some(f => f.path === p)
+                && modelNumber(p.split('/').pop()!) === undefined),
             ...[...unreadable],
         ],
         timings: {

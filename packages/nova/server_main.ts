@@ -194,6 +194,10 @@ const workerBundleFileCache = new CompressedFileCache();
 for (const [file, contentType] of [
     ["smooth_rotation_worker_bundle.js", "application/javascript; charset=utf-8"],
     ["smooth_rotation_worker_bundle.js.map", "application/json; charset=utf-8"],
+    // The 3D model renderer, loaded once a ship has a model to draw
+    // (src/display/models/model_library.ts).
+    ["model_renderer_bundle.js", "application/javascript; charset=utf-8"],
+    ["model_renderer_bundle.js.map", "application/json; charset=utf-8"],
 ] as const) {
     const filePath = path.join(__dirname, "src/display", file);
     app.get("/" + file, (req, res) => {

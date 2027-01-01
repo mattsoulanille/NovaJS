@@ -1,3 +1,5 @@
+import { CachelessGettable } from "./cacheless_gettable.js";
+import type { PluginModels } from "./plugin_models.js";
 import { joinPath } from "./posix_path.js";
 import { NovaDataSource } from "./data_source.js";
 import { AsteroidData } from "novadatainterface/asteroid_data";
@@ -167,6 +169,7 @@ export class NovaParse implements GameDataInterface {
     /** A sprite sheet's hulls, frame table and PNG, each made on request. */
     private spriteSheetViews: SpriteSheetViews;
     private hullOverlayMap: Promise<HullOverlayMap>;
+    private readonly models: Promise<PluginModels>;
 
     private shipParser: (s: ShipResource, m: (message: string) => void) => Promise<ShipData>;
 
@@ -250,6 +253,8 @@ export class NovaParse implements GameDataInterface {
         this.idSpaceHandler = new IDSpaceHandler(dataPath, subPaths, source);
         this.loadReport = this.idSpaceHandler.getLoadReport();
         this.loadReport.catch((_e: Error) => { });
+        this.models = this.idSpaceHandler.getPluginModels();
+        this.models.catch((_e: Error) => { });
         this.idSpace = this.idSpaceHandler.getIDSpace().catch((e: Error) => {
             // Suppress all promise rejections. These are instead thrown when specific resources are requested
             //console.log("Got an error");
@@ -429,6 +434,9 @@ export class NovaParse implements GameDataInterface {
             Dialog: this.buildIDsForResource(idSpace.DITL),
             // The main menu, keyed by the cölr it is laid out from.
             TitleScreen: this.buildIDsForResource(idSpace.cölr),
+            // Not Nova resources: files beside a plug-in's (plugin_models.ts).
+            Model: (await this.models).ids,
+            ModelFile: (await this.models).ids,
         }
     }
 
@@ -476,6 +484,9 @@ export class NovaParse implements GameDataInterface {
             Nebula: this.makeGettable<NebuResource, NebulaData>(NovaResourceType.nëbu, NebulaParse),
             Dialog: this.makeGettable<BaseResource, DialogData>(NovaResourceType.DITL, DialogParse),
             TitleScreen: this.makeGettable<ColrResource, TitleScreenData>(NovaResourceType.cölr, TitleScreenParse),
+            Model: new Gettable(async id => (await this.models).data(id)),
+            // Not kept: a model is asked for once by each player.
+            ModelFile: new CachelessGettable(async id => (await this.models).file(id)),
         }
 
         return data;

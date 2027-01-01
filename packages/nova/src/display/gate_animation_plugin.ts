@@ -33,6 +33,7 @@ import {
 import { NpcSpawnerComponent } from '../nova_plugin/spawn/index.js';
 import { defaultSimulationTime, SimulationTimeResource } from './simulation_time.js';
 import { AnimationGraphicComponent, AnimationGraphicInsert, ObjectDrawSystem } from './animation_graphic_plugin.js';
+import { gateClipPosition } from "./models/model_pose.js";
 import { BoardingUiSystem } from "./boarding_plugin.js";
 import { TargetShipBeepSystem } from "./ui_sound_triggers_plugin.js";
 import { LeaveGateMapEvent, OpenGateMapEvent } from './gate_map_plugin.js';
@@ -184,6 +185,16 @@ export interface GateAnimationState {
 /** The first frame of the working loop for a sprite of `frames` frames. */
 export function workingLoopStart(frames: number) {
     return Math.max(0, frames - GATE_WORKING_FRAMES);
+}
+
+/** The frame a gate is on at display time `now`, and how far it is on its way
+ * to the next. */
+export function gateFrameNow(state: GateAnimationState, now: number): number {
+    const passed = Math.min(1, Math.max(0,
+        (now - state.lastAdvance) / GATE_FRAME_MS));
+    return state.mode === 'closed' ? state.frame
+        : state.mode === 'closing' ? state.frame - passed
+            : state.frame + passed;
 }
 
 /**
@@ -660,6 +671,8 @@ export const GateAnimationSystem = new System({
         for (const sprite of sprites) {
             sprite.frame = Math.min(frames - 1, state.frame);
         }
+        graphic.clipPosition = gateClipPosition(
+            gateFrameNow(state, time.time), frames, GATE_WORKING_FRAMES);
     },
     // GateAnimationProvider is a #156 pin (shared: *).
     after: [ObjectDrawSystem, GateAnimationProvider, ArrivalHoldClockSystem],

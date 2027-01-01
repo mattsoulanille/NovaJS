@@ -52,6 +52,8 @@ The second engine, in Rust, is optional and built apart: [docs/rust_engine.md](d
 
 Put (or symlink) your `Nova Files` and `Plug-ins` directories in `packages/nova/Nova_Data/`, so that `packages/nova/Nova_Data/Nova Files/Nova Data 1.ndat` exists. Files must be `.ndat` or Mac resource-fork format; Windows `.res` is not supported. On macOS a symlink is better than a copy, because the resource forks live in extended attributes that some copies drop. `NOVA_DATA_PATH=/some/dir` overrides the location.
 
+A plug-in can also hold 3D models that are drawn in place of sprites, in a `models` folder inside its own (see [docs/model_assets.md](docs/model_assets.md)).
+
 For a git worktree, `scripts/setup_worktree.sh [<commit>]` does the linking, `npm ci` and the build in one go (set `NOVA_DATA_CANONICAL` to where your data lives).
 
 ### Running

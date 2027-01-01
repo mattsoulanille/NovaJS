@@ -23,7 +23,7 @@ import { AsteroidComponent, DebrisComponent } from "../nova_plugin/combat/index.
 import { JumpComponent, PlanetComponent } from "../nova_plugin/travel/index.js";
 import { PlayerShipSelector } from "../nova_plugin/player/index.js";
 import {
-    IonizationComponent, ionSlowdown, ShipComponent, ShipPhysicsComponent,
+    DisabledComponent, IonizationComponent, ionSlowdown, ShipComponent, ShipPhysicsComponent,
 } from "../nova_plugin/ship/index.js";
 import { wrapNearestDelta } from "nova_ecs/datatypes/position";
 import { AnimationGraphic } from "./animation_graphic.js";
@@ -32,10 +32,11 @@ import { WorldScreenSize } from "./screen_size_plugin.js";
 import {
     addLayerForZIndex, CameraFocus, layerForZIndex, Space, SpaceLayersResource,
 } from "./space_resource.js";
+import { sharedModelLibrary } from "./models/model_library.js";
 import { shipGlowOrderFor } from "./ship_glow_order.js";
 import { ZIndex } from "./z_index.js";
 import {
-    afterburnerEngaged, engineGlowAlpha, GlowDrive, glowDrive,
+    afterburnerEngaged, cruiseGlow, engineGlowAlpha, GlowDrive, glowDrive,
     stepShipMotionDisplay,
 } from "./ship_motion_display.js";
 import { FormationComponent } from "../nova_plugin/npc/index.js";
@@ -79,6 +80,13 @@ function prepareGraphic(graphic: AnimationGraphic, entity: Entity) {
     // A ship's headings follow Smooth ship rotation (smooth_rotation.ts);
     // shots, rocks and the rest keep the residual rotation.
     graphic.shipRotation = entity.components.has(ShipComponent);
+    const models = sharedModelLibrary();
+    const animation = graphic.builtAnimation;
+    if (models && animation) {
+        graphic.setModel(models,
+            models.forSheet(animation.images.baseImage?.id),
+            !entity.components.has(ShipComponent));
+    }
     const movement = entity.components.get(MovementStateComponent);
     if (movement) {
         graphic.container.position.x = movement.position.x;
@@ -175,11 +183,13 @@ function attachGraphic(graphic: AnimationGraphic, space: PIXI.Container) {
 }
 
 function detachGraphic(graphic: AnimationGraphic) {
+    graphic.model?.hide();
     graphic.container.parent?.removeChild(graphic.container);
     graphic.addContainer?.parent?.removeChild(graphic.addContainer);
 }
 
 function hideGraphic(graphic: AnimationGraphic) {
+    graphic.model?.hide();
     graphic.container.visible = false;
     if (graphic.addContainer) {
         graphic.addContainer.visible = false;
@@ -250,10 +260,11 @@ export const ObjectDrawSystem = new System({
         TimeResource, UUID, Optional(WorldScreenSize),
         Optional(MovementPhysicsComponent), Optional(ShipPhysicsComponent),
         Optional(IonizationComponent), Optional(JumpComponent),
-        Optional(FormationComponent), Entities] as const,
+        Optional(FormationComponent), Entities,
+        Optional(DisabledComponent)] as const,
     step: (movementState, graphic, cameraFocus, time, uuid, worldScreenSize,
         movementPhysics, shipPhysics, ionization, jump, formation,
-        entities) => {
+        entities, disabled) => {
         // Draw at the toroidal copy of the position nearest the camera, so an
         // object just across the loop boundary (e.g. the Sol wormhole) is
         // drawn on the near side of the seam rather than a world away. The
@@ -320,7 +331,10 @@ export const ObjectDrawSystem = new System({
                     ionization, jump),
             }, formation?.carried === true, leader && leaderDrive(leader));
             const motion = stepShipMotionDisplay(graphic.motionDisplay, uuid,
-                movementState.turning, drive.accelerating, time.time,
+                movementState.turning,
+                Math.max(drive.accelerating, cruiseGlow(movementPhysics,
+                    movementState.velocity.length, disabled !== undefined)),
+                time.time,
                 drive.afterburning);
             graphic.motionDisplay = motion.state;
             graphic.setFramesToUse(motion.frames);
@@ -356,13 +370,16 @@ export const TumbleDrawSystem = new System({
             return;
         }
         const seconds = time.time / 1000;
-        for (const sprite of graphic.sprites.values()) {
+        for (const [name, sprite] of graphic.sprites) {
             if (sprite.frames <= 0) {
                 continue; // Textures still loading.
             }
             const cycles = tumble.phase
                 + seconds * tumble.frameRate / sprite.frames;
             const phase = ((cycles % 1) + 1) % 1;
+            if (name === 'baseImage') {
+                graphic.clipPosition = { clip: 'loop', phase };
+            }
             sprite.frame = Math.min(sprite.frames - 1,
                 Math.floor(phase * sprite.frames));
             sprite.pixiSprite.rotation = 0;

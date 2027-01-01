@@ -423,7 +423,7 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
   into the wrapper, the comparison and the worker, one at a time, and names the check
   that must notice each.
-* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|plunder|bay|mine|cloak|gates|rooms|company|hops|doors`: one
+* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|plunder|bay|mine|cloak|models|gates|rooms|company|hops|doors`: one
   session of the real client, played again on each engine with the player's inputs on the
   same ticks: every checkpoint, every record and the save at the end are compared. An engine
   can be made to refuse or to break down on the way (`rust!no@captureShip`), after which
@@ -441,6 +441,8 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   `ALSO=plunder,fighters,mine`: it does that too, in a ship that `QUERY` names. `plunder`
   and `mine` have a plug-in of their own, written as they start (`scripts/lib/more_data.mjs`):
   the made-up data has no rock that holds something, no scoop and no cargo on a raider.
+  `models` has 3D models as well (`scripts/lib/model_data.mjs`), and compares what each
+  ship is drawn from: its pose, its speed and its glow.
 * Headless: `scripts/rust_party_browser.mjs`: three and four players in one room on mixed
   engines (`ROOMS='ts,ts,ts;rust!trap,both,ts'`, the first room to compare with), every
   checkpoint of each two compared and the times that each took the room anew.

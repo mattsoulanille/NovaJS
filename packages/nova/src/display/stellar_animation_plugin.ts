@@ -95,6 +95,17 @@ export function stepStellarAnimation(state: StellarAnimationState,
     state.shownAt = now;
 }
 
+/** How far through its frames the stellar is at display time `now`: between
+ * two of them if they play in order, else on the one that is up. */
+export function stellarPhase(state: StellarAnimationState,
+    data: StellarAnimationData, frames: number, now: number): number {
+    const inOrder = !data.firstFrameBetween && !data.randomFrameOrder;
+    const frameMs = stellarFrameMs(data, state.frame);
+    const passed = inOrder && frameMs > 0
+        ? Math.min(1, Math.max(0, (now - state.shownAt) / frameMs)) : 0;
+    return (state.frame + passed) / frames % 1;
+}
+
 export const StellarAnimationComponent =
     new Component<StellarAnimationState>('StellarAnimation');
 
@@ -124,6 +135,10 @@ export const StellarAnimationSystem = new System({
             // Over ObjectDrawSystem's heading pass, which puts a stellar on
             // its one 'normal' frame every step.
             sprite.frame = state.frame;
+            graphic.clipPosition = {
+                clip: 'loop',
+                phase: stellarPhase(state, planet, sprite.frames, time),
+            };
         }
     },
     after: [ObjectDrawSystem, StellarAnimationProvider],

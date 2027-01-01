@@ -3,7 +3,8 @@
  * worker (pwa/service_worker.ts, client/byo/local_data_host.ts).
  */
 
-/** page -> SW: "I host data with this fingerprint" (acked on the port). */
+/** page -> SW: "I host data with this fingerprint" (acked on the port). The
+ * fingerprint here is the mount's cacheKey, which also names its 3D models. */
 export const BYO_HOST = 'byo-host';
 /** SW -> page: "answer this request" (answered on the port). */
 export const BYO_REQUEST = 'byo-request';

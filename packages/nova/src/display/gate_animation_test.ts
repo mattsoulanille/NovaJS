@@ -24,7 +24,7 @@ import {
     GateAnimationComponent, GateAnimationPlugin, GateAnimationState,
     ARRIVAL_HOLD_MAX_STEP_MS, GateAnticipationResource, GateArrivalAnticipationEvent, GATE_ARRIVAL_HOLD_MS,
     GATE_ARRIVAL_SIGHTING_RADIUS, GATE_FRAME_MS, GATE_PICK_HOLD_MS,
-    GATE_WORKING_FRAMES, openGateAtOnce,
+    GATE_WORKING_FRAMES, gateFrameNow, openGateAtOnce,
     stepGateAnimation,
 } from "./gate_animation_plugin.js";
 import { LeaveGateMapEvent, OpenGateMapEvent } from "./gate_map_plugin.js";
@@ -52,6 +52,16 @@ const modeOf = (state: GateAnimationState): string => state.mode;
 function tick(state: GateAnimationState, wantOpen: boolean, now: number) {
     stepGateAnimation(state, wantOpen, FRAMES, now);
 }
+
+describe('gateFrameNow', () => {
+    it('is on its way to the next frame, forwards or back', () => {
+        const at = (mode: GateAnimationState['mode']) => gateFrameNow(
+            { mode, frame: 10, lastAdvance: 100 }, 100 + GATE_FRAME_MS / 2);
+        expect(at('opening')).toBeCloseTo(10.5, 9);
+        expect(at('closing')).toBeCloseTo(9.5, 9);
+        expect(gateFrameNow(makeState(), 1e9)).toBe(0);
+    });
+});
 
 describe('stepGateAnimation', () => {
     it('idles closed and frozen while nothing wants it open', () => {

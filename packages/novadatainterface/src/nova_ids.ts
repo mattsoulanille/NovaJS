@@ -40,5 +40,7 @@ export function getDefaultNovaIDs(): NovaIDs {
         Nebula: [],
         Dialog: [],
         TitleScreen: [],
+        Model: [],
+        ModelFile: [],
     }
 }

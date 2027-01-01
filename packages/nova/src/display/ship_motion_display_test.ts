@@ -18,7 +18,7 @@ import { WorldScreenSize } from './screen_size_plugin.js';
 import {
     AFTERBURNER_DETECT_RATIO, AFTERBURNER_GLOW_LEVEL, afterburnerEngaged,
     BANK_DELAY_MS, BANK_GAP_HOLD_MS, BankState, ENGINE_GLOW_ALPHA,
-    ENGINE_GLOW_FLICKER, engineGlowAlpha, FrameSetName, GLOW_FADE_MS,
+    cruiseGlow, ENGINE_GLOW_FLICKER, engineGlowAlpha, FrameSetName, GLOW_FADE_MS,
     glowDrive, GlowState, ShipMotionDisplayState, stepBank, stepGlow,
     stepShipMotionDisplay,
 } from './ship_motion_display.js';
@@ -233,6 +233,23 @@ describe('stepGlow (#357 engine glow fade)', () => {
     it('fades fully in within the measured 0.37-0.44 s', () => {
         expect(GLOW_FADE_MS).toBeGreaterThanOrEqual(370);
         expect(GLOW_FADE_MS).toBeLessThanOrEqual(440);
+    });
+});
+
+describe('cruiseGlow', () => {
+    const physics = (movementType: MovementType) =>
+        ({ maxVelocity: 200, turnRate: 1, acceleration: 100, movementType });
+
+    it('keeps an inertialess ship\'s engines lit in proportion to its speed', () => {
+        const at = (speed: number) =>
+            cruiseGlow(physics(MovementType.INERTIALESS), speed, false);
+        expect([0, 50, 200, 900].map(at)).toEqual([0, 0.25, 1, 1]);
+    });
+
+    it('leaves a coasting or disabled ship dark', () => {
+        expect(cruiseGlow(physics(MovementType.INERTIAL), 200, false)).toBe(0);
+        expect(cruiseGlow(physics(MovementType.INERTIALESS), 200, true)).toBe(0);
+        expect(cruiseGlow(undefined, 200, false)).toBe(0);
     });
 });
 

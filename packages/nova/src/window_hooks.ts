@@ -38,6 +38,7 @@ import type { Starmap } from './spaceport/starmap.js';
 import type { DiscoveryHooks, MiniMapHooks } from './display/starmap_plugin.js';
 import type { JumpVisual } from './display/jump_fade_plugin.js';
 import type { GpuParticleSystem } from './display/gpu_particles.js';
+import type { ModelLibrary } from './display/models/model_library.js';
 import type { SmoothRotationScheduler } from './display/smooth_rotation.js';
 import type { ControlEvent } from './nova_plugin/core/index.js';
 import type { DisplaySettings, FateSetting } from './title/client_prefs.js';
@@ -95,6 +96,7 @@ declare global {
         /** Smooth ship rotation's in-between cache
          * (display/smooth_rotation.ts): progress and memory, and the
          * scheduler itself for the harnesses. */
+        novaModels?: () => ModelLibrary | undefined;
         novaSmoothRotation?: {
             stats(): ReturnType<SmoothRotationScheduler['stats']> | undefined;
             scheduler(): SmoothRotationScheduler | undefined;

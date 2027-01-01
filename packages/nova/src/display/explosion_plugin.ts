@@ -60,7 +60,7 @@ const ExplosionState = new Component<{
  */
 export const GAME_FRAME_MS = 1000 / 30;
 
-const ExplosionSystem = new System({
+export const ExplosionSystem = new System({
     name: 'ExplosionSystem',
     args: [AnimationGraphicComponent, ExplosionDataComponent,
         ExplosionState, TimeResource, Entities, UUID, Emit] as const,

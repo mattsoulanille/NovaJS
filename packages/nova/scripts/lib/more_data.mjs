@@ -14,8 +14,9 @@ import { makeDataFolder } from './rust_switch.mjs';
 const FOOD = 0x0001, MINING_SCOOP = 31;
 const byId = (list, id) => list.find(def => def.id === id);
 
-/** In `dir`; what it answers is for NOVA_DATA_PATH. */
-export async function makeMoreData(dir) {
+/** In `dir`, with what `also` changes of the universe besides; what it answers
+ * is for NOVA_DATA_PATH. */
+export async function makeMoreData(dir, also) {
     await makeDataFolder(dir);
     const before = new Map(buildSyntheticResources().map(r => [`${r.type} ${r.id}`, Buffer.from(r.data)]));
     // (Ones that fight shoot their missiles off, and the hulks to pieces.)
@@ -29,6 +30,7 @@ export async function makeMoreData(dir) {
     warden.shield = 12000;
     warden.outfits = [{ id: OUTF.shieldCapacitor, count: 2 }, { id: OUTF.launcher, count: 1 },
         { id: OUTF.missileAmmo, count: 1 }, { id: OUTF.cargoPod, count: 1 }];
+    also?.();
     const resources = buildSyntheticResources();
     const rock = new DataView(Uint8Array.from(resources.find(r => r.type === 'r\u00f6id' && r.id === ROID.shoal).data).buffer);
     rock.setInt16(4, 0); // Yield: food,

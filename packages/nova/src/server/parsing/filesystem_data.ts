@@ -122,6 +122,13 @@ class FilesystemData implements GameDataInterface {
             Nebula: this.getFunction<NebulaData>(Paths.Nebula),
             Dialog: this.getFunction<DialogData>(Paths.Dialog),
             TitleScreen: this.getFunction<TitleScreenData>(Paths.TitleScreen),
+            // Only plug-ins have models.
+            Model: new Gettable(async id => {
+                throw new NovaIDNotFoundError(`No Model object file for id ${id}`);
+            }),
+            ModelFile: new Gettable(async id => {
+                throw new NovaIDNotFoundError(`No ModelFile object file for id ${id}`);
+            }),
         }
         this.ids = this.buildIDs();
     }
@@ -205,6 +212,8 @@ class FilesystemData implements GameDataInterface {
             Nebula: await this.buildIDsForPath(Paths.Nebula),
             Dialog: await this.buildIDsForPath(Paths.Dialog),
             TitleScreen: await this.buildIDsForPath(Paths.TitleScreen),
+            Model: [],
+            ModelFile: [],
         }
     }
 
