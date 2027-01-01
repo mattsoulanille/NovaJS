@@ -89,6 +89,12 @@ export class PlayerPersistence {
      */
     private deathHold: { world: World, holding: () => boolean } | undefined;
     private saveTriggersInstalled = false;
+    /**
+     * Puts what the live system's entry already stepped into its display
+     * world, now instead of on the next ticker frame
+     * (FramePump.takeUpArrival). Set by the session while it runs.
+     */
+    arrivalTaker: (() => void) | undefined;
 
     constructor(private readonly state: ClientStateSlot,
         private readonly fleet: FleetLedger,
@@ -191,6 +197,21 @@ export class PlayerPersistence {
     }
 
     /**
+     * A system is published one ticker frame before its display world is
+     * given the frames that bring the player's ship in. A save in between
+     * (the page closing right at an arrival cannot wait for a frame) takes
+     * them up first, or it would find no ship and leave the save from
+     * before the journey standing (#523).
+     */
+    takeUpArrival(): void {
+        try {
+            this.arrivalTaker?.();
+        } catch (e) {
+            console.warn('Failed to take up an arrival before a save:', e);
+        }
+    }
+
+    /**
      * Serializes the local player's current state to the client storage. No-op
      * with nothing to persist. In flight, also notices state changes the
      * SIMULATION made since the last checkpoint — a capture, a mission
@@ -204,6 +225,8 @@ export class PlayerPersistence {
      * periodic and pagehide saves cannot replace it either.
      */
     saveNow(): boolean {
+        // (First: its frames can bring the ship's death, which holds saves.)
+        this.takeUpArrival();
         if (this.savesHeld()) {
             return false;
         }

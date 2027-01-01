@@ -9,7 +9,7 @@ import { ExitKeyEvent, GameExitHost, makeGameExit } from './game_exit.js';
  * client_state.ts beginTeardown does.
  */
 function harness() {
-    let state: 'inSpace' | 'tearingDown' | 'title' = 'inSpace';
+    let state: 'inSpace' | 'tearingDown' | 'title' | 'desynced' = 'inSpace';
     let killPending = false;
     let uiOwnsEscape = false;
     /** Resolved to let the teardowns' first await settle. */
@@ -24,6 +24,7 @@ function harness() {
         killCancels: 0,
     };
     let failNextTeardown = false;
+    let shipToSave = async () => { };
     const makeTeardown = () => async () => {
         log.teardownsStarted++;
         await gate;
@@ -45,6 +46,7 @@ function harness() {
     const host: GameExitHost = {
         exitAllowed: () => state === 'inSpace',
         teardown: () => teardown,
+        shipToSave: () => shipToSave(),
         clearTeardown: () => { teardown = undefined; },
         showTitle: () => { log.titlesShown++; },
         playerKillPending: () => killPending,
@@ -85,6 +87,14 @@ function harness() {
         hasTeardown: () => teardown !== undefined,
         setKillPending: (pending: boolean) => { killPending = pending; },
         setUiOwnsEscape: (owns: boolean) => { uiOwnsEscape = owns; },
+        /** Holds the next exit for its ship; returns what lets it go. */
+        holdForShip: () => {
+            let come!: () => void;
+            const ship = new Promise<void>(resolve => come = resolve);
+            shipToSave = () => ship;
+            return come;
+        },
+        loseSync: () => { state = 'desynced'; },
         failNextTeardown: () => { failNextTeardown = true; },
     };
 }
@@ -255,4 +265,53 @@ describe('leaving the game for the title (#343)', () => {
         expect(none.log.killed).toEqual([]);
         expect(none.log.titlesShown).toBe(1);
     });
+
+    // An Escape in the moment of an arrival (#523).
+    it('is kept while the ship it is to save is on its way, and is one exit '
+        + 'however often it is pressed', async () => {
+        const h = harness();
+        const come = h.holdForShip();
+        expect(h.press()).toBeTrue();
+        await h.settle();
+        expect(h.press()).toBeTrue();
+        await h.settle();
+        expect(h.log.teardownsStarted).toBe(0);
+        expect(h.log.titlesShown).toBe(0);
+        come();
+        h.release();
+        await h.settle();
+        expect(h.log.teardownsStarted).toBe(1);
+        expect(h.log.titlesShown).toBe(1);
+        expect(h.state()).toBe('title');
+    });
+
+    it('gives way to the lost-sync dialog when sync goes while it waits, '
+        + 'and leaves the session to it', async () => {
+        const h = harness();
+        const come = h.holdForShip();
+        h.press();
+        await h.settle();
+        h.loseSync();
+        come();
+        h.release();
+        await h.settle();
+        expect(h.log.teardownsStarted).toBe(0);
+        expect(h.log.titlesShown).toBe(0);
+        expect(h.hasTeardown()).toBeTrue();
+    });
+
+    it('becomes the death\'s exit when the game ends while it waits',
+        async () => {
+            const h = harness();
+            const come = h.holdForShip();
+            h.press();
+            await h.settle();
+            void h.exit.exitKilled();
+            come();
+            h.release();
+            await h.settle();
+            expect(h.log.teardownsStarted).toBe(1);
+            expect(h.log.killed).toEqual(['Ace']);
+            expect(h.log.titlesShown).toBe(1);
+        });
 });

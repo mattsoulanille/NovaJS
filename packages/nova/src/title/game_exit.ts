@@ -26,6 +26,11 @@ export interface GameExitHost {
      * (and while an entry is still in flight and owns the session).
      */
     teardown(): (() => Promise<void>) | undefined;
+    /**
+     * Resolves once the player's ship is there to be saved, or will not
+     * come (client/ship_arrival.ts). Bounded; never rejects.
+     */
+    shipToSave(): Promise<void>;
     /** The session is gone: forget its teardown. */
     clearTeardown(): void;
     showTitle(): void;
@@ -76,8 +81,19 @@ export function makeGameExit(host: GameExitHost): GameExit {
      */
     let killedPilot: string | undefined;
 
-    const exit = (teardown: () => Promise<void>): Promise<void> => {
+    const exit = (teardown: () => Promise<void>,
+        waitForShip: boolean): Promise<void> => {
         exiting ??= (async () => {
+            if (waitForShip) {
+                await host.shipToSave();
+                // The game went on meanwhile. What refuses an Escape at its
+                // press refuses it now: sync was lost, say, and the dialog
+                // over the frozen picture is the way on. (A death that
+                // ended the game meanwhile leaves whatever the state.)
+                if (killedPilot === undefined && !host.exitAllowed()) {
+                    return;
+                }
+            }
             try {
                 await teardown();
             } catch (e) {
@@ -108,7 +124,9 @@ export function makeGameExit(host: GameExitHost): GameExit {
         if (!host.exitAllowed() || teardown === undefined) {
             return;
         }
-        return exit(teardown);
+        // An Escape in the moment of an arrival is kept, and waits for the
+        // ship it is to save (#523).
+        return exit(teardown, true);
     };
 
     const exitKilled = async (): Promise<void> => {
@@ -118,7 +136,7 @@ export function makeGameExit(host: GameExitHost): GameExit {
             return;
         }
         killedPilot ??= host.pilotName();
-        return exit(teardown);
+        return exit(teardown, false);
     };
 
     // Escape returns to the title, but ONLY while actually flying: a

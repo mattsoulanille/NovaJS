@@ -23,6 +23,7 @@ import {
     openRollback, openTitleDialog, TitleDialog,
 } from '../client/client_state.js';
 import { displayPlayerJumping } from '../client/frame_pump.js';
+import { waitForPlayerShip } from '../client/ship_arrival.js';
 import {
     isLegalRecordsUnavailableError, LEGAL_RECORDS_UNAVAILABLE_NOTICE,
 } from '../client/player_start.js';
@@ -718,6 +719,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         exitAllowed: () => exitAllowed(state.state),
         teardown: () => teardownGame,
         clearTeardown: () => { teardownGame = undefined; },
+        shipToSave: () => waitForPlayerShip(runtime),
         showTitle,
         playerKillPending,
         cancelPlayerKill,

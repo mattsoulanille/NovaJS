@@ -630,6 +630,7 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     });
     const wire: WorldWiring = wireWorld(runtime, pump, lostTransfers);
     pump.lostTransfers = lostTransfers;
+    saves.arrivalTaker = () => pump.takeUpArrival();
     // A reconnect's re-entry takes the fleet out of the room and puts it
     // back: not a lost transfer, and the watch holds off around it.
     const connectionChanged = () =>
@@ -1029,6 +1030,19 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     // this session set up, so the player can be dropped back on the title
     // screen and re-enter cleanly.
     return async function teardownGame() {
+        // Save the game as it is on the screen, before anything is ended or
+        // awaited: the frame in flight below can still take the ship out of
+        // the world (a wormhole entered in that very frame), and the
+        // transition that would follow it is refused from here on. The save
+        // further down then finds no ship, and this one stands (#523).
+        const save = () => {
+            try {
+                saves.saveNow();
+            } catch (e) {
+                console.warn('Failed to save on exit to title:', e);
+            }
+        };
+        save();
         // END THE SESSION GENERATION FIRST (issue #30): every transition
         // still in flight — a jump on its white screen, a gate pick
         // building its destination — is invalidated at once and bails at
@@ -1060,11 +1074,8 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         await transitionsSettled;
         // Persist: a pure read of the display world, still intact. (A
         // no-op after a game-ending death: PlayerPersistence.endGame.)
-        try {
-            saves.saveNow();
-        } catch (e) {
-            console.warn('Failed to save on exit to title:', e);
-        }
+        save();
+        saves.arrivalTaker = undefined;
         // Tear down the system room + bridge + display world. Leaving the
         // room is what removes this player's ship (and everything else it
         // owns) for every other peer: the server authors a removePeer
@@ -1111,6 +1122,7 @@ async function abandonEntry(runtime: ClientRuntime,
         }
     }
     sessionDisposers.length = 0;
+    runtime.saves.arrivalTaker = undefined;
     await runtime.transitions.end();
     runtime.fleet.reset();
     runtime.autopilot?.reset();
