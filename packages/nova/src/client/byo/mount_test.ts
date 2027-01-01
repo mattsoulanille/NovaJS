@@ -213,6 +213,24 @@ describe('mounting a scenario', () => {
         expect(mount.entries.some(e => /notes/.test(e.path))).toBeFalse();
     });
 
+    it('caches under another key when the 3D models change', async () => {
+        const keyWith = async (models: Tree | undefined) => {
+            const { cacheKey, fingerprint } = await fingerprintScenario(
+                await listScenario('Test', layout(models && { 'Pack': { 'models': models } })));
+            return { cacheKey, fingerprint: fingerprint.fingerprint };
+        };
+        const none = await keyWith(undefined);
+        expect(none.cacheKey).toBe(none.fingerprint);
+        const one = await keyWith({ '1000.glb': { bytes: 'a model', mtime: 5 } });
+        const newer = await keyWith({ '1000.glb': { bytes: 'a model', mtime: 6 } });
+        const two = await keyWith({
+            '1000.glb': { bytes: 'a model', mtime: 5 }, '1001.glb': { bytes: 'a model', mtime: 5 },
+        });
+        expect(new Set([none, one, newer, two].map(k => k.cacheKey)).size).toBe(4);
+        expect(new Set([none, one, newer, two].map(k => k.fingerprint)).size).toBe(1);
+        expect(await keyWith({ '1000.glb': { bytes: 'a model', mtime: 5 } })).toEqual(one);
+    });
+
     it('reads nothing for an unchanged folder, the same fingerprint', async () => {
         const cold = await fingerprintScenario(await listScenario('Test', layout()));
         SlowBlob.reads = 0;
