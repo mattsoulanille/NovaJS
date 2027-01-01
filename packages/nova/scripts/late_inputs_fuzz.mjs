@@ -1682,7 +1682,8 @@ async function runMixed(scenario, opts, measured) {
     const alone = measured?.alone ?? (quits ? await runScenario(mixedRooms.withCuts(scenario, like.stats.cuts ?? []), { ...opts, plant: undefined, as: 'alone' }) : like);
     const mixed = await runScenario(scenario, { ...opts, as: 'mixed' });
     const standard = [...new Map([...alone.failures, ...like.failures].map(f => [f.kind, f])).values()];
-    const known = new Set(standard.map(({ kind }) => kind));
+    // (A run that broke off or never began says nothing of the engines, and proves nothing.)
+    const known = new Set(standard.map(({ kind }) => kind).filter(kind => !/Threw$|^never|^joinFailed$/.test(kind)));
     const failures = mixed.failures.filter(({ kind }) => !known.has(kind));
     const fail = (kind, detail) => {
         if (!failures.some(f => f.kind === kind)) { failures.push({ kind, detail: String(detail).slice(0, 600) }); }
@@ -1691,6 +1692,12 @@ async function runMixed(scenario, opts, measured) {
         const run = ({ logs, stats }) => ({ logs, played: stats.played });
         mixedRooms.compareRuns(run(like), run(mixed), fail);
         mixed.stats.others = mixedRooms.othersResyncs(run(alone), run(mixed), mixed.stats.cuts);
+    }
+    if (!mixed.stats.played?.length || !mixed.stats.moments['checkpoints compared']) {
+        fail('nothingPlayed', `${mixed.stats.played?.length ?? 0} stays, no checkpoint compared`);
+    }
+    for (const { kind, detail } of standard) {
+        if (!known.has(kind)) { fail(kind, detail); }
     }
     return { ...mixed, failures, standard, measured: { like, alone } };
 }

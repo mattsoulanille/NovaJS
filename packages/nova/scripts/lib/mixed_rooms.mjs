@@ -29,7 +29,8 @@
  *
  * What is left out:
  *   - Anything that TypeScript alone fails at (`standard`) is no failure of the mixed
- *     room, by its kind: it is told, and the comparison with `like` still holds.
+ *     room, by its kind: it is told, and the comparison with `like` still holds. (But
+ *     one in which a run breaks off, or in which nothing was played, has failed.)
  *   - What only the display gets (frames, events, sounds): core_comparison.ts and
  *     rust/bench/bridge compare that. Here only what the host counts of it.
  *   - `settled` as the call to give up at; a host and a worker with messages between
@@ -54,7 +55,7 @@ export const SYSTEMS = ['nova:128', 'nova:129'];
 export const POINT = {
     checkpointDiffers: 1, worldDiffers: 1, archiveHash: 1, desyncCount: 1, relayDesync: 1, tooFewCheckpoints: 1,
     logDiffers: 2, hostDiffers: 2, toldDiffers: 2, unforcedRefusal: 2, enginesDiffer: 2, shipLost: 2, notOnce: 2,
-    resyncFailed: 2, cannotPark: 2, neverReady: 2, stepThrew: 2, provisionalLeft: 2,
+    nothingPlayed: 2, resyncFailed: 2, cannotPark: 2, neverReady: 2, stepThrew: 2, provisionalLeft: 2,
     refusalSwallowed: 3, giveUpCost: 3, notOnTypeScript: 3,
 };
 
