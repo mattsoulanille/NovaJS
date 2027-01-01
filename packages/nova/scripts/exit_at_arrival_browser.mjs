@@ -196,7 +196,10 @@ function armCase({ name, lateMs, from }) {
     if (name === 'wormhole-enter') {
         proto.stepAndSnapshot = async function (...args) {
             const result = await stepAndSnapshot.apply(this, args);
-            if (JSON.stringify(result.frame.events).includes('GateTransitEvent')) {
+            // (This ship's: the other cases' pilots go through it too.)
+            const gone = JSON.stringify(result.frame.events);
+            if (gone.includes('GateTransitEvent')
+                && gone.includes(window.__myUuid)) {
                 press();
             }
             return result;
