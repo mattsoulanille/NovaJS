@@ -6,6 +6,7 @@ import { firstValueFrom, Observable, Subject } from 'rxjs';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_data.js';
 import { ControlEvent, displayName } from '../nova_plugin/core/index.js';
+import { fitWhenLoaded } from './fit_when_loaded.js';
 import { Button } from './button.js';
 import { ButtonLabel } from './button_labels.js';
 import { destroyChildren } from './destroy_children.js';
@@ -481,17 +482,12 @@ export class ShipInfoDialog {
             pict.position.set(SHIP_INFO_PICT_AREA.x, SHIP_INFO_PICT_AREA.y);
             // 1:1 in the well for stock art; scaled down to fit, never
             // up, and centred for anything else.
-            const fit = () => {
-                if (!pict.texture.valid) {
-                    return;
-                }
+            fitWhenLoaded(pict, () => {
                 const place = shipInfoPictPlacement(
                     pict.texture.width, pict.texture.height);
                 pict.position.set(place.x, place.y);
                 pict.scale.set(place.scale);
-            };
-            fit();
-            pict.texture.baseTexture.once('loaded', fit);
+            });
             this.pictContainer.addChild(pict);
         }
 
