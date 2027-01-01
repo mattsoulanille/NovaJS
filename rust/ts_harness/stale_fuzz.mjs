@@ -4,7 +4,8 @@
 // Random calls: ticks, snapshots, logs that gain and lose records in the past, the present (also between a tick's inputs and its step) and the
 // future, `restore` and `forget_unused` of any snapshot. Each must be taken or refused as sim_wasm's header says, and a
 // state that is taken must be that of a new room with the log as it is now. (Beyond what was freed at: no log is changed there,
-// as no relay may.) A room that has no good snapshot left begins again.
+// as no relay may.) A room that has no good snapshot left begins again. So does one that drops what TypeScript takes for the one reason that hangs on
+// who was here before, in logs that are gone (outfits::bring): a new room may have room for it. There a client goes on in TypeScript (`apply_as_ts`).
 import { command, draws, each, recorded } from './late_room.mjs';
 
 const RING = 16, run = command({ ops: 300, ticks: 120 }), { ops, seed } = run.opts;
@@ -13,7 +14,7 @@ await each(run, async dir => {
     const { records, ticks, engine } = recorded(run.wasm, dir), rand = draws(seed * 9973 + 5);
     const end = Math.min(Math.max(run.opts.ticks, records[0]?.tick + 60 || 0), ticks), free = records.map((_, i) => i).filter(i => records[i].tick < end);
     if (!free.length) return `STALE FUZZ OK: ${dir} has no record that a log could lose`;
-    const int = n => Math.floor(rand() * n), calls = [], count = { logs: 0, restored: 0, refused: 0, freed: 0, rooms: 0 };
+    const int = n => Math.floor(rand() * n), calls = [], count = { logs: 0, restored: 0, refused: 0, freed: 0, rooms: 0, full: 0 };
     const wrong = what => { throw new Error(`${what}\n  the last calls: ${calls.slice(-40).join(' ')}`); };
     /** `call` of the slot; whether it was taken. */
     const taken = (b, call, k) => {
@@ -67,9 +68,10 @@ await each(run, async dir => {
             }
             // (Half of a tick, another log, the rest: the tick is made of what no log has.)
             let first;
-            b.tick(now, () => { if (rand() < 0.1) first = change(1) ?? change(6); });
+            const became = b.tick(now, () => { if (rand() < 0.1) first = change(1) ?? change(6); });
             stale ||= first <= now;
             calls.push(`tick(${now++})`);
+            if (/ that weapons make of themselves","alone":true/.test(became)) { count.full++; await begin(); break; }
         } else if (what < 0.7) {
             stale ||= change(rand() < 0.7 ? 6 : Infinity) < now;
         } else if (what < 0.92) {
@@ -91,5 +93,5 @@ await each(run, async dir => {
         }
     }
     if (!count.restored || !count.freed || !count.refused) wrong(`too few of something: ${JSON.stringify(count)}`);
-    return `STALE FUZZ OK: ${dir}, seed ${seed}: ${count.logs} logs, ${count.restored} restored as the log has it, ${count.freed} freed at, ${count.refused} refused, ${count.rooms} rooms`;
+    return `STALE FUZZ OK: ${dir}, seed ${seed}: ${count.logs} logs, ${count.restored} restored as the log has it, ${count.freed} freed at, ${count.refused} refused, ${count.rooms} rooms${count.full ? `, ${count.full} full of outfits` : ''}`;
 });
