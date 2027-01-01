@@ -25,6 +25,7 @@ import { OutfitsState } from "../nova_plugin/ship/index.js";
 import {
     StellarBribes, stellarClearanceWith,
 } from "../nova_plugin/travel/index.js";
+import { destroyChildren } from "./destroy_children.js";
 import { FindDialog } from "./find_dialog.js";
 import { Menu } from "./menu.js";
 import { MenuControls } from "./menu_controls.js";
@@ -651,7 +652,7 @@ export class Starmap extends Menu<string[] /* route list of systems */> {
         // Cleared BEFORE the lines are computed (renderPropertyLines clears
         // again, harmlessly): a lookup that throws part-way must leave the
         // column blank, not the previous system's lines, as it always has.
-        this.propContainer.removeChildren();
+        destroyChildren(this.propContainer);
         const isCurrent = systemId === this.systemId;
         const { lines, ports, hazards } = systemProperties(
             this.allSystems?.find(s => s.id === systemId),

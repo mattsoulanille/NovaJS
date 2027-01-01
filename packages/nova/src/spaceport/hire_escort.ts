@@ -16,6 +16,7 @@ import { OutfitsStateComponent, ShipComponent } from '../nova_plugin/ship/index.
 import { PendingEscortsComponent } from './pending_escorts.js';
 import { Button } from './button.js';
 import { ButtonLabel } from './button_labels.js';
+import { destroyChildren } from './destroy_children.js';
 import { HIRE } from './dialog_layout.js';
 import { ItemGrid, ItemTile } from './item_grid.js';
 import { ScrollArrow } from './scroll_arrow.js';
@@ -567,7 +568,10 @@ export class HireEscortDialog {
             return 'empty';
         }
 
-        this.gridContainer.removeChildren();
+        // The last opening's grid goes with its tiles and their caption
+        // textures, as the hangar's does (HangarDialog.refresh).
+        this.itemGrid?.activeTile.complete();
+        destroyChildren(this.gridContainer);
         this.itemGrid = new ItemGrid(this.displayAssets, pool);
         this.gridContainer.addChild(this.itemGrid.container);
         this.itemGrid.activeTile.subscribe(this.setShipSelected.bind(this));

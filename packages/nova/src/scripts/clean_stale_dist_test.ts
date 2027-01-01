@@ -261,6 +261,9 @@ describe('clean_stale_dist', () => {
         const files: Record<string, string> = {};
         for (let i = 0; i < 400; i++) {
             files[`src/stale_${i}.js`] = 'stale';
+            // Many small folders: one is removed by another cleaner
+            // between being listed and being opened.
+            files[`src/gone_${i}/deep/stale.js`] = 'stale';
         }
         makeTree(dist, files);
 
@@ -282,6 +285,7 @@ describe('clean_stale_dist', () => {
         const codes = await Promise.all(runs);
         expect(codes).toEqual([0, 0, 0]);
         expect(fs.existsSync(path.join(dist, 'src/stale_0.js'))).toBeFalse();
+        expect(fs.existsSync(path.join(dist, 'src/gone_0'))).toBeFalse();
     });
 
     it('removes nothing on a second run', () => {

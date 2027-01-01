@@ -8,6 +8,7 @@ import { SimulationGameDataInterface } from '../client/gamedata/simulation_game_
 import { ControlEvent, displayName } from '../nova_plugin/core/index.js';
 import { Button } from './button.js';
 import { ButtonLabel } from './button_labels.js';
+import { destroyChildren } from './destroy_children.js';
 import { MenuControls } from './menu_controls.js';
 
 // The ship-info dialog composes onto the "Ship description + pict" frame
@@ -460,7 +461,7 @@ export class ShipInfoDialog {
     async show(ship: ShipData,
         picture: string | null = ship.infoPict): Promise<void> {
         this.pictContainer.removeChildren();
-        this.content.removeChildren();
+        destroyChildren(this.content);
         const compact = usesCompactShipInfo(picture);
         this.picture.root.visible = !compact;
         this.compact.root.visible = compact;
