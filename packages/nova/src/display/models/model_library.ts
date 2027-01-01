@@ -165,6 +165,15 @@ export class ModelLibrary {
         this.contentVersion++;
     }
 
+    /** Gives a model up for good, as one that did not load: its sprites are
+     * drawn. A draw that throws must not take the rest of the frame with it. */
+    fail(source: ModelSource, error: unknown) {
+        source.loaded = undefined;
+        source.loading = true;
+        this.contentVersion++;
+        console.warn(`The 3D model for ${source.id} is no longer drawn:`, error);
+    }
+
     /** Whether a model's pictures are kept and shared: it does not turn, and
      * has few poses. */
     keeps(model: LoadedModel): boolean {
@@ -243,11 +252,16 @@ export class ModelLibrary {
             const count = frames === 'headings' ? SHOT_HEADINGS
                 : frames === 'loop'
                     ? Math.min(MAX_SHOT_STEPS, 2 * sheetFrames) : 1;
-            source.shotFrames = this.drawShot(model,
-                Array.from({ length: count }, (_, i): ModelPose => ({
-                    heading: frames === 'headings' ? 2 * Math.PI * i / count : 0,
-                    bank: 0, phase: frames === 'loop' ? i / count : 0,
-                })));
+            try {
+                source.shotFrames = this.drawShot(model,
+                    Array.from({ length: count }, (_, i): ModelPose => ({
+                        heading: frames === 'headings' ? 2 * Math.PI * i / count : 0,
+                        bank: 0, phase: frames === 'loop' ? i / count : 0,
+                    })));
+            } catch (e) {
+                this.fail(source, e);
+                return undefined;
+            }
         }
         return source.shotFrames;
     }

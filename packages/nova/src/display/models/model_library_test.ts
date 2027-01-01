@@ -15,6 +15,8 @@ interface Rig {
     source: ModelSource;
     /** Every picture asked of the renderer. */
     jobs: ModelJob[];
+    /** From now on the renderer throws. */
+    fail(): void;
 }
 
 /** A library with one model, `reach` pixels from its centre to its edge,
@@ -23,6 +25,7 @@ async function makeLibrary(reach: number, more: Partial<ModelData> = {},
     fixed = false, resolution = 1): Promise<Rig> {
     const data: ModelData = { ...getDefaultModelData(), id: SHEET, ...more };
     const jobs: ModelJob[] = [];
+    let broken = false;
     const renderer = {
         view: {}, resolution, CONTEXT_UID: 1,
         texture: {
@@ -37,6 +40,9 @@ async function makeLibrary(reach: number, more: Partial<ModelData> = {},
             layers: { present: new Set(data.layers) },
         } as unknown as LoadedModel),
         draw: (_model: LoadedModel, _scale: number, more: Iterable<ModelJob>) => {
+            if (broken) {
+                throw new Error("injected");
+            }
             jobs.push(...more);
         },
     } as unknown as ModelRenderer;
@@ -50,7 +56,7 @@ async function makeLibrary(reach: number, more: Partial<ModelData> = {},
     while (!source.loaded) {
         await new Promise(resolve => setTimeout(resolve, 0));
     }
-    return { library, source, jobs };
+    return { library, source, jobs, fail: () => { broken = true; } };
 }
 
 /** A graphic whose sheets are 1-pixel frames, three sets of 36. */
@@ -234,6 +240,34 @@ describe("3D models on a graphic", () => {
             library.beginFrame();
             drawAll(1);
             expect(jobs.length).toBe(152); // Too far to turn it.
+        });
+
+    it("draws the sprites of a model that fails as it is drawn, and never throws",
+        async () => {
+            const warn = spyOn(console, "warn");
+            const { library, source, fail } = await makeLibrary(20, { layers: ["thrust"] });
+            const ships = [makeGraphic("glowImage", "altImage"), makeGraphic()];
+            for (const ship of ships) {
+                ship.setModel(library, source, false);
+                ship.model!.draw(ship);
+                expect(isPicture(spriteOf(ship))).toBeTrue();
+            }
+            fail();
+            for (let i = 1; i < 4; i++) {
+                for (const ship of ships) {
+                    ship.rotation = i;
+                    expect(() => ship.model!.draw(ship)).not.toThrow();
+                    expect(isPicture(spriteOf(ship))).toBeFalse();
+                }
+            }
+            expect(spriteOf(ships[0]!, "altImage").renderable).toBeTrue();
+            expect(library.stats().own).toBe(0);
+            expect(library.stats().megabytes).toBe(0);
+            expect(warn).toHaveBeenCalledTimes(1);
+
+            const shot = await makeLibrary(8);
+            shot.fail();
+            expect(shot.library.shotFrames(shot.source, false, 36)).toBeUndefined();
         });
 
     it("gives a shot its headings, or the steps of its spin", async () => {

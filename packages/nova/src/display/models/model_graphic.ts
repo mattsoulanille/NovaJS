@@ -71,7 +71,7 @@ class PartView {
         }
         const { texture, pose: drawn } = this.picture!;
         this.sprite.cover(texture,
-            rotation + signedAngle(pose.heading - drawn.heading));
+            rotation + signedAngle(pose.heading - drawn.heading), drawn);
     }
 
     hide() {
@@ -114,6 +114,16 @@ export class ModelGraphic {
             this.hide();
             return;
         }
+        try {
+            this.drawModel(model, state);
+        } catch (e) {
+            library.fail(this.source, e);
+            this.hide();
+        }
+    }
+
+    private drawModel(model: LoadedModel, state: ModelGraphicState) {
+        const { library } = this;
         const hull = this.hull ??= this.attach(model);
         const { frames } = model.data;
         const turns = frames === 'headings';
