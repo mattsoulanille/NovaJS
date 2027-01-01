@@ -430,7 +430,7 @@ export class NovaParse implements GameDataInterface {
             Dialog: this.buildIDsForResource(idSpace.DITL),
             // The main menu, keyed by the cölr it is laid out from.
             TitleScreen: this.buildIDsForResource(idSpace.cölr),
-            // Not Nova resources: files beside a plug-in's (plugin_models.ts).
+            // The 3D models that came with plug-ins (plugin_models.ts).
             Model: (await this.models).ids,
             ModelFile: (await this.models).ids,
         }
