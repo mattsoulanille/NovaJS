@@ -1,6 +1,7 @@
 import 'jasmine';
 import { Subject } from 'rxjs';
 import { ControlEvent } from '../nova_plugin/core/index.js';
+import { overrideEnhancements } from '../enhancements.js';
 import { isTextEntryActive } from '../input_focus.js';
 import {
     AlertPromptDialog, editPromptField, insertIntoField, PromptField,
@@ -95,15 +96,32 @@ describe('the ship name prompt', () => {
                 - SHIP_NAME_PROMPT_LAYOUT.buttonWidth).toBe(12);
         });
 
-    it('accepts an empty name as a blank one, and keeps 31 of the 64 '
-        + 'characters the field takes (wave 16, findings 3 and 5)', () => {
-        expect(confirmedShipName('')).toBe('');
-        expect(confirmedShipName('  \t')).toBe('');
-        expect(confirmedShipName(' Rocinante ')).toBe('Rocinante');
+    it('gives an emptied field the prefilled name (Matthew 2026-12-29), or '
+        + 'with enhNoBlankShipName off a blank one (wave 16, finding 3)',
+        () => {
+            for (const emptied of ['', '  \t']) {
+                expect(confirmedShipName(emptied, 'Shuttle 552'))
+                    .toBe('Shuttle 552');
+            }
+            overrideEnhancements({ enhNoBlankShipName: false });
+            try {
+                for (const emptied of ['', '  \t']) {
+                    expect(confirmedShipName(emptied, 'Shuttle 552'))
+                        .toBe('');
+                }
+            } finally {
+                overrideEnhancements({});
+            }
+        });
+
+    it('keeps 31 of the 64 characters the field takes (wave 16, '
+        + 'finding 5)', () => {
+        expect(confirmedShipName(' Rocinante ', 'Shuttle 552'))
+            .toBe('Rocinante');
         const typed = 'A123456789B123456789C123456789D123456789'
             + 'E123456789F123456789G123';
         expect(typed.length).toBe(SHIP_NAME_FIELD_LENGTH);
-        expect(confirmedShipName(typed))
+        expect(confirmedShipName(typed, 'Shuttle 552'))
             .toBe('A123456789B123456789C123456789D');
     });
 
@@ -238,6 +256,14 @@ describe('the captured ship rename prompt', () => {
         expect(await answer).toBeUndefined();
         expect(prompt.alert.shown).toBeFalse();
         expect(MenuControls.focused).toBeUndefined();
+    });
+
+    it('gives an emptied field the prefilled name', async () => {
+        const prompt = new CapturedShipNamePrompt(new Subject<ControlEvent>());
+        const answer = prompt.ask('Kit Prize Hull', undefined, () => 0.5);
+        prompt.alert.type('');
+        prompt.alert.confirm();
+        expect(await answer).toBe('Kit Prize Hull 550');
     });
 
     it('cleans and cuts a name as the shipyard\'s prompt does', async () => {

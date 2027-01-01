@@ -746,9 +746,9 @@ export interface OpenedPilot {
  * Starts nothing: the title stays on its menu showing the pilot. Undefined
  * (nothing changed) for an unknown id.
  */
-export function openPilot(id: string,
+export async function openPilot(id: string,
     options: { readonly atLastDeparture: boolean },
-    storage?: PrefsStorage, at?: number): OpenedPilot | undefined {
+    storage?: PrefsStorage, at?: number): Promise<OpenedPilot | undefined> {
     const pilot = selectPilot(id, storage);
     if (!pilot) {
         return undefined;
@@ -761,7 +761,7 @@ export function openPilot(id: string,
     }
     return {
         pilot,
-        departure: rewindToLastDeparture(pilot.saveKey, storage, at),
+        departure: await rewindToLastDeparture(pilot.saveKey, storage, at),
     };
 }
 

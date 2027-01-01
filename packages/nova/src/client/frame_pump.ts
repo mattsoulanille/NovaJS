@@ -56,6 +56,7 @@ import { dockedShip, liveSystem, LiveSystem } from './client_state.js';
 import { runDockingFrame } from './docking.js';
 import { FrameBacklog } from './frame_backlog.js';
 import type { LostTransferWatch } from './lost_transfer.js';
+import { HeldFleetRoom } from './held_fleet_room.js';
 import {
     flushCarriedJumpEscorts, flushLandedEscorts,
 } from './fleet_ledger.js';
@@ -438,6 +439,7 @@ export class FramePump {
      * whether one has gone unexplained for long enough to act on.
      */
     lostTransfers: LostTransferWatch | undefined;
+    private readonly heldFleetRoom = new HeldFleetRoom();
     /** The display's predictor for the local player's own ship. */
     readonly turnPredictor = new LocalTurnPredictor(SIMULATION_STEP_MS);
     /** The step request each frame in the backlog answers, for it. */
@@ -932,6 +934,7 @@ export class FramePump {
         // filters.
         const localPlayer = displayPlayerShipEntry(displayWorld)?.[1]
             ?? dockedShip(runtime.state.state)?.uuid;
+        this.heldFleetRoom.beforeFrame(displayWorld);
         applySimulationFrame(frame, serializer, displayWorld, {
             emitEvents: true,
             onRemove: (uuid, entity) => {
@@ -943,6 +946,8 @@ export class FramePump {
                     serializer, clock.pumpFrameMs);
             },
         });
+        this.heldFleetRoom.afterFrame(displayWorld, frame.timeline,
+            runtime.state.state, runtime.fleet);
         this.lostTransfers?.endFrame();
         // For the local player's turn prediction: is the simulation
         // steering the ship by the keys it was told (and not taking the

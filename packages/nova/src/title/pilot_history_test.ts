@@ -5,12 +5,13 @@ import {
 import { cloneJson, jsonEqual, JsonValue } from './json_patch.js';
 import {
     appendCheckpoint, CheckpointKindCodec, checkpointState, decodeHistory,
-    decodeHistoryDetailed, enforceCaps, FIRST_PILOT_HISTORY_VERSION,
+    decodeHistoryDetailed, encodeHistory, enforceCaps, FIRST_PILOT_HISTORY_VERSION,
     historyKeyFor, historyQuarantineKeyFor, isDepartureAnchor, latestState,
-    loadHistory, MAX_CHECKPOINTS, openAtDepartureDecision,
+    loadHistory, MAX_CHECKPOINTS, MAX_LOADED_ANYWAY, openAtDepartureDecision,
     PILOT_HISTORY_MIGRATIONS, PILOT_HISTORY_VERSION,
     PilotHistory, PilotHistoryCodec, recordCheckpoint, removeHistory,
-    rewindHistory, rewindPilotSave, rewindToLastDeparture, saveHistory,
+    rewindHistory, rewindPilotSave, rewindToLastDeparture, SALVAGED_LABEL,
+    saveHistory,
     squashOldest, truncateAfter,
 } from './pilot_history.js';
 
@@ -114,6 +115,89 @@ describe('pilot history', () => {
             expect(newest.data.credits).toBe(5);
         });
 
+        /** Each checkpoint's label and credits, oldest first. */
+        const rows = (history: PilotHistory) => history.checkpoints.map(
+            (c, i) => [c.label, (checkpointState(history, i) as
+                { data: { credits: number } }).data.credits]);
+        const LOADED = 'Loaded anyway without "gone"';
+
+        it('keeps "Loaded anyway" checkpoints past MAX_CHECKPOINTS, each '
+            + 'checkpoint with its own state', () => {
+                let history = build(0);
+                const anyway = new Set([3, 4, 50]);
+                const last = 2 * MAX_CHECKPOINTS;
+                for (let i = 0; i <= last; i++) {
+                    history = appendCheckpoint(history, envelopeWithCredits(i),
+                        { label: anyway.has(i) ? LOADED : `cp${i}` });
+                }
+                expect(history.checkpoints.length).toBe(MAX_CHECKPOINTS);
+                expect(history.checkpoints[0].patch).toEqual([]);
+                const first = last - (MAX_CHECKPOINTS - 3) + 1;
+                expect(rows(history)).toEqual([
+                    [LOADED, 3], [LOADED, 4], [LOADED, 50],
+                    ...Array.from({ length: MAX_CHECKPOINTS - 3 },
+                        (_, i) => [`cp${first + i}`, first + i]),
+                ]);
+            });
+
+        it('keeps only the newest MAX_LOADED_ANYWAY of them', () => {
+            let history = build(0);
+            for (let i = 0; i < MAX_LOADED_ANYWAY + 5; i++) {
+                history = appendCheckpoint(history, envelopeWithCredits(i),
+                    { label: LOADED });
+            }
+            for (let i = 0; i < MAX_CHECKPOINTS; i++) {
+                history = appendCheckpoint(history, envelopeWithCredits(1000),
+                    { label: 'later' });
+            }
+            expect(rows(history).filter(([label]) => label === LOADED)
+                .map(([, credits]) => credits))
+                .toEqual(Array.from({ length: MAX_LOADED_ANYWAY },
+                    (_, i) => i + 5));
+        });
+
+        it('folds everything else first when the size is over, and them only '
+            + 'then', () => {
+                let history = build(0);
+                for (let i = 0; i < 6; i++) {
+                    history = appendCheckpoint(history, envelopeWithCredits(i),
+                        { label: i === 1 || i === 3 ? LOADED : `cp${i}` });
+                }
+                expect(rows(squashOldest(history, 1)).map(([l]) => l))
+                    .toEqual([LOADED, 'cp2', LOADED, 'cp4', 'cp5']);
+                expect(rows(squashOldest(history, 3)))
+                    .toEqual([[LOADED, 1], [LOADED, 3], ['cp5', 5]]);
+                expect(rows(squashOldest(history, 4)))
+                    .toEqual([[LOADED, 3], ['cp5', 5]]);
+                expect(rows(enforceCaps(history, { maxBytes: 1 })))
+                    .toEqual([['cp5', 5]]);
+            });
+
+        it('keeps every kept state whole when what is folded between them '
+            + 'changed something else', () => {
+                // Each checkpoint changes a field of its own.
+                const state = (n: number) => {
+                    const envelope = envelopeWithCredits(0) as
+                        { data: Record<string, JsonValue> };
+                    for (let i = 0; i <= n; i++) {
+                        envelope.data[`field${i}`] = i;
+                    }
+                    return envelope as JsonValue;
+                };
+                let history: PilotHistory | undefined;
+                for (let i = 0; i < 9; i++) {
+                    history = appendCheckpoint(history, state(i),
+                        { label: i % 3 === 1 ? `${LOADED}${i}` : `cp${i}` });
+                }
+                for (let count = 1; count < 9; count++) {
+                    const squashed = squashOldest(history!, count);
+                    expect(squashed.checkpoints.length).toBe(9 - count);
+                    squashed.checkpoints.forEach(({ label }, i) =>
+                        expect(jsonEqual(checkpointState(squashed, i),
+                            state(Number(label.at(-1))))).toBeTrue());
+                }
+            });
+
         it('never squashes below one checkpoint', () => {
             const history = build(3);
             expect(enforceCaps(history, { maxBytes: 1 }).checkpoints.length)
@@ -174,28 +258,49 @@ describe('pilot history', () => {
             expect(jsonEqual(checkpointState(loaded, 1), SAVE_B)).toBeTrue();
         });
 
-        it('quarantines an unreadable history instead of dropping it', () => {
-            const store = new MemoryStorage();
-            store.setItem('novajs:save:history', '{not json');
-            expect(loadHistory('novajs:save', store)).toBeUndefined();
-            expect(store.getItem('novajs:save:history')).toBeNull();
-            expect(store.getItem('novajs:save:history:quarantine'))
-                .toBe('{not json');
-            expect(historyQuarantineKeyFor('novajs:save'))
-                .toBe('novajs:save:history:quarantine');
-        });
+        it('changes nothing by reading an unreadable history, and sets it '
+            + 'aside when another takes its place', () => {
+                const store = new MemoryStorage();
+                store.setItem('novajs:save:history', '{not json');
+                expect(loadHistory('novajs:save', store)).toBeUndefined();
+                expect(store.keys()).toEqual(['novajs:save:history']);
+                expect(store.getItem('novajs:save:history')).toBe('{not json');
+                recordCheckpoint('novajs:save', SAVE_A, { label: 'x' }, store);
+                expect(loadHistory('novajs:save', store)!.checkpoints
+                    .map(c => c.label)).toEqual(['x']);
+                expect(historyQuarantineKeyFor('novajs:save'))
+                    .toBe('novajs:save:history:quarantine');
+                expect(store.getItem('novajs:save:history:quarantine'))
+                    .toBe('{not json');
+            });
+
+        it('leaves an unreadable history where it is when it cannot be set '
+            + 'aside', () => {
+                const store = new MemoryStorage();
+                store.setItem('novajs:save:history', '{not json');
+                const set = store.setItem.bind(store);
+                store.setItem = (key, value) => {
+                    if (key.endsWith(':quarantine')) {
+                        throw new Error('full');
+                    }
+                    set(key, value);
+                };
+                recordCheckpoint('novajs:save', SAVE_A, { label: 'x' }, store);
+                expect(store.getItem('novajs:save:history')).toBe('{not json');
+            });
 
         it('removeHistory takes the quarantined history with it', () => {
             // Nothing else ever cleans the quarantine up, so a deleted
             // pilot would otherwise leave its unreadable bytes behind.
             const store = new MemoryStorage();
-            store.setItem(historyKeyFor('novajs:save:pilot-x'), '{not json');
-            expect(loadHistory('novajs:save:pilot-x', store)).toBeUndefined();
-            recordCheckpoint('novajs:save:pilot-x', SAVE_A, { label: 'x' }, store);
-            store.setItem(historyKeyFor('novajs:save:pilot-y'), '{not json');
-            expect(loadHistory('novajs:save:pilot-y', store)).toBeUndefined();
+            for (const pilot of ['x', 'y']) {
+                const key = `novajs:save:pilot-${pilot}`;
+                store.setItem(historyKeyFor(key), '{not json');
+                recordCheckpoint(key, SAVE_A, { label: 'x' }, store);
+            }
             removeHistory('novajs:save:pilot-x', store);
-            expect(store.keys()).toEqual([
+            expect(store.keys().sort()).toEqual([
+                historyKeyFor('novajs:save:pilot-y'),
                 historyQuarantineKeyFor('novajs:save:pilot-y'),
             ]);
         });
@@ -255,7 +360,7 @@ describe('pilot history', () => {
             });
 
         it('rewindPilotSave installs the exact earlier save and keeps '
-            + 'the pre-rewind save reachable', () => {
+            + 'the pre-rewind save reachable', async () => {
                 const store = new MemoryStorage();
                 const key = 'novajs:save:pilot-r';
                 let history: PilotHistory | undefined;
@@ -267,7 +372,7 @@ describe('pilot history', () => {
                 // The live save has moved on since the last checkpoint.
                 store.setItem(key, JSON.stringify(envelopeWithCredits(77)));
 
-                expect(rewindPilotSave(key, 1, store, 5)).toBeTrue();
+                expect(await rewindPilotSave(key, 1, store, 5)).toBeTrue();
                 const installed = JSON.parse(store.getItem(key)!);
                 expect(jsonEqual(installed, envelopeWithCredits(1))).toBeTrue();
                 const after = loadHistory(key, store)!;
@@ -277,11 +382,136 @@ describe('pilot history', () => {
                     { data: { credits: number } }).data.credits).toBe(77);
             });
 
-        it('rewindPilotSave refuses an unknown checkpoint without writing', () => {
+        it('rewindPilotSave refuses an unknown checkpoint without writing', async () => {
             const store = new MemoryStorage();
-            expect(rewindPilotSave('novajs:save:pilot-none', 0, store)).toBeFalse();
+            expect(await rewindPilotSave('novajs:save:pilot-none', 0, store)).toBeFalse();
             expect(store.keys()).toEqual([]);
         });
+    });
+
+    describe('a damaged history (issue #515)', () => {
+        const KEY = 'novajs:save:pilot-d';
+        const LOADED = 'Loaded anyway without "gone"';
+        /** loaded anyway(0), depart(1), purchase(2), depart(3). */
+        function stored(): { store: MemoryStorage, history: PilotHistory } {
+            const store = new MemoryStorage();
+            let history: PilotHistory | undefined;
+            for (const [i, [label, kind]] of ([
+                [LOADED, 'other'], ['Departed Earth', 'depart'],
+                ['Bought [a "Blaster"]}', 'purchase'],
+                ['Departed Mars', 'depart'],
+            ] as const).entries()) {
+                history = appendCheckpoint(history, envelopeWithCredits(i),
+                    { label, kind });
+            }
+            store.setItem(KEY, JSON.stringify(envelopeWithCredits(9)));
+            return { store, history: history! };
+        }
+        const labels = (store: MemoryStorage) =>
+            loadHistory(KEY, store)?.checkpoints.map(c => c.label);
+
+        const damages: [string, (history: PilotHistory) => string][] = [
+            ['cut short', history => {
+                const text = encodeHistory(history);
+                return text.slice(0, text.lastIndexOf('Departed Mars'));
+            }],
+            ['garbled in the text', history => encodeHistory(history)
+                .replace('"label":"Departed Mars"', '"label":"Depa\u0000')],
+            ['with a checkpoint of the wrong shape', history =>
+                encodeHistory(history).replace('"Departed Mars"', '7')],
+            ['with a patch that does not apply', history => {
+                const damaged = structuredClone(history);
+                damaged.checkpoints[3].patch =
+                    [{ op: 'replace', path: '/no/where', value: 1 }];
+                return encodeHistory(damaged);
+            }],
+        ];
+        for (const [how, damage] of damages) {
+            it(`${how} keeps its readable first part in the new one`,
+                async () => {
+                    const { store, history } = stored();
+                    const text = damage(history);
+                    store.setItem(historyKeyFor(KEY), text);
+                    recordCheckpoint(KEY, envelopeWithCredits(9),
+                        { label: 'Departed Venus', kind: 'depart' }, store);
+                    expect(labels(store)).toEqual([LOADED, 'Departed Earth',
+                        'Bought [a "Blaster"]}', SALVAGED_LABEL,
+                        'Departed Venus']);
+                    expect(store.getItem(historyQuarantineKeyFor(KEY)))
+                        .toBe(text);
+                    const now = loadHistory(KEY, store)!;
+                    expect(new Set(now.checkpoints.map(c => c.id)).size)
+                        .toBe(5);
+                    expect(latestState(now) as object)
+                        .toEqual(envelopeWithCredits(9) as object);
+                    // The older Load Anyway can be rewound to.
+                    expect(await rewindPilotSave(KEY, 0, store)).toBeTrue();
+                    expect(JSON.parse(store.getItem(KEY)!))
+                        .toEqual(envelopeWithCredits(0));
+                });
+        }
+
+        it('is not opened at a departure from before the damage', async () => {
+            const { store, history } = stored();
+            store.setItem(historyKeyFor(KEY), damages[0][1](history));
+            const before = store.getItem(KEY);
+            expect((await rewindToLastDeparture(KEY, store)).rewind)
+                .toBeFalse();
+            recordCheckpoint(KEY, envelopeWithCredits(9),
+                { label: 'Bought', kind: 'purchase' }, store);
+            expect(await rewindToLastDeparture(KEY, store)).toEqual(
+                { rewind: false, reason: 'noDeparture', rewound: false });
+            expect(store.getItem(KEY)).toBe(before);
+        });
+
+        it('is kept as it was when a rewind drops what does not apply',
+            async () => {
+                const { store, history } = stored();
+                const text = damages[3][1](history);
+                store.setItem(historyKeyFor(KEY), text);
+                expect(await rewindPilotSave(KEY, 1, store)).toBeTrue();
+                expect(labels(store)).toEqual([LOADED, 'Departed Earth',
+                    'Before rewind', 'Rewound to: Departed Earth']);
+                expect(store.getItem(historyQuarantineKeyFor(KEY))).toBe(text);
+            });
+
+        it('gives nothing when it is from a newer build', () => {
+            const { store, history } = stored();
+            const text = JSON.stringify({ ...history, version: 99 });
+            store.setItem(historyKeyFor(KEY), text);
+            expect(loadHistory(KEY, store)).toBeUndefined();
+        });
+    });
+
+    describe('a rewind that cannot be stored (issue #515)', () => {
+        for (const refused of ['history', 'save'] as const) {
+            it(`changes nothing when the ${refused} is refused`, async () => {
+                const store = new MemoryStorage();
+                const key = 'novajs:save:pilot-r';
+                let history: PilotHistory | undefined;
+                for (let i = 0; i < 3; i++) {
+                    history = appendCheckpoint(history, envelopeWithCredits(i),
+                        { label: `cp${i}`, kind: 'depart' });
+                }
+                saveHistory(key, history!, store);
+                store.setItem(key, JSON.stringify(envelopeWithCredits(77)));
+                const before = store.keys().map(k => [k, store.getItem(k)]);
+                const set = store.setItem.bind(store);
+                let refusing = true;
+                store.setItem = (k, v) => {
+                    if (refusing && v !== store.getItem(k) && k
+                        === (refused === 'save' ? key : historyKeyFor(key))) {
+                        refusing = false;
+                        throw new Error('full');
+                    }
+                    set(k, v);
+                };
+                expect(await rewindPilotSave(key, 1, store)).toBeFalse();
+                expect(refusing).toBeFalse();
+                expect(store.keys().map(k => [k, store.getItem(k)]))
+                    .toEqual(before);
+            });
+        }
     });
 
     describe('opening at the last departure', () => {
@@ -360,13 +590,13 @@ describe('pilot history', () => {
             });
 
         it('rewinds in storage the way the history view does, keeps the '
-            + 'save it replaced, and a second open adds nothing', () => {
+            + 'save it replaced, and a second open adds nothing', async () => {
                 const store = new MemoryStorage();
                 const key = 'novajs:save:pilot-open';
                 saveHistory(key, flown(), store);
                 store.setItem(key, JSON.stringify(envelopeWithCredits(9)));
 
-                const first = rewindToLastDeparture(key, store, 50);
+                const first = await rewindToLastDeparture(key, store, 50);
                 expect(first).toEqual({
                     rewind: true, index: 2, label: 'Departed Mars',
                     rewound: true,
@@ -383,19 +613,19 @@ describe('pilot history', () => {
 
                 const historyText = store.getItem(historyKeyFor(key));
                 const saveText = store.getItem(key);
-                expect(rewindToLastDeparture(key, store, 60)).toEqual({
+                expect(await rewindToLastDeparture(key, store, 60)).toEqual({
                     rewind: false, reason: 'atDeparture', rewound: false,
                 });
                 expect(store.getItem(historyKeyFor(key))).toBe(historyText);
                 expect(store.getItem(key)).toBe(saveText);
             });
 
-        it('leaves an unreadable save alone for the save layer to park', () => {
+        it('leaves an unreadable save alone for the save layer to park', async () => {
             const store = new MemoryStorage();
             const key = 'novajs:save:pilot-broken';
             saveHistory(key, flown(), store);
             store.setItem(key, '{not json');
-            expect(rewindToLastDeparture(key, store).rewound).toBeFalse();
+            expect((await rewindToLastDeparture(key, store)).rewound).toBeFalse();
             expect(store.getItem(key)).toBe('{not json');
         });
     });

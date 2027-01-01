@@ -4,7 +4,10 @@ import {
 } from '../nova_plugin/pilot/index.js';
 import { discoveryKeyFor } from '../nova_plugin/player/index.js';
 import { PilotProfile } from '../title/client_prefs.js';
-import { historyKeyFor, loadHistory, recordCheckpoint } from '../title/pilot_history.js';
+import {
+    historyKeyFor, historyQuarantineKeyFor, loadHistory, recordCheckpoint,
+    rewindPilotSave,
+} from '../title/pilot_history.js';
 import {
     createPilot, deletePilot, exportPilot, forkPilot, importPilot, listPilots,
     PILOT_REGISTRY_KEY, PILOT_SAVE_KEY_PREFIX,
@@ -13,14 +16,20 @@ import {
     BackendContents, formatBytes, isPilotDataKey, JOURNAL_KEY_PREFIX,
     LocalStorageLike, PERSIST_RECORD_KEY, PERSIST_RETRY_MS, PilotStore,
     isSideKey, MAX_BACKUPS_PER_KEY, PilotStoreBackend, RESIDENT_MARKS_KEY,
+    setCurrentPilotStore,
     StorageFullError,
-    storageFullReason, StoreWrite,
+    storageFullReason, StoreWrite, SureWrite, tabFraction,
 } from './pilot_store.js';
 import {
-    decodeValue, encodeValue, fallBackWithoutStore, isWellFormed,
+    decodeValue, encodeValue, fallBackWithoutStore, IndexedDbPilotBackend,
+    isWellFormed,
     STORE_IN_USE_KEY,
 } from './pilot_store_browser.js';
 import { clientStorage, installClientStorage } from './client_storage.js';
+import {
+    LoadAnywayNotRecordedError, recordLoadAnyway,
+} from '../title/pilot_quarantine.js';
+import { PlayerPersistence } from './player_save.js';
 import { pilotKeyKind, resolveConflict } from './pilot_store_conflict.js';
 
 function quotaError(): Error {
@@ -109,8 +118,12 @@ class MemoryBackend implements PilotStoreBackend {
             this.rows.delete(key);
         }
     }
-    write(writes: readonly StoreWrite[]): Promise<void> {
+    write(writes: readonly StoreWrite[], sure?: SureWrite): Promise<void> {
         this.writeCalls.push([...writes]);
+        if (sure && (!sure.wanted() || writes.some(
+            w => (this.rows.get(w.key)?.seq ?? 0) > w.seq))) {
+            return Promise.reject(new Error('superseded'));
+        }
         if (this.hold) {
             return new Promise(() => undefined);
         }
@@ -1201,6 +1214,659 @@ describe('the pilot store, when nothing will take a write', () => {
             expect(store.status().stranded).toBe(0);
             expect([...local.map.keys()]
                 .filter(k => k.startsWith(JOURNAL_KEY_PREFIX))).toEqual([]);
+        });
+});
+
+describe('two tabs that write a key in the same millisecond', () => {
+    const KEY = `${PILOT_SAVE_KEY_PREFIX}t`, HISTORY = historyKeyFor(KEY);
+    const settled = () => new Promise(resolve => setTimeout(resolve, 5));
+
+    async function tabsOf(ids: readonly string[], ms = 4_000_000) {
+        const local = new MemoryLocalStorage(), backend = new MemoryBackend();
+        const hub = new MemoryChannelHub();
+        const open = (tabId: string) => PilotStore.open({ local, backend, tabId,
+            now: () => ms, log: quiet, channel: hub.channel() });
+        return { local, backend, open,
+            stores: await Promise.all(ids.map(open)) };
+    }
+
+    for (const ids of [['A', 'B'], ['B', 'A']]) {
+        for (const first of [0, 1]) {
+            it(`agree with the database on one of them (${ids}, ${first} `
+                + 'commits first)', async () => {
+                    const { local, backend, open, stores } = await tabsOf(ids);
+                    // Twice: in step with each other they tie again.
+                    for (let round = 0; round < 2; round++) {
+                        for (const [i, store] of stores.entries()) {
+                            store.setItem(KEY, `save ${round} of ${ids[i]}`);
+                            store.setItem(HISTORY,
+                                `history ${round} of ${ids[i]}`);
+                        }
+                        await stores[first].flush();
+                        await stores[1 - first].flush();
+                        await settled();
+                        const [save, history] =
+                            [KEY, HISTORY].map(key => backend.value(key));
+                        expect(save).toMatch(`save ${round} of `);
+                        // Not the save of one and the history of the other.
+                        expect(history)
+                            .toBe(save!.replace('save', 'history'));
+                        for (const store of [...stores, await open('C')]) {
+                            expect([store.getItem(KEY), store.getItem(HISTORY)])
+                                .toEqual([save!, history!]);
+                        }
+                    }
+                    expect(local.length).toBe(0);
+                });
+        }
+    }
+
+    it('are ordered the same way by the unload journal', async () => {
+        const values: (string | null)[] = [];
+        for (const closing of ['A', 'B']) {
+            const { backend, open, stores } = await tabsOf(['A', 'B']);
+            const [closes, stays] = closing === 'A' ? stores
+                : [stores[1], stores[0]];
+            backend.hold = true;
+            closes.setItem(KEY, `of ${closing}`);
+            closes.onPageHiding(); // Its write dies with the page.
+            await settled();
+            backend.hold = false;
+            stays.setItem(KEY, closing === 'A' ? 'of B' : 'of A');
+            await stays.flush();
+            const next = await open('next');
+            expect(next.getItem(KEY)).toBe(backend.value(KEY)!);
+            values.push(next.getItem(KEY));
+        }
+        expect(values[0]).toBe(values[1]);
+    });
+
+    it('stay in order with whole numbers, as an earlier build writes them, '
+        + 'and with a clock that went back', async () => {
+            const { backend, open, stores: [store] } = await tabsOf(['A'], 50);
+            await backend.write([{ key: KEY, seq: 900, value: 'stored' }]);
+            const next = await open('next');
+            next.setItem(KEY, 'newer');
+            await next.flush();
+            const { seq } = backend.rows.get(KEY)!;
+            expect(Math.floor(seq)).toBe(901);
+            expect(seq).toBeGreaterThan(901);
+            // The earlier build's next number: the last one it saw plus 1.
+            await backend.write([{ key: KEY, seq: seq + 1, value: 'its' }]);
+            expect(backend.value(KEY)).toBe('its');
+            store.setItem(KEY, 'one that never heard of it');
+            await store.flush();
+            expect(backend.value(KEY)).toBe('its');
+            // And ours after that.
+            const last = await open('last');
+            last.setItem(KEY, 'ours');
+            await last.flush();
+            expect(backend.value(KEY)).toBe('ours');
+        });
+
+    it('have a fraction of their own that is exact in the number', () => {
+        const fractions = new Set<number>();
+        for (let i = 0; i < 5000; i++) {
+            const fraction = tabFraction(`tab ${i}`);
+            fractions.add(fraction);
+            expect(fraction > 0 && fraction < 1).toBeTrue();
+            const at = Date.UTC(2100, 0, 1);
+            expect(at + fraction - at).toBe(fraction);
+        }
+        expect(fractions.size).toBeGreaterThan(1500);
+    });
+});
+
+describe('a Load Anyway through the pilot store (issue #511)', () => {
+    const KEY = `${PILOT_SAVE_KEY_PREFIX}d`, HISTORY = historyKeyFor(KEY);
+    const MISSING = [{ kind: 'escortOutfit', id: 'gone:300' }] as const;
+    const data = (): SaveData => ({
+        ...saveDefaults(), ship: 'nova:128', outfits: [], system: 'nova:130',
+    });
+    afterEach(() => {
+        setCurrentPilotStore(undefined);
+        installClientStorage(undefined);
+    });
+
+    async function open() {
+        const local = new MemoryLocalStorage();
+        const backend = new MemoryBackend();
+        const store = await openStore(local, backend);
+        setCurrentPilotStore(store);
+        installClientStorage(store);
+        return { local, backend, store };
+    }
+    const labels = (store: PilotStore) =>
+        loadHistory(KEY, store)?.checkpoints.map(c => c.label);
+
+    it('counts only what IndexedDB committed: not what would fall back to '
+        + 'localStorage, which may never reach the disk', async () => {
+            const { local, backend, store } = await open();
+            backend.failKeys.add(HISTORY);
+            await expectAsync(recordLoadAnyway(KEY, data(), MISSING))
+                .toBeRejectedWithError(LoadAnywayNotRecordedError);
+            // And nothing changed, in memory either.
+            expect(store.getItem(HISTORY)).toBeNull();
+            expect(local.getItem(HISTORY)).toBeNull();
+            backend.failKeys.clear();
+            await recordLoadAnyway(KEY, data(), MISSING);
+            expect(backend.value(HISTORY)).toBe(store.getItem(HISTORY));
+            expect(labels(store)).toEqual(['Loaded anyway without "gone"']);
+        });
+
+    it('moves a history that had fallen back to localStorage into '
+        + 'IndexedDB with the entry', async () => {
+            const { local, backend, store } = await open();
+            backend.failKeys.add(HISTORY);
+            recordCheckpoint(KEY, JSON.parse(save(1)), { label: 'Departed' },
+                store);
+            await store.flush();
+            expect(store.status().resident).toEqual([HISTORY]);
+            backend.failKeys.clear();
+            await recordLoadAnyway(KEY, data(), MISSING);
+            expect(store.status().resident).toEqual([]);
+            expect(local.getItem(HISTORY)).toBeNull();
+            const next = await openStore(local, backend);
+            expect(labels(next))
+                .toEqual(['Departed', 'Loaded anyway without "gone"']);
+        });
+
+    it('refuses when the database gives back something else', async () => {
+        const { backend, store } = await open();
+        backend.garbleKeys.add(HISTORY);
+        await expectAsync(recordLoadAnyway(KEY, data(), MISSING))
+            .toBeRejectedWithError(LoadAnywayNotRecordedError);
+        expect(store.getItem(HISTORY)).toBeNull();
+    });
+
+    it('refuses after its time limit when the store never answers, and the '
+        + 'entry landing late replaces nothing newer', async () => {
+            const { backend, store } = await open();
+            const write = backend.write.bind(backend);
+            const held: Array<() => void> = [];
+            backend.write = writes => new Promise((resolve, reject) =>
+                held.push(() => write(writes).then(resolve, reject)));
+            await expectAsync(recordLoadAnyway(KEY, data(), MISSING,
+                undefined, 0, 5)).toBeRejectedWithError(
+                    LoadAnywayNotRecordedError);
+            expect(held.length).toBe(1);
+            // The player goes on; a newer history lands before the late one.
+            backend.write = write;
+            recordCheckpoint(KEY, JSON.parse(save(3)), { label: 'Newer' },
+                store);
+            await store.flush();
+            held[0]();
+            await new Promise(resolve => setTimeout(resolve, 5));
+            expect(labels(store)).toEqual(['Newer']);
+            expect(backend.value(HISTORY)).toBe(store.getItem(HISTORY));
+        });
+
+    it('keeps a newer history that is still waiting to be written when the '
+        + 'late entry lands first', async () => {
+            const { backend, store } = await open();
+            const write = backend.write.bind(backend);
+            const held: Array<() => void> = [];
+            backend.write = writes => new Promise((resolve, reject) =>
+                held.push(() => write(writes).then(resolve, reject)));
+            await expectAsync(recordLoadAnyway(KEY, data(), MISSING,
+                undefined, 0, 5)).toBeRejected();
+            recordCheckpoint(KEY, JSON.parse(save(3)), { label: 'Newer' },
+                store);
+            for (let i = 0; i < 2; i++) {
+                await new Promise(resolve => setTimeout(resolve, 5));
+                held[i]();
+                await new Promise(resolve => setTimeout(resolve, 5));
+                expect(labels(store)).toEqual(['Newer']);
+            }
+            expect(backend.value(HISTORY)).toBe(store.getItem(HISTORY));
+        });
+
+    it('has every earlier write on disk before the entry counts',
+        async () => {
+            const { backend, store } = await open();
+            const write = backend.write.bind(backend);
+            // The database is slow with the earlier write only.
+            backend.write = async writes => {
+                if (writes.some(w => w.key === KEY)) {
+                    await new Promise(resolve => setTimeout(resolve, 5));
+                }
+                await write(writes);
+            };
+            store.setItem(KEY, save(9));
+            await store.commit(new Map([[HISTORY, 'entry']]));
+            expect(backend.value(KEY)).toBe(save(9));
+            expect(backend.value(HISTORY)).toBe('entry');
+        });
+
+    it('keeps what was written to localStorage while the entry was on its '
+        + 'way', async () => {
+            const { local, backend, store } = await open();
+            backend.failKeys.add(HISTORY);
+            store.setItem(HISTORY, 'fallen back');
+            await store.flush();
+            backend.failKeys.clear();
+            const write = backend.write.bind(backend);
+            let release = () => { /* set below */ };
+            backend.write = writes => new Promise((resolve, reject) => {
+                release = () => void write(writes).then(resolve, reject);
+            });
+            const entry = store.commit(new Map([[HISTORY, 'entry']]));
+            await new Promise(resolve => setTimeout(resolve, 1));
+            store.setItem(HISTORY, 'newer');
+            release();
+            await entry;
+            expect(store.getItem(HISTORY)).toBe('newer');
+            expect(local.getItem(HISTORY)).toBe('newer');
+        });
+
+    it('finds an entry that landed late there at the next try', async () => {
+        const { backend, store } = await open();
+        const write = backend.write.bind(backend);
+        let release = () => { /* set below */ };
+        backend.write = writes => new Promise((resolve, reject) => {
+            release = () => void write(writes).then(resolve, reject);
+        });
+        await expectAsync(recordLoadAnyway(KEY, data(), MISSING, undefined, 0,
+            5)).toBeRejected();
+        backend.write = write;
+        release();
+        await new Promise(resolve => setTimeout(resolve, 5));
+        await recordLoadAnyway(KEY, data(), MISSING);
+        expect(labels(store)).toEqual(['Loaded anyway without "gone"']);
+    });
+});
+
+describe('the pilot history on a full disk (issue #515)', () => {
+    const KEY = `${PILOT_SAVE_KEY_PREFIX}h`, HISTORY = historyKeyFor(KEY);
+    const ASIDE = historyQuarantineKeyFor(KEY);
+    const DAMAGED = '{not json';
+    afterEach(() => {
+        setCurrentPilotStore(undefined);
+        installClientStorage(undefined);
+    });
+    async function open(local = new MemoryLocalStorage(),
+        backend = new MemoryBackend()) {
+        const store = await openStore(local, backend);
+        setCurrentPilotStore(store);
+        installClientStorage(store);
+        return { local, backend, store };
+    }
+    const checkpoint = (store: PilotStore, n: number) => recordCheckpoint(KEY,
+        JSON.parse(save(n)), { label: `Departed ${n}`, kind: 'depart' }, store);
+    const labels = (store: PilotStore) =>
+        loadHistory(KEY, store)?.checkpoints.map(c => c.label);
+
+    async function flown() {
+        const opened = await open();
+        checkpoint(opened.store, 1);
+        checkpoint(opened.store, 2);
+        opened.store.setItem(KEY, save(9));
+        await opened.store.flush();
+        return opened;
+    }
+
+    for (const key of [HISTORY, KEY]) {
+        it(`rewinds nothing when '${key}' cannot be written`, async () => {
+            const { local, backend, store } = await flown();
+            const before = [backend.value(KEY), backend.value(HISTORY)];
+            backend.failKeys.add(key);
+            expect(await rewindPilotSave(KEY, 0)).toBeFalse();
+            await store.flush();
+            expect([backend.value(KEY), backend.value(HISTORY)])
+                .toEqual(before);
+            expect([store.getItem(KEY), store.getItem(HISTORY)])
+                .toEqual(before);
+            expect(local.getItem(KEY)).toBeNull();
+            backend.failKeys.clear();
+            expect(await rewindPilotSave(KEY, 0)).toBeTrue();
+            expect(backend.value(KEY)).toBe(save(1));
+            expect(labels(await openStore(local, backend))).toEqual(
+                ['Departed 1', 'Before rewind', 'Rewound to: Departed 1']);
+        });
+    }
+
+    it('says no after its time limit when the store never answers',
+        async () => {
+            const { backend, store } = await flown();
+            backend.hold = true;
+            expect(await rewindPilotSave(KEY, 0, undefined, 0, 5)).toBeFalse();
+            expect(store.getItem(KEY)).toBe(save(9));
+        });
+
+    it('never writes the save before the history that holds what it replaces',
+        async () => {
+            const { backend } = await flown();
+            backend.writeCalls = [];
+            expect(await rewindPilotSave(KEY, 0)).toBeTrue();
+            expect(backend.writeCalls.map(call => call.map(w => w.key)))
+                .toEqual([[HISTORY, KEY]]);
+        });
+
+    /** A store whose pilot has a damaged history, kept in `where`. */
+    async function damaged(where: 'database' | 'localStorage') {
+        const opened = await open();
+        const { backend, store } = opened;
+        if (where === 'localStorage') {
+            backend.failKeys.add(HISTORY);
+        }
+        store.setItem(HISTORY, DAMAGED);
+        await store.flush();
+        expect(store.status().resident)
+            .toEqual(where === 'localStorage' ? [HISTORY] : []);
+        backend.failKeys.clear();
+        return opened;
+    }
+
+    for (const where of ['database', 'localStorage'] as const) {
+        const kept = (local: MemoryLocalStorage, backend: MemoryBackend) =>
+            where === 'database' ? backend.value(HISTORY)
+                : local.getItem(HISTORY);
+
+        it(`keeps a damaged history in the ${where} by reading it, and until `
+            + 'its copy is written', async () => {
+                const { local, backend, store } = await damaged(where);
+                backend.failKeys.add(ASIDE);
+                expect(labels(store)).toBeUndefined();
+                await store.flush();
+                expect(kept(local, backend)).toBe(DAMAGED);
+                for (const n of [1, 2]) {
+                    checkpoint(store, n);
+                    await store.flush();
+                    expect(kept(local, backend)).toBe(DAMAGED);
+                }
+                expect(labels(store)).toEqual(['Departed 1', 'Departed 2']);
+                // Nor does the copy stand in localStorage only.
+                expect(local.getItem(ASIDE)).toBeNull();
+                // A page opened now finds it, and is none the worse.
+                const now = new MemoryLocalStorage();
+                for (const [k, v] of local.map) { now.map.set(k, v); }
+                const rows = new MemoryBackend();
+                for (const [k, v] of backend.rows) { rows.rows.set(k, v); }
+                expect((await openStore(now, rows)).getItem(HISTORY))
+                    .toBe(DAMAGED);
+
+                // Room again: the next write takes both along.
+                backend.failKeys.clear();
+                store.setItem(KEY, save(3));
+                await store.flush();
+                expect(backend.value(ASIDE)).toBe(DAMAGED);
+                expect(local.getItem(HISTORY)).toBeNull();
+                expect(store.status().stranded).toBe(0);
+                const next = await openStore(local, backend);
+                expect(labels(next)).toEqual(['Departed 1', 'Departed 2']);
+                expect(next.getItem(ASIDE)).toBe(DAMAGED);
+            });
+
+        it(`takes the copy of a damaged history in the ${where} along when a `
+            + 'rewind is what is written next', async () => {
+                const { local, backend, store } = await damaged(where);
+                backend.failKeys.add(ASIDE);
+                store.setItem(KEY, save(9));
+                checkpoint(store, 1);
+                await store.flush();
+                expect(await rewindPilotSave(KEY, 0)).toBeFalse();
+                expect(kept(local, backend)).toBe(DAMAGED);
+                backend.failKeys.clear();
+                expect(await rewindPilotSave(KEY, 0)).toBeTrue();
+                expect(backend.value(ASIDE)).toBe(DAMAGED);
+                expect(store.status().stranded).toBe(0);
+                expect(labels(await openStore(local, backend))).toEqual(
+                    ['Departed 1', 'Before rewind', 'Rewound to: Departed 1']);
+            });
+
+        it(`deletes a damaged history in the ${where} with its pilot, its `
+            + 'copy written or not', async () => {
+                const { local, backend, store } = await damaged(where);
+                backend.failKeys.add(ASIDE);
+                checkpoint(store, 1);
+                await store.flush();
+                backend.failKeys.clear();
+                await store.removeFamily(KEY);
+                await store.flush();
+                expect(local.getItem(HISTORY)).toBeNull();
+                const next = await openStore(local, backend);
+                expect([next.getItem(HISTORY), next.getItem(ASIDE)])
+                    .toEqual([null, null]);
+            });
+    }
+
+    it('compares the flight with nothing older than the damage', async () => {
+        const { store } = await flown();
+        setActiveSaveKey(KEY);
+        const saves = Object.create(PlayerPersistence.prototype) as PlayerPersistence;
+        const baseline = () => {
+            saves.loadCheckpointBaseline();
+            return (saves as unknown as
+                { lastCheckpointData?: SaveData }).lastCheckpointData?.credits;
+        };
+        try {
+            expect(baseline()).toBe(2);
+            store.setItem(HISTORY, store.getItem(HISTORY)!.slice(0, -20));
+            expect(baseline()).toBeUndefined();
+        } finally {
+            setActiveSaveKey(undefined);
+        }
+    });
+
+    it('never replaces play newer than the rewind, whatever the rewind had '
+        + 'to wait for', async () => {
+            const { backend, store } = await flown();
+            const write = backend.write.bind(backend);
+            let release = () => { /* set below */ };
+            backend.write = writes => new Promise((resolve, reject) => {
+                release = () => void write(writes).then(resolve, reject);
+            });
+            // An ordinary write is stuck, and the rewind behind it.
+            store.setItem(`${KEY}:discovery`, 'x');
+            await new Promise(resolve => setTimeout(resolve, 1));
+            const rewound = rewindPilotSave(KEY, 0);
+            const before = store.getItem(HISTORY);
+            store.setItem(KEY, save(60));
+            backend.write = write;
+            release();
+            expect(await rewound).toBeFalse();
+            await store.flush();
+            for (const get of [(key: string) => store.getItem(key),
+                (key: string) => backend.value(key)]) {
+                expect([get(KEY), get(HISTORY)]).toEqual([save(60), before]);
+            }
+        });
+
+    for (const where of ['database', 'localStorage'] as const) {
+        it(`rewinds nothing when the save in the ${where} is written again `
+            + 'while the transaction waits', async () => {
+                const { local, backend, store } = await flown();
+                if (where === 'localStorage') {
+                    backend.failKeys.add(KEY);
+                    store.setItem(KEY, save(10));
+                    await store.flush();
+                    backend.failKeys.clear();
+                }
+                const before = store.getItem(HISTORY);
+                const write = backend.write.bind(backend);
+                let release = () => { /* set below */ };
+                backend.write = (writes, sure) =>
+                    new Promise((resolve, reject) => {
+                        release = () => void write(writes, sure)
+                            .then(resolve, reject);
+                    });
+                const rewound = rewindPilotSave(KEY, 0);
+                await new Promise(resolve => setTimeout(resolve, 1));
+                backend.write = write;
+                store.setItem(KEY, save(60));
+                release();
+                expect(await rewound).toBeFalse();
+                await store.flush();
+                expect([store.getItem(KEY), store.getItem(HISTORY),
+                    backend.value(HISTORY)]).toEqual([save(60), before, before]);
+                expect(where === 'database' ? backend.value(KEY)
+                    : local.getItem(KEY)).toBe(save(60));
+            });
+    }
+
+    for (const by of ['this tab', 'another']) {
+        it(`has the history that landed when ${by} saves again before it is `
+            + 'read back', async () => {
+                const { backend, store } = await flown();
+                const write = backend.write.bind(backend);
+                backend.write = async (writes, sure) => {
+                    await write(writes, sure);
+                    backend.write = write;
+                    if (by === 'this tab') {
+                        store.setItem(KEY, save(60));
+                        await store.flush();
+                    } else {
+                        await write([{ key: KEY, value: save(60),
+                            seq: backend.rows.get(KEY)!.seq + 1 }]);
+                    }
+                };
+                await rewindPilotSave(KEY, 0);
+                expect(labels(store)).toEqual(
+                    ['Departed 1', 'Before rewind', 'Rewound to: Departed 1']);
+                expect(store.getItem(HISTORY)).toBe(backend.value(HISTORY)!);
+                expect(backend.value(KEY)).toBe(save(60));
+            });
+    }
+
+    it('writes a history and the copy of what it replaces in one transaction, '
+        + 'retried or not', async () => {
+            const { backend, store } = await damaged('database');
+            // A write of another key in the batch fails it.
+            backend.failKeys.add(KEY);
+            store.setItem(KEY, save(9));
+            checkpoint(store, 1);
+            backend.writeCalls = [];
+            await store.flush();
+            const together = backend.writeCalls.filter(call =>
+                call.some(w => w.key === HISTORY || w.key === ASIDE));
+            expect(together.length).toBe(2);
+            for (const call of together) {
+                expect(call.map(w => w.key))
+                    .toEqual(jasmine.arrayContaining([HISTORY, ASIDE]));
+            }
+            expect(backend.value(ASIDE)).toBe(DAMAGED);
+        });
+
+    describe('in IndexedDB', () => {
+        /** As much of a database as one write needs; answers when told to. */
+        function database(seqs: Record<string, number>) {
+            const rows = new Map(Object.entries(seqs)
+                .map(([key, seq]) => [key, { key, seq }]));
+            const asked: Array<() => void> = [];
+            const tx = {
+                oncomplete: () => { /* set by the backend */ },
+                onabort: () => { /* set by the backend */ },
+                error: null, aborted: false,
+                abort() { this.aborted = true; this.onabort(); },
+                objectStore: () => ({
+                    get(key: string) {
+                        const request = { result: rows.get(key),
+                            onsuccess: () => { /* set by the backend */ } };
+                        asked.push(() => request.onsuccess());
+                        return request;
+                    },
+                    put(row: { key: string, seq: number }) {
+                        rows.set(row.key, row);
+                    },
+                }),
+            };
+            const Backend = IndexedDbPilotBackend as unknown as
+                new (db: unknown) => IndexedDbPilotBackend;
+            const limit = new AbortController();
+            const sure = { signal: limit.signal, wanted: () => true,
+                pause: <T>(own: Promise<T>) => own };
+            return { rows, tx, limit, sure,
+                backend: new Backend({ transaction: () => tx }),
+                async answer() {
+                    while (asked.length < 2) {
+                        await new Promise(resolve => setTimeout(resolve, 1));
+                    }
+                    asked.forEach(each => each());
+                    if (!tx.aborted) { tx.oncomplete(); }
+                },
+                seqs: () => [HISTORY, KEY].map(key => rows.get(key)?.seq),
+            };
+        }
+        const WRITES = [{ key: HISTORY, seq: 5, value: 'h' },
+            { key: KEY, seq: 6, value: 's' }];
+
+        for (const [newer, seqs] of [
+            ['history', [9, 1]], ['save', [1, 9]]] as const) {
+            it(`writes neither when the ${newer} there is newer`, async () => {
+                const db = database({ [HISTORY]: seqs[0], [KEY]: seqs[1] });
+                const written = db.backend.write(WRITES, db.sure);
+                void db.answer();
+                await expectAsync(written).toBeRejected();
+                expect(db.seqs()).toEqual([...seqs]);
+            });
+        }
+
+        it('writes neither when one was written again in the meantime, and '
+            + 'both otherwise', async () => {
+                const db = database({ [HISTORY]: 1, [KEY]: 1 });
+                let asked = 0;
+                const written = db.backend.write(WRITES,
+                    { ...db.sure, wanted: () => ++asked < 2 });
+                void db.answer();
+                await expectAsync(written).toBeRejected();
+                expect(db.seqs()).toEqual([1, 1]);
+                const other = database({ [HISTORY]: 1, [KEY]: 1 });
+                const both = other.backend.write(WRITES, other.sure);
+                void other.answer();
+                await both;
+                expect(other.seqs()).toEqual([5, 6]);
+            });
+
+        it('cancels the transaction at the time limit', async () => {
+            const db = database({ [HISTORY]: 1, [KEY]: 1 });
+            const written = db.backend.write(WRITES, db.sure);
+            setTimeout(() => db.limit.abort(), 20);
+            await expectAsync(written).toBeRejected();
+            expect(db.tx.aborted).toBeTrue();
+        });
+    });
+
+    it('does not count its own work towards the time limit', async () => {
+        const { backend, store } = await open();
+        const write = backend.write.bind(backend);
+        backend.write = async (writes, sure) => {
+            await sure?.pause(new Promise<void>(
+                resolve => setTimeout(resolve, 60)));
+            await write(writes, sure);
+        };
+        await store.commit(new Map([[HISTORY, 'entry']]), 30);
+        expect(backend.value(HISTORY)).toBe('entry');
+    });
+
+    it('replays a journal with the copy, or leaves it', async () => {
+        const { local, backend, store } = await damaged('database');
+        backend.failKeys.add(ASIDE);
+        checkpoint(store, 1);
+        await store.flush();
+        store.onPageHiding();
+        expect((await openStore(local, backend)).getItem(HISTORY))
+            .toBe(DAMAGED);
+        backend.failKeys.clear();
+        const next = await openStore(local, backend);
+        expect(labels(next)).toEqual(['Departed 1']);
+        expect(next.getItem(ASIDE)).toBe(DAMAGED);
+    });
+
+    it('commits over an older write of the key that fell back to '
+        + 'localStorage while it waited', async () => {
+            const { local, backend, store } = await open();
+            backend.failKeys.add(HISTORY);
+            store.setItem(HISTORY, 'older');
+            const write = backend.write.bind(backend);
+            backend.write = writes => {
+                if (writes.some(w => w.value === 'entry')) {
+                    backend.failKeys.clear();
+                }
+                return write(writes);
+            };
+            await store.commit(new Map([[HISTORY, 'entry']]));
+            expect(store.getItem(HISTORY)).toBe('entry');
+            expect(local.getItem(HISTORY)).toBeNull();
         });
 });
 

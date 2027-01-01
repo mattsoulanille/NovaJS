@@ -5,6 +5,9 @@ import { Angle } from 'nova_ecs/datatypes/angle';
 import { Position } from 'nova_ecs/datatypes/position';
 import { Vector } from 'nova_ecs/datatypes/vector';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
+import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
+import { SYNTHETIC } from 'novaparse/synthetic/universe';
+import { makeNpc } from '../nova_plugin/npc/index.js';
 import { hashWorld } from 'nova_ecs/plugins/world_hash';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { GameDataAggregator } from '../server/parsing/game_data_aggregator.js';
@@ -16,9 +19,11 @@ import {
 import { makeSystem } from '../nova_plugin/make_system.js';
 import {
     ActiveMissionType, CreditsComponent, MissionsComponent, ControlledByComponent,
-    PEER_LOCAL_COMPONENTS,
+    MissionShipComponent, PEER_LOCAL_COMPONENTS,
 } from '../nova_plugin/player/index.js';
-import { applyInputRecords, InputRecord, loadInputRecordsGameData } from './simulation_input.js';
+import {
+    applyInputRecords, InputRecord, inputNeedsStaging, loadInputRecordsGameData,
+} from './simulation_input.js';
 import { getSyntheticGameData, makeSyntheticGameData } from './simulation_test_fixture.js';
 
 /**
@@ -205,5 +210,55 @@ describe('acceptMission outfit grants', () => {
             expect(warned).toHaveBeenCalledWith(
                 jasmine.stringMatching(/nova:999999 could not be staged/));
             expect(world instanceof World).toBeTrue();
+        });
+
+    it('the ships of a mission that starts in flight are staged from the '
+        + 'record: a cold world inserts them whole (#497)', async () => {
+            const system = SYNTHETIC.systems.thessaly;
+            const player = SYNTHETIC.ships.skiff, SHIP = 'started ship';
+            const warmData = await getSyntheticGameData();
+            const coldData = makeSyntheticGameData();
+            const warm = await makePlayerWorld(warmData, system, player);
+            const cold = await makePlayerWorld(coldData, system, player);
+            const hull = SYNTHETIC.ships.corsair;
+            // As in a room where nothing else has the class (this set's
+            // systems all stage it for one table or another).
+            delete coldData.data.Ship.gotten[hull];
+
+            const npc = makeNpc(await warmData.data.Ship.get(hull));
+            npc.components.set(MissionShipComponent,
+                { mission: 'nova:134', owner: 'player' });
+            npc.components.set(MovementStateComponent, {
+                accelerating: 0, position: new Position(500, 0),
+                rotation: new Angle(0), turnBack: false, turning: 0,
+                velocity: new Vector(0, 0),
+            });
+            const record = grantRecord(SYNTHETIC.outfits.skiffBay,
+                cold.world.resources.get(TimeResource)!.frame + 1);
+            const input = record.inputs[0]!;
+            if (input.kind !== 'acceptMission') {
+                throw new Error('an accept');
+            }
+            input.accepted.startedMissionShips = [{ uuid: SHIP,
+                entity: warm.world.resources.get(SerializerResource)!
+                    .encode(npc) }];
+
+            for (const { world } of [warm, cold]) {
+                await loadInputRecordsGameData(world, [record]);
+                applyInputRecords(world, [record]);
+                world.step();
+            }
+            const ship = cold.world.entities.get(SHIP);
+            expect(ship).withContext('inserted').toBeDefined();
+            expect(ship && derived(ship).physics).toBeDefined();
+            expect(ship && derived(ship).weapons?.size).toBeGreaterThan(0);
+            expect(hashWorld(cold.world, PEER_LOCAL_COMPONENTS).hash)
+                .toBe(hashWorld(warm.world, PEER_LOCAL_COMPONENTS).hash);
+        });
+
+    it('a relayed fighter refund is staged by the peers it reaches (#497)',
+        () => {
+            expect(inputNeedsStaging({ kind: 'refundFighter',
+                refund: { carrier: 'c', bayWeaponId: 'nova:150' } })).toBeTrue();
         });
 });

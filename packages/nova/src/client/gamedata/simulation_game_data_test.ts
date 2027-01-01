@@ -146,3 +146,65 @@ describe('SimulationGameData preload', () => {
         expect(second.data.Outfit.getCached('nova:128')).toEqual(bundled as never);
     });
 });
+
+describe('SimulationGameData weapons', () => {
+    const shot = (id: string, ...submunitions: string[]) => ({
+        id, type: 'ProjectileWeaponData',
+        submunitions: submunitions.map(id => ({ id })),
+    });
+
+    function gameDataWith(weapons: object[], seeded: string[] = []) {
+        const table = Object.fromEntries((weapons as { id: string }[])
+            .map(weapon => [weapon.id, weapon]));
+        const { fake, releasePreload } = makeFetch({}, { Weapon: table });
+        releasePreload();
+        const gameData = new SimulationGameData('', fake, {
+            seed: { ids: {} as never, preloadData: {} as never,
+                controlBitNamespaces: getDefaultControlBitNamespaces(),
+                data: { Weapon: Object.fromEntries(
+                    seeded.map(id => [id, table[id]])) } },
+        });
+        return gameData.data.Weapon;
+    }
+
+    // The seed of a hyperjump's worker fills the cache without a load. A
+    // shot that releases itself (several plug-ins have one) then asked for
+    // itself without end, and the worker never came to the new system.
+    for (const seeded of [true, false]) {
+        const how = seeded ? 'seeded' : 'fetched';
+        it(`gets a ${how} shot that releases itself, and a ring of them`,
+            async () => {
+                const weapons = [shot('p:1', 'p:1'), shot('p:2', 'p:3'),
+                    shot('p:3', 'p:4', 'p:3'), shot('p:4', 'p:2')];
+                const table = gameDataWith(weapons,
+                    seeded ? weapons.map(({ id }) => id) : []);
+                expect((await table.get('p:1')).id).toBe('p:1');
+                expect((await table.get('p:2')).id).toBe('p:2');
+                for (const { id } of weapons) {
+                    expect(table.getCached(id)?.id).toBe(id);
+                }
+            });
+    }
+
+    it('loads what a seeded shot releases and the seed lacks', async () => {
+        const table = gameDataWith(
+            [shot('p:1', 'p:2'), shot('p:2', 'p:3'), shot('p:3')], ['p:1']);
+        await table.get('p:1');
+        expect(table.getCached('p:3')?.id).toBe('p:3');
+    });
+
+    it('gives nobody a shot before all it releases is there', async () => {
+        const table = gameDataWith(
+            [shot('p:1', 'p:2'), shot('p:2', 'p:3'), shot('p:3')]);
+        void table.get('p:1');
+        await table.get('p:1');
+        expect(table.getCached('p:3')?.id).toBe('p:3');
+    });
+
+    it('fails once for a shot that releases one there is none of, and has '
+        + 'the shot itself from then on', async () => {
+            const table = gameDataWith([shot('p:1', 'p:9')]);
+            await expectAsync(table.get('p:1')).toBeRejected();
+            expect((await table.get('p:1')).id).toBe('p:1');
+        });
+});

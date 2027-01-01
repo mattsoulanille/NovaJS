@@ -173,7 +173,7 @@ Ruling of 2026-12-19: a player's own ship must feel the same whatever the networ
 
 Measure the ticks after a restore too, not only the restore. Leaving things alone also leaves them scattered in memory: rebuilding most of the world used to put a busy system's objects side by side again, and the ticks between two rollbacks were some 6% cheaper for it, which outweighed what the cheaper restore saved. Dropping the queries' results (`QueryCache.dropResults`) brings most of that back for 0.4 ms a rollback.
 
-**Looking for more.** `scripts/late_inputs_fuzz.mjs` runs the real relay, archive and hosts on a virtual clock over random links, stalls, stays, rebuilds and speed changes, checks every world against a replay of the log, and shrinks what fails. Its shrunk cases are a spec (`late_inputs_fuzz_cases_test.ts`).
+**Looking for more.** `scripts/late_inputs_fuzz.mjs` runs the real relay, archive and hosts on a virtual clock over random links, stalls, stays, rebuilds and speed changes, checks every world against a replay of the log, and shrinks what fails. Its shrunk cases are a spec (`late_inputs_fuzz_cases_test.ts`). `scripts/reconnect_fuzz.mjs` does the same for reconnects, over real sockets: seeds of the random test in `communication/reconnect_reentry_test.ts`, which drops, restarts, docks and lifts off in any order and counts the player's ships at the end.
 
 **Older than the window.** Still moved, to the first open tick: the relay cannot wait for ever, and a stall longer than the window rolls its own player's ship back by what is over.
 

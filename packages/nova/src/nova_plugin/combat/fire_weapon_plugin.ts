@@ -56,7 +56,9 @@ import { ShipComponent, ShipDataComponent, ShipDataProvider } from '../ship/inde
 import { TargetComponent } from '../ship/index.js';
 import { WeaponsStateComponent } from '../ship/index.js';
 import { aimsTurretsAccurately } from '../player/index.js';
-import { burstSize, ShotEnd, submunitionFires } from './submunition_rule.js';
+import {
+    burstSize, ShotEnd, submunitionChainEnds, submunitionFires,
+} from './submunition_rule.js';
 import { engineLimitsOf, PointDefenseRule, roomRulesOf, ShotFamilyBudget, splitFamilyBudget } from '../core/index.js';
 
 // Re-exported so the ~40 existing importers of these three keep working.
@@ -1152,24 +1154,16 @@ export abstract class WeaponEntry {
 
         const subs: Entity[] = [];
         for (const sub of this.data.submunitions) {
-            // wëap SubLimit (EVN Bible ~:3280-3284): "If you have defined
-            // a recursively-submunitioning weapon (i.e. one which splits
-            // into more copies of itself) this field will allow you to
-            // limit the number of recursive splits that happen. This
-            // field is ignored if the weapon is not recursively
-            // submunitioning." So it applies ONLY when the sub is this
-            // very weapon — arpia's "Explosion" (sub limit -1, the usual
-            // unused value) is not recursive and must sub regardless —
-            // and it counts SPLITS: subCounts holds how many ancestors
-            // of this shot were themselves spawned as this sub, i.e.
-            // which generation this shot is, and a limit of L allows
-            // generations 0..L-1 to split, L splits in all. A recursive
-            // weapon with a limit of 0 or less makes no recursive splits
-            // at all: an unbounded chain of copies is an entity explosion
-            // nobody asks for, and every recursive weapon in the stock
-            // data and 27 plug-ins carries a positive limit (2..375).
-            if (sub.id === this.data.id
-                && subCounts.get(sub.id) >= Math.max(sub.limit, 0)) {
+            // wëap SubLimit bounds a chain that comes back to a weapon it
+            // already released, whether that weapon releases itself or
+            // several release each other (submunition_rule.ts). subCounts
+            // holds how many ancestors of this shot, itself included,
+            // were released as this sub. Read with `has`, so that asking
+            // never adds an entry to a synced map.
+            const subWeapon = weaponEntries.getCached(sub.id);
+            const released = subCounts.has(sub.id) ? subCounts.get(sub.id) : 0;
+            if (subWeapon && submunitionChainEnds(
+                this.data, subWeapon.data, released)) {
                 continue;
             }
 
@@ -1177,7 +1171,6 @@ export abstract class WeaponEntry {
                 ? getEvenlySpacedAngles(Math.abs(sub.theta), sub.count)
                 : getRandomInCone(sub.theta, sub.count, this.random);
 
-            const subWeapon = weaponEntries.getCached(sub.id);
             if (!subWeapon) {
                 continue;
             }

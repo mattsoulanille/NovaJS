@@ -94,6 +94,12 @@ export class RollbackSimulation<Inputs> {
         return this.inputs.get(tick);
     }
 
+    /** The recorded inputs of ticks not stepped yet, in order. */
+    futureInputs(): Inputs[] {
+        return [...this.inputs].filter(([tick]) => tick > this.tick)
+            .sort(([a], [b]) => a - b).map(([, inputs]) => inputs);
+    }
+
     /** Advances one tick, applying that tick's recorded inputs. */
     step() {
         this.options.beforeStep?.(this.tick + 1);

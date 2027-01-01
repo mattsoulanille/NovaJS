@@ -181,7 +181,15 @@ export async function loadEntityGameData(world: World, entity: Entity) {
     // reads the outfit's ammoFor from the cache when its carrier no longer
     // holds an entry for it (bay_plugin's refundFighterToBay), so it is
     // staged with the fighter like the carrier's own outfits are.
-    const ammoOutfit = entity.components.get(BayFighterComponent)?.ammoOutfit;
+    // Its bay is staged too: docking reads the bay wëap's MaxAmmo, and takes a
+    // miss for a bay without a ceiling, when its carrier has lost the bay
+    // since and nobody else in the room mounts it (#497).
+    const bayFighter = entity.components.get(BayFighterComponent);
+    if (bayFighter) {
+        loads.push(loadWeaponGameData(gameData, bayFighter.bayWeaponId,
+            weaponIds));
+    }
+    const ammoOutfit = bayFighter?.ammoOutfit;
     if (ammoOutfit !== undefined) {
         loads.push(loadOutfitWeaponsGameData(gameData, [ammoOutfit],
             weaponIds));
