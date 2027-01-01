@@ -111,9 +111,14 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
      * `failCatchUp` makes the LAST fallible step of the entry reject: the
      * step to the room's clock, after every insertion.
      */
-    async function bench() {
+    async function bench({ kept = false } = {}) {
         const gameData = await getSyntheticGameData();
-        const worlds: { inserted: Inserted[], closed: boolean }[] = [];
+        const worlds: {
+            inserted: Inserted[], closed: boolean,
+            /** What the worker says to the room, and to the players. */
+            say?: (message: unknown) => Promise<void>,
+            sayDirect?: (bytes: Uint8Array) => Promise<void>,
+        }[] = [];
         const stage = new PIXI.Container();
         const failing = { catchUp: 0, join: false };
         const discarded: World[] = [];
@@ -127,7 +132,7 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
         const deps: SystemEntryDeps = {
             makeSerializer: async () => ({}) as Serializer,
             makeSimulation() {
-                const record = { inserted: [] as Inserted[], closed: false };
+                const record: typeof worlds[number] = { inserted: [], closed: false };
                 worlds.push(record);
                 const client = {
                     addEntity: async (uuid: string, entity: Entity) => {
@@ -142,10 +147,14 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
                         }
                         return 0;
                     },
+                    get isClosed() { return record.closed; },
                     close: async () => { record.closed = true; },
                 } as unknown as AsyncSimulationBridgeClient;
                 const host = {
-                    init: async () => ({}),
+                    init: async (_: unknown, say: typeof record.say, sayDirect: typeof record.sayDirect) => {
+                        Object.assign(record, { say, sayDirect });
+                        return {};
+                    },
                     receiveRoomMessage: async () => undefined,
                     updateRoomState: async () => undefined,
                 } as unknown as ReturnType<
@@ -165,9 +174,20 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
             peers: { current: new BehaviorSubject(new Set(['server'])) },
             connected: new BehaviorSubject(true),
             servers: new BehaviorSubject(new Set(['server'])),
-            sendMessage() { /* nobody listens */ },
+            sendMessage(message: unknown) { said.push(message); },
         };
-        const left: string[] = [];
+        const left: string[] = [], said: unknown[] = [], ended: (Worker | undefined)[] = [];
+        // The page is on the Rust engine.
+        const engine = kept ? {
+            forEntry: () => ({ kind: 'rust' }), entered() { /* it did */ },
+            worker: {
+                open: async () => {
+                    const simulation = deps.makeSimulation({} as Serializer);
+                    return { ...simulation, worker: `worker ${worlds.length}` };
+                },
+                end: (worker?: Worker) => { ended.push(worker); },
+            },
+        } : undefined;
         const state = new ClientStateSlot({ kind: 'entering' });
         const fleet = new FleetLedger();
         const transitions = new SessionTransitions();
@@ -179,7 +199,7 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
                 join: () => room,
                 leave: (id: string) => { left.push(id); },
             },
-            capsLock: { active: false },
+            capsLock: { active: false }, engine,
             applyDisplayScale() { /* no scale to push */ },
             saves: { saveNow: () => false },
         } as unknown as ClientRuntime;
@@ -211,7 +231,7 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
         }, () => { /* no handlers to wire */ }, deps);
         return {
             enter, failing, worlds, state, fleet, player, carrier, fighter,
-            wingman, stage, discarded, left,
+            wingman, stage, discarded, left, said, ended,
         };
     }
 
@@ -356,6 +376,32 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
             expect(worlds[0]!.inserted).toEqual([]);
             expect(stage.children.length).toBe(1);
         });
+
+    it('on the Rust engine fails late: its worker goes, and no other', async () => {
+        const { enter, failing, worlds, state, ended } = await bench({ kept: true });
+        failing.catchUp = 1;
+        await expectAsync(enter()).toBeRejectedWithError('the catch-up step failed');
+        expect(worlds[0]!.closed).toBeTrue();
+        expect(ended as unknown[]).toEqual(['worker 1']);
+        await enter();
+        expect(state.state.kind).toBe('inSpace');
+        expect(worlds.length).toBe(2);
+        expect(ended.length).toBe(1);
+    });
+
+    it('on the Rust engine: the room hears nothing from a system that was left', async () => {
+        for (const kept of [true, false]) {
+            const { enter, worlds, said } = await bench({ kept });
+            await enter();
+            const [world] = worlds;
+            await world!.say!('before');
+            world!.closed = true;
+            await world!.say!('late');
+            await world!.sayDirect!(new Uint8Array(1));
+            // (The standard engine's worker is gone by then.)
+            expect(said).toEqual(kept ? ['before'] : ['before', 'late']);
+        }
+    });
 
     function byName(a: Entity, b: Entity) {
         return a.name! < b.name! ? -1 : a.name! > b.name! ? 1 : 0;

@@ -92,6 +92,12 @@ export class WorkerRoomCommunicator implements Communicator {
         this.servers.next(new Set());
         this.peers.current.next(new Set(this.uuid !== undefined ? [this.uuid] : []));
     }
+
+    /** The world is left: nobody is to wait for an answer either. */
+    close() {
+        this.detach();
+        this.messages.complete();
+    }
 }
 
 /** Where the main thread forwards the room (the worker's API, or a spec's

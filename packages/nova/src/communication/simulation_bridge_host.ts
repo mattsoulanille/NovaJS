@@ -387,7 +387,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private recoveringSince?: number;
     /** What the display still has from the core before this one. */
     private leftOnDisplay?: string[];
-    private readonly communicator?: Communicator;
+    private communicator?: Communicator;
     /** Inputs that apply at the next stepped tick (or, for what
      * takeTickInputs holds back, a later one). */
     private pendingInputs: SimulationInput[] = [];
@@ -1354,13 +1354,18 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
 
     /** Until there is a connection. */
     private async connection() {
-        await firstValueFrom(this.communicator!.connected.pipe(
-            filter(connected => connected)));
+        if (this.communicator) {
+            await firstValueFrom(this.communicator.connected.pipe(
+                filter(connected => connected)));
+        }
     }
 
     /** Puts the world back to its genesis, for a reconstruction to start
      * from. */
     private restoreGenesis() {
+        if (this.closed) {
+            return;
+        }
         if (this.core.refusal !== undefined) {
             this.coreRefusal = this.core.refusal;
             console.error(`The simulation core cannot go on: ${this.coreRefusal}`);
@@ -1385,6 +1390,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * number of the next, or, with none left, gives up for good and returns
      * undefined. */
     private async nextAttempt(attempt: number, what: 'join' | 'resync') {
+        if (this.closed) {
+            return undefined;
+        }
         if (this.core.refusal !== undefined) {
             // At once, and no failure of the room's: the standard core takes
             // over (restoreGenesis).
@@ -1407,7 +1415,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return undefined;
         }
         await new Promise(resolve => setTimeout(resolve, this.resyncRetryMs));
-        return attempt + 1;
+        return this.closed ? undefined : attempt + 1;
     }
 
     /**
@@ -1531,6 +1539,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             await this.core.staging.baseline(catchUp.baseline.snapshot);
         }
         await this.core.staging.records(catchUp.records);
+        if (this.closed) {
+            return false;
+        }
         if (catchUp.baseline) {
             this.core.restoreBaseline(catchUp.baseline.snapshot);
         }
@@ -3634,5 +3645,35 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         for (const entity of npcs) {
             this.schedule({ kind: 'addEntity', uuid: v4(), entity });
         }
+    }
+
+    /** Left for good (close). */
+    private closed = false;
+
+    /**
+     * The page has left the system, and this worker goes on to another one
+     * (client/kept_worker.ts; any other worker just ends). The host is frozen
+     * as after a lost sync: what is still under way in it, a join, a resync or
+     * a staging, comes to its end and changes nothing, and nothing more is
+     * sent. The core is closed when this returns. Its communicator is to be
+     * closed with it: nothing is heard from then on.
+     *
+     * True if the core can be had again by another system: it never refused.
+     */
+    close(): boolean {
+        const sound = this.core.refusal === undefined && this.coreRefusal === undefined;
+        if (!this.closed) {
+            this.closed = true;
+            this.resyncFailed = true;
+            this.communicator = undefined;
+            this.remoteInputs = [];
+            this.remoteInputsGeneration++;
+            this.pendingInputs = [];
+            this.queuedEvents = [];
+            this.heldOrders = [];
+            this.reinsertions.clear();
+            this.core.close();
+        }
+        return sound;
     }
 }

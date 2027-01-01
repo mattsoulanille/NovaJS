@@ -25,6 +25,7 @@ describe('the switch between the engines', () => {
     function make(kind: 'rust' | 'both' = 'rust', deps: Partial<EngineSwitchDeps> = {}) {
         return new EngineSwitch(kind, {
             unfit: () => undefined, load: async () => ENGINE, store: () => store,
+            makeWorker: () => { throw new Error('no system is entered here'); },
             view: {
                 label: text => labels.push(text),
                 notice: (text, report) => { notices.push(text); reports.push(report); },
@@ -47,6 +48,21 @@ describe('the switch between the engines', () => {
         store.setItem(KEY, save(100));
     });
     afterEach(() => installClientStorage(undefined));
+
+    it('ends its worker with the session, and where the standard engine plays on', async () => {
+        const engine = make(), end = spyOn(engine.worker, 'end').and.callThrough();
+        await engine.beginSession(KEY);
+        expect(engine.forEntry()).toBeDefined();
+        engine.entered(undefined);
+        expect(end).not.toHaveBeenCalled();
+        engine.endSession();
+        expect(end).toHaveBeenCalledTimes(1);
+        await engine.beginSession(KEY);
+        expect(engine.forEntry()).toBeDefined();
+        engine.entered('made up');
+        expect(engine.forEntry()).toBeUndefined();
+        expect(end).toHaveBeenCalledTimes(2);
+    });
 
     it('is asked for by two words of the address, and by nothing else', () => {
         const asked = (query: string) => askedEngine(new URLSearchParams(query));

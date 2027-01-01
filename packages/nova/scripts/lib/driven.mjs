@@ -87,7 +87,7 @@ const HOST = real => `
                     value.rotation.angle = this.docked ? 0 : Math.round(value.rotation.angle * 1e5) / 1e5;
                     for (const axis of ['x', 'y']) { value.position[axis] = arrives ? 0 : Math.round(value.position[axis] * 1e6) / 1e6; }
                 }
-                if (name === 'Shield' && arrives) { value.current = Math.floor(value.current); }
+                if (name === 'Shield' && arrives) { value.current = Math.floor(value.current / 50) * 50; }
                 // (A ship bought there has the page's time as that of its last shot.)
                 if (name === 'ProjectileFireTime' && this.docked) { component[1] = 0; }
                 // (As of the frame in which the page saw that it had landed.)
@@ -193,6 +193,10 @@ const HOST = real => `
                 if (name === 'LandEvent' && entityUuids?.includes(this.own) && grid > 0) { this.landed = (Math.floor(tick / grid) + 2) * grid; }
                 this.tell({ event: name, tick });
                 self.driven.happened(name, tick, this.core.systemId);
+                if (name === self.driven.resyncOn) {
+                    self.driven.resyncOn = undefined;
+                    void this.resync(true);
+                }
             }
             return frame;
         }
@@ -212,7 +216,6 @@ const CORES = real => `
     // The exports of each wasm that is started, one of which may break or say no
     // (refuse.call). In one that broke, nothing works any more.
     const instantiate = WebAssembly.instantiate.bind(WebAssembly);
-    let calls = 0;
     WebAssembly.instantiate = async (...args) => {
         const { exports: real } = await instantiate(...args);
         let broken = false, said;
@@ -222,7 +225,7 @@ const CORES = real => `
             // (Before it plays anything it is asked with a room of all that the game has.)
             if (name === 'load_room' && refuse.part !== 'game'
                 && new TextDecoder().decode(new Uint8Array(real.memory.buffer, ...args)).includes('"all of the game"')) { return false; }
-            return ++calls === (refuse.nth ?? 1);
+            return ++self.driven.called === (refuse.nth ?? 1);
         };
         for (const [name, value] of Object.entries(real)) {
             instance.exports[name] = typeof value !== 'function' ? value : (...args) => {
@@ -260,7 +263,9 @@ const CORES = real => `
                     if (core.parts.at(-1) !== last) { self.driven.tell({ part: core.parts.at(-1).from, ms: performance.now() - from, at: Date.now() }); }
                 };
             }
-            const { calls } = rust, { exports } = calls;
+            const { calls } = rust;
+            // (As they were: an engine that is kept comes here for each system.)
+            const exports = calls.undriven ??= calls.exports;
             self.driven.memory = exports.memory;
             let fired = false;
             calls.exports = Object.create(exports, { step: { value: () => {
@@ -304,32 +309,43 @@ export async function drivenWorker(plan) {
         {
             const channel = new BroadcastChannel('driven');
             const { refuse } = self.drivenPlan;
-            let seen = 0;
-            self.driven = {
-                tell: message => channel.postMessage(message),
-                // What its steps took, without a grid.
-                cost: { ticks: 0, ms: 0, most: 0 },
-                // The engine's own, where it is Rust.
-                memory: undefined,
-                // The last tick of the slot that the page is in.
-                gate: Infinity,
-                awaits: { what: 'addEntity', ticks: ${2 * GRID} },
-                happened: (what, tick, system) => {
-                    const { awaits } = self.driven;
-                    if (awaits?.what === what && (awaits.system ?? system) === system) {
-                        self.driven.awaits = undefined;
-                        self.driven.gate = (Math.floor(tick / ${GRID}) + 1) * ${GRID} - 1 + awaits.ticks;
-                    }
-                },
-                saw: (kind, tick, system) => {
-                    if (refuse?.tick !== undefined && (refuse.system ?? system) === system) {
-                        self.driven.refuseAt = refuse.tick;
-                    }
-                    if (refuse?.on === kind && (refuse.system ?? system) === system && ++seen === (refuse.nth ?? 1)) {
-                        self.driven.refuseAt = tick + (refuse.after ?? 0);
-                    }
-                },
+            let n = 0;
+            crypto.randomUUID = () => '00000000-0000-4000-9000-' + (++n).toString(16).padStart(12, '0');
+            const fresh = () => {
+                n = 0;
+                let seen = 0;
+                self.driven = {
+                    tell: message => channel.postMessage(message),
+                    // Of the calls that may say no.
+                    called: 0,
+                    // What its steps took, without a grid.
+                    cost: { ticks: 0, ms: 0, most: 0 },
+                    // The engine's own, where it is Rust.
+                    memory: undefined,
+                    // The last tick of the slot that the page is in.
+                    gate: Infinity,
+                    awaits: { what: 'addEntity', ticks: ${2 * GRID} },
+                    happened: (what, tick, system) => {
+                        const { awaits } = self.driven;
+                        if (awaits?.what === what && (awaits.system ?? system) === system) {
+                            self.driven.awaits = undefined;
+                            self.driven.gate = (Math.floor(tick / ${GRID}) + 1) * ${GRID} - 1 + awaits.ticks;
+                        }
+                    },
+                    saw: (kind, tick, system) => {
+                        if (refuse?.tick !== undefined && (refuse.system ?? system) === system) {
+                            self.driven.refuseAt = refuse.tick;
+                        }
+                        if (refuse?.on === kind && (refuse.system ?? system) === system && ++seen === (refuse.nth ?? 1)) {
+                            self.driven.refuseAt = tick + (refuse.after ?? 0);
+                        }
+                    },
+                };
             };
+            fresh();
+            // A worker that is kept (client/kept_worker.ts) begins each system as a
+            // new one does.
+            self.addEventListener('message', ({ data }) => { if (data?.path?.[0] === 'openSystem') { fresh(); } });
             channel.onmessage = ({ data }) => {
                 if (data.gate !== undefined) {
                     if (self.driven.gatedAt) { channel.postMessage({ gated: Date.now() - self.driven.gatedAt }); }
@@ -342,6 +358,7 @@ export async function drivenWorker(plan) {
                     channel.postMessage({ cost: self.driven.cost });
                     self.driven.cost = { ticks: 0, ms: 0, most: 0 };
                 }
+                if (data.resyncOn) { self.driven.resyncOn = data.resyncOn; }
                 if (data.resync) { void self.driven.host.resync(true); }
                 if (data.where) {
                     const { host } = self.driven;
@@ -354,8 +371,6 @@ export async function drivenWorker(plan) {
                     self.driven.helm = { ...data.helm, held: new Set(), from: Math.max(first, (Math.floor(tick / grid) + 1) * grid) };
                 }
             };
-            let n = 0;
-            crypto.randomUUID = () => '00000000-0000-4000-9000-' + (++n).toString(16).padStart(12, '0');
         }
         ${built.outputFiles[0].text}`;
 }
@@ -386,6 +401,15 @@ function prepare(player) {
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+    // The simulation workers that the page has had.
+    window.simulationWorkers = 0;
+    const { Worker } = window;
+    window.Worker = class extends Worker {
+        constructor(url, ...rest) {
+            super(url, ...rest);
+            if (String(url).includes('simulation_bridge')) { window.simulationWorkers++; }
+        }
+    };
     const told = window.told = [];
     const channel = new BroadcastChannel('driven');
     channel.onmessage = ({ data }) => told.push(data);
@@ -396,6 +420,8 @@ function prepare(player) {
     };
     window.refuseNow = () => channel.postMessage({ refuseNow: true });
     window.resync = () => channel.postMessage({ resync: true });
+    /** ... as soon as the worker tells of this event. */
+    window.resyncOn = event => channel.postMessage({ resyncOn: event });
     window.spawn = ships => channel.postMessage({ spawn: ships });
     const ask = what => new Promise(resolve => {
         channel.addEventListener('message', function answer({ data }) {

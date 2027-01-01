@@ -173,6 +173,18 @@ describe('both engines at once', () => {
         expect(history().at(-1)).toEqual(['fastForward', 47]);
     });
 
+    it('are left in the middle of a fast forward: it ends, and nothing more is compared', async () => {
+        steps(20);
+        turnABit();
+        const forward = core.fastForward(5000, 9);
+        core.close();
+        await forward;
+        expect(core.tick).toBeLessThan(40);
+        steps(50);
+        expect(core.refusal).toBeUndefined();
+        expect(differences).toEqual([]);
+    });
+
     it('begin anew with the room, whose baseline goes into the report', async () => {
         // (The server's: it is nobody's own ship there.)
         const other = new TypeScriptCore(await emptyWorld('server'), await getSyntheticGameData(), options());

@@ -122,6 +122,8 @@ export async function testWorker(ticks, { told = false } = {}) {
         const TICKS = ${ticks}, REASON = ${JSON.stringify(REASON)};
         let counts = ${!told};
         new BroadcastChannel('test core').onmessage = () => { counts = true; };
+        export const ENGINE_START_LIMIT_MS = 20000;
+        export class WorkerEngine { }
         export async function engineCore(request, world, makeWorld, onDifference) {
             if (!(request.module instanceof WebAssembly.Module) || !(request.tables.byteLength > 1000)) {
                 throw new Error('no engine was handed over');

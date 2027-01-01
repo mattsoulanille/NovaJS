@@ -5,7 +5,7 @@
  * hash and the save at the end have to be the same.
  *
  *   [PORT=17600] [OUT=<dir>] [ENGINES=ts,rust,both]
- *       node scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|veteran|rooms|notice|company|cut|wander
+ *       node scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|veteran|rooms|notice|company|cut|hops|wander
  *   (from packages/nova, after `npm run build` and `npm run build:rust`)
  *
  * An engine in ENGINES can be made to give up on the way, after which the
@@ -346,6 +346,67 @@ const SCENARIOS = {
         check(before === after, `${s.name}: the same ship, credits, cargo, outfits and missions${before === after ? '' : `: ${before} / ${after}`}`);
     } },
 
+    /** Changes of system at their worst: the next jump is asked for, over and
+     * over, while one is under way; the room is taken anew as the ship leaves;
+     * the line is cut as it arrives, and as it leaves. (On no grid, as `cut`.) */
+    hops: { seed: 59011, query: '&system=nova:130&ship=nova:130&twice', grid: 0, proxy: true, async play(s, shot, server, proxy) {
+        const { page } = s;
+        const pilot = async () => {
+            await page.evaluate(() => window.novaSaveNow());
+            const { ship, credits, cargo, outfits, missions, escorts } = JSON.parse((await records(page))['novajs:save']).data;
+            return JSON.stringify({ uuid: (await s.ships()).find(x => x.mine)?.uuid, ship, credits, cargo, outfits, missions, escorts: escorts?.length });
+        };
+        const at = () => page.evaluate(() => { const s = window.novaClientState(); return s.kind === 'inSpace' ? s.system.systemId : s.kind; });
+        /** All the way, J held, and pressed anew while it changes; `during(i)`: as the client begins the i-th change. */
+        const fly = async (route, during = () => { }) => {
+            await page.keyboard.press('KeyM');
+            await page.waitForFunction(() => window.novaStarmap?.systemGraph, { timeout: 10000 });
+            for (const [i, id] of route.entries()) { await page.evaluate((id, more) => window.novaStarmap.systemGraph.onClickSystem(id, more), id, i > 0); }
+            await wait(200);
+            await page.keyboard.press('Escape');
+            await page.keyboard.down('ArrowUp');
+            await wait(1000);
+            await page.keyboard.up('ArrowUp');
+            let changes = 0, was, down = false;
+            for (const from = Date.now(); was !== route.at(-1);) {
+                if (Date.now() - from > 60000) { throw new Error(`on the way to ${route} at ${was} after a minute`); }
+                const now = await at();
+                if (now === 'transit' && down) { await page.keyboard.up('KeyJ'); down = false; } else if (!down) { await page.keyboard.down('KeyJ'); down = true; }
+                if (now === 'transit' && was !== 'transit') { during(changes++); }
+                was = now;
+                await wait(15);
+            }
+            await page.keyboard.up('KeyJ');
+            check(changes === route.length, `${s.name}: ${changes} changes of system to ${route.at(-1)}`);
+        };
+        /** Plays on for two seconds, with the room. */
+        const on = async what => {
+            await wait(1500);
+            await s.mark('on');
+            const [from, to] = await playsOn(page, 120) ?? [];
+            const { resyncFailed, desyncCount } = await page.evaluate(() => window.novaSim.status());
+            check(to > from && !resyncFailed && desyncCount === 0, `${s.name}: plays on ${what}, from tick ${from} to ${to}`);
+        };
+        await wait(1000);
+        const before = await pilot();
+        await fly(['nova:128', 'nova:129', 'nova:131']);
+        await on('after three jumps in one go');
+        await shot('there');
+        // The room anew, in the same call that tells the page of the jump.
+        await page.evaluate(() => window.resyncOn('FinishJumpEvent'));
+        await fly(['nova:129']);
+        const left = (await s.told()).findLast(m => m.system === 'nova:131' && (m.resync !== undefined || m.resynced !== undefined));
+        check(left && !left.done, `${s.name}: the room was being taken anew as the ship left it`);
+        await on('after it left in the middle of a resync');
+        await fly(['nova:128'], () => proxy.drop());
+        await on('after the line was cut at the change');
+        await fly(['nova:130'], () => { setTimeout(() => proxy.drop(), 150); });
+        await on('after the line was cut a little later');
+        await shot('back');
+        const after = await pilot();
+        check(before === after, `${s.name}: the same ship, credits, cargo, outfits and missions${before === after ? '' : `: ${before} / ${after}`}`);
+    } },
+
     /** Finds its own way through SYSTEMS systems of any game: with DATA=<the
      * folder of Nova Files and Plug-ins>, of that one. (Its output then tells of
      * that data: OUT and the output belong outside the repository.) HIRES=1: it
@@ -469,7 +530,7 @@ async function play(name, port, says) {
         saved[key.replace(mine, 'novajs:save')] = saved[key];
         delete saved[key];
     }
-    const result = { name, refuse: refuse ?? faulty, error, status, saved, told: await s.told(), said: await words(s.page),
+    const result = { name, refuse: refuse ?? faulty, error, status, saved, told: await s.told(), said: await words(s.page), workers: await s.page.evaluate(() => window.simulationWorkers),
         frames: await s.page.evaluate(() => window.frames_),
         errors: s.page.errors, complaints: s.complaints, log: server.log(), incidents: incidents(server) };
     if (process.env.EXPORT && port === PORT) {
@@ -504,8 +565,13 @@ for (const r of results) {
     } else {
         check(r.said.label === plays && r.said.notice === undefined,
             `${r.name}: still on that engine${r.said.notice ? `: ${r.said.notice}` : ''}`);
+        // The standard engine has a worker for each system, the other one for all.
+        const systems = r.told.filter((m, i, all) => m.system && m.system !== all.findLast((x, j) => j < i && x.system)?.system).length;
+        check(r.workers === (plays ? 1 : systems), `${r.name}: ${systems} systems in ${r.workers} workers`);
     }
-    check(r.errors.length === 0, `${r.name}: no errors on the page: ${r.errors.join('; ')}`);
+    // (What the page was fetching as the line was cut.)
+    const errors = r.errors.filter(text => !(SCENARIOS[NAME].proxy && /Failed to fetch$/.test(text)));
+    check(errors.length === 0, `${r.name}: no errors on the page: ${errors.join('; ')}`);
     check(r.incidents.length === 0 && r.status.desyncCount === 0, `${r.name}: no incident on the server`);
     console.log(r.name, r.said, r.status.rollbackEvents);
 }
