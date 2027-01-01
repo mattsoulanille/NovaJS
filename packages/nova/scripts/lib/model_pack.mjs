@@ -10,12 +10,22 @@ import { buildRez } from 'resource_fork/write';
 
 /** The resources of a plug-in file, in the order buildRez takes them. */
 async function resourcesOf(file) {
-    const map = await readFileResources(new NodeDataSource(), file);
+    let map;
+    try {
+        map = await readFileResources(new NodeDataSource(), file);
+    } catch (e) {
+        throw new Error(`${file} cannot be read as a plug-in: ${e.message}`);
+    }
     return Object.values(map).flatMap(byId => Object.values(byId))
-        .map(({ type, id, name, data }) => ({
-            type, id, name,
-            data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-        }));
+        .map(({ type, id, name, data }) => {
+            if (!data) {
+                throw new Error(`${file} is damaged: it has no data for its ${type} ${id}`);
+            }
+            return {
+                type, id, name,
+                data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+            };
+        });
 }
 
 /** The .glb files named, and those in the folders named. */
@@ -85,11 +95,18 @@ export async function packModels(paths, { out, plugin }) {
         .filter(r => r.type !== MODEL_RESOURCE || !models.has(r.id)) : [];
     const bytes = new Uint8Array(buildRez([...kept, ...models.values()]));
     await fs.mkdir(path.dirname(path.resolve(out)), { recursive: true });
-    // Whole or not at all: `out` may be the plug-in itself.
-    const unfinished = `${out}.${process.pid}.tmp`;
+    // Whole or not at all: `out` may be the plug-in itself. What a killed run
+    // leaves in a plug-in folder is no plug-in, as its name starts with a dot.
+    const target = await fs.realpath(out).catch(() => path.resolve(out));
+    const old = await fs.stat(target).catch(() => undefined);
+    const unfinished = path.join(path.dirname(target),
+        `.${path.basename(target)}.${process.pid}.tmp`);
     try {
-        await fs.writeFile(unfinished, bytes);
-        await fs.rename(unfinished, out);
+        await fs.writeFile(unfinished, bytes, { flush: true });
+        if (old) {
+            await fs.chmod(unfinished, old.mode);
+        }
+        await fs.rename(unfinished, target);
     } catch (e) {
         await fs.rm(unfinished, { force: true });
         throw e;

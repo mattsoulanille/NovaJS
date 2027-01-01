@@ -1,9 +1,9 @@
 import "jasmine";
 import { promises as fs } from "fs";
 import { tmpdir } from "os";
-import { join } from "path";
+import { basename, join } from "path";
 import { parseResourceFork } from "resource_fork/parse";
-import { buildResourceFork } from "resource_fork/write";
+import { buildResourceFork, buildRez } from "resource_fork/write";
 
 /** The tool's library, which is plain JavaScript: from dist. */
 interface ModelPack {
@@ -76,6 +76,38 @@ describe("packing models into a .rez", () => {
         expect(Object.keys(glTF)).toEqual(["1000", "1010", "1020"]);
         expect(glTF[1000].name).toBe("Shuttle");
         expect((await fs.readdir(folder)).sort()).toEqual(["models", "ships.rez"]);
+    });
+
+    it("writes over a plug-in without undoing its link or its permissions", async () => {
+        await fs.writeFile(at("real.rez"), new Uint8Array(buildResourceFork([
+            { type: "shïp", id: 128, name: "Skiff", data: [1, 2] }])));
+        await fs.chmod(at("real.rez"), 0o600);
+        await fs.symlink(at("real.rez"), at("link.rez"));
+        const rename = spyOn(fs, "rename").and.callThrough();
+        await pack([at("models")], { out: at("link.rez"), plugin: at("link.rez") });
+        expect((await fs.lstat(at("link.rez"))).isSymbolicLink()).toBeTrue();
+        expect((await fs.stat(at("real.rez"))).mode & 0o777).toBe(0o600);
+        expect(Object.keys(await read("real.rez"))).toEqual(["shïp", "glTF"]);
+        // What a killed run leaves behind must not load as a plug-in.
+        expect(basename(rename.calls.first().args[0] as string)).toMatch(/^\./);
+    });
+
+    it("refuses a file it cannot read whole, and leaves it alone", async () => {
+        const damaged = new Uint8Array(buildRez([
+            { type: "shïp", id: 128, name: "Skiff", data: [1, 2] }]));
+        const view = new DataView(damaged.buffer);
+        view.setUint32(view.getUint32(24 + 12, true) + 8 + 12, 99); // No such entry.
+        for (const [bytes, why] of [
+            [damaged, /no data for its shïp 128/],
+            [new TextEncoder().encode("not a plug-in"), /cannot be read as a plug-in/],
+        ] as const) {
+            await fs.writeFile(at("ships.rez"), bytes);
+            await expectAsync(pack([at("models")],
+                { out: at("ships.rez"), plugin: at("ships.rez") })).toBeRejectedWithError(why);
+            await expectAsync(pack([at("models")], { out: at("ships.rez") }))
+                .toBeRejectedWithError(why);
+            expect(new Uint8Array(await fs.readFile(at("ships.rez")))).toEqual(bytes);
+        }
     });
 
     it("refuses what the game would not draw", async () => {
