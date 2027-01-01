@@ -104,7 +104,7 @@ const HOST = real => `
             if (input.kind === 'addEntity' && input.entity.components.some(([name]) => name === 'ControlledBy')) { this.own = input.uuid; }
             if (input.kind === 'removeEntity') { this.docked = true; }
             this.tell({ asked: input.kind });
-            if (grid > 0) { this.waiting.push(input); } else { super.schedule(input); }
+            if (grid > 0 || this.rollback.tick + 1 < self.driven.release) { this.waiting.push(input); } else { super.schedule(input); }
         }
         /** Flies the ship \`self.driven.helm.ship\` alongside \`.to\`, by what the core says of both, and boards it
          * (\`.what\`: 'board'), or only gets there ('reach', until either is gone), or shoots at it until it is gone or disabled ('shoot'). */
@@ -142,8 +142,16 @@ const HOST = real => `
         earliestStamp(...args) { return grid > 0 ? -Infinity : super.earliestStamp(...args); }
         stepUntimed(count) {
             if (grid === 0) {
-                const { cost } = self.driven, { tick } = this.rollback, from = performance.now();
-                super.stepUntimed(count);
+                const { cost, release } = self.driven, { tick } = this.rollback, from = performance.now();
+                // (What was asked for before is done on that tick.)
+                const before = release - 1 - tick;
+                if (this.waiting.length > 0 && before < count) {
+                    if (before > 0) { super.stepUntimed(before); }
+                    this.waiting.splice(0).forEach(input => super.schedule(input));
+                    super.stepUntimed(count - Math.max(0, before));
+                } else {
+                    super.stepUntimed(count);
+                }
                 const ms = performance.now() - from;
                 cost.ticks += Math.max(0, this.rollback.tick - tick);
                 cost.ms += ms;
@@ -204,7 +212,7 @@ const HOST = real => `
             const frame = super.snapshotUntimed();
             for (const { name, tick, entityUuids } of frame.events) {
                 if (name === 'LandEvent' && entityUuids?.includes(this.own) && grid > 0) { this.landed = (Math.floor(tick / grid) + 2) * grid; }
-                this.tell({ event: name, tick });
+                this.tell({ event: name, tick, ...(entityUuids?.includes(this.own) ? { own: true } : {}) });
                 self.driven.happened(name, tick, this.core.systemId);
             }
             return frame;
@@ -294,6 +302,28 @@ const CORES = real => `
         } };
     }`;
 
+/** The lists, maps, sets and buffers that `roots` lead to by plain fields, and
+ * how many entries (bytes, for a buffer) each has: what grows is to have a name.
+ * (As text it goes into the page and the worker: it uses nothing from here.) */
+export function sizesOf(roots) {
+    const found = {}, seen = new Set(), todo = Object.entries(roots).map(([path, value]) => [path, value, 0]);
+    for (const [path, value, depth] of todo) {
+        if (value === null || typeof value !== 'object' || seen.has(value)
+            || typeof Node !== 'undefined' && value instanceof Node) { continue; }
+        seen.add(value);
+        const size = value.byteLength ?? (Array.isArray(value) ? value.length : value instanceof Map || value instanceof Set ? value.size : undefined);
+        if (size !== undefined) {
+            if (size >= 8) { found[path] = size; }
+            continue;
+        }
+        if (depth > 7 || todo.length > 100000) { continue; }
+        for (const key of Object.getOwnPropertyNames(value)) {
+            try { todo.push([`${path}.${key}`, value[key], depth + 1]); } catch { /* A getter that is not ready. */ }
+        }
+    }
+    return found;
+}
+
 /** The build's simulation worker, driven as `plan` says: `grid` (0: as the
  * build's), `first`, `refuse` ({ how: 'no' | 'trap', on?: an input's kind, system?, nth?,
  * after?: ticks after it, tick?: or this very tick, call?: or the nth call of
@@ -326,6 +356,8 @@ export async function drivenWorker(plan) {
                 memory: undefined,
                 // The last tick of the slot that the page is in.
                 gate: Infinity,
+                // Without a grid: no input comes before this tick.
+                release: 0,
                 awaits: { what: 'addEntity', ticks: ${2 * GRID} },
                 happened: (what, tick, system) => {
                     const { awaits } = self.driven;
@@ -358,9 +390,13 @@ export async function drivenWorker(plan) {
                 if (data.resync) { void self.driven.host.resync(true); }
                 if (data.where) {
                     const { host } = self.driven;
-                    channel.postMessage({ where: new Map(host.core.encodedEntity(host.own)?.components).get('MovementState')?.position ?? null });
+const moving = new Map(host.core.encodedEntity(host.own)?.components).get('MovementState');
+                    channel.postMessage({ where: moving ? { ...moving.position, heading: moving.rotation.angle ?? moving.rotation } : null });
                 }
                 if (data.memory) { channel.postMessage({ memory: self.driven.memory?.buffer.byteLength ?? 0, system: self.driven.host.core.systemId }); }
+                if (data.release !== undefined) { self.driven.release = data.release; }
+                if (data.give) { self.driven.host.schedule(data.give); }
+                if (data.sizes) { channel.postMessage({ sizes: (${sizesOf})({ host: self.driven.host }) }); }
                 if (data.spawn) { void self.driven.host.spawnNpcsAcrossSystem(data.spawn); }
                 if (data.helm) {
                     const { grid, first } = self.drivenPlan, { tick } = self.driven.host.rollback;
@@ -423,7 +459,13 @@ function prepare(player) {
     window.cost = () => ask('cost');
     /** Bytes of the engine's memory (0 for the standard one). */
     window.engineMemory = () => ask('memory');
-    /** Where the player's ship is. (The display has it a little further on.) */
+    /** Without a grid: holds what is asked for from now on until the tick, and does it then. */
+    window.release = tick => channel.postMessage({ release: tick });
+    /** An input to the host as the page's own would be, without the dialog for it. */
+    window.give = input => channel.postMessage({ give: input });
+    /** How many entries each list, map and buffer has that the worker's host leads to, by its path. */
+    window.workerSizes = () => ask('sizes');
+    /** Where the player's ship is, and its heading. (The display has it a little further on.) */
     window.where = () => ask('where');
     window.board = (ship, to, what = 'board') => channel.postMessage({ helm: { ship, to, what } });
     window.simTick = () => {
@@ -527,6 +569,16 @@ export async function drivenSession(browser, server, { engine, worker, query = '
             await session.after('addEntity', 2, undefined, 120000);
             await inSpace(page);
         },
+        /** Draws only every `n`th frame from now on: all the rest of a frame is done,
+         * but drawing without a graphics card takes several processors for each page. */
+        draws: n => page.evaluate(n => {
+            const { renderer, stage } = window.app, render = renderer.render;
+            let i = 0;
+            // (To the screen. What is drawn for later is drawn.)
+            renderer.render = function (what, options, ...rest) {
+                return what === stage && !options?.renderTexture && ++i % n ? undefined : render.call(this, what, options, ...rest);
+            };
+        }, n),
         tick: () => page.evaluate(() => window.simTick()),
         /** Until the simulation has played `tick` of this room. */
         async until(tick, timeout = 25000) {

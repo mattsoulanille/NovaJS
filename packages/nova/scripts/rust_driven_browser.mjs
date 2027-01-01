@@ -20,6 +20,8 @@
  * FAULTY=<file> (rust_faulty_engine.mjs) and has to find by itself that it
  * differs.
  *
+ * DRAWS=15 draws only every 15th frame, for less work: a picture may be older then.
+ *
  * EXPORT=<file> saves the first engine's pilot at the end as a file, by the
  * title's Open Pilot. PILOT=<such a file> has all of them import it there and
  * play it from where it is, whatever system and ship the scenario names.
@@ -76,7 +78,7 @@ async function board(s, wanted) {
 async function jump(s, shot, to) {
     const { page } = s;
     await s.press('KeyM');
-    await page.waitForFunction(() => window.novaStarmap?.systemGraph, { timeout: 10000 });
+    await page.waitForFunction(() => !!window.novaStarmap?.systemGraph, { timeout: 10000 });
     await s.slot();
     await page.evaluate(id => window.novaStarmap.systemGraph.onClickSystem(id, false), to);
     await s.slot();
@@ -561,7 +563,7 @@ const SCENARIOS = {
      * folder of Nova Files and Plug-ins>, of that one. (Its output then tells of
      * that data: OUT and the output belong outside the repository.) HIRES=1: it
      * hires an escort in each bar. ALSO=plunder,fighters,mine: it does that too,
-     * in each system, and QUERY=<&ship=…&system=…> has it begin with what it takes
+     * in each system (scoop: it mines once it has looked for a scoop to buy), and QUERY=<&ship=…&system=…> has it begin with what it takes
      * (at twice the speed only with &twice). */
     wander: { seed: Number(process.env.SEED ?? 59011), ...BIG_GAME, query: process.env.QUERY ?? '&twice', play: (s, shot) => wander(s, shot, {
         also: process.env.ALSO?.split(',') ?? [],
@@ -665,6 +667,7 @@ async function play(name, port, says) {
         } else {
             await s.enter();
         }
+        if (process.env.DRAWS) { await s.draws(Number(process.env.DRAWS)); }
         await scenario.play(s, shot, server, proxy);
         if (scenario.grid !== 0) { await s.rest(); }
     } catch (e) {
