@@ -693,6 +693,10 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             const here = this.remoteInputs.some(({ peerId, seq }) => peerId === record.peerId && seq === record.seq);
             if (!here) { return integrateRemoteInputs.call(this); }
             delete this.integrateRemoteInputs;
+            // (Nor does it if it could not take the room anew at once: what else came with the
+            // record would be missed until it may, which is what the cooldown is for.)
+            if (Date.now() - this.lastResyncTime < this.resyncCooldownMs) { return integrateRemoteInputs.call(this); }
+            met('went back further than the ring');
             Object.defineProperty(core, 'earliestTick', { value: -1, configurable: true });
             try {
                 integrateRemoteInputs.call(this);
@@ -742,8 +746,9 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             const sentTo = sessions.get(uuid);
             const copy = structuredClone(message);
             const sentAt = clock.now;
-            const late = engines && rollback?.kind === 'inputs'
-                && rollback.record.inputs.map(input => links.get(uuid).late.get(input.uuid)).find(Boolean);
+            // (Not one that has something else of its tick in it: that would be missed.)
+            const late = engines && rollback?.kind === 'inputs' && rollback.record.inputs.length === 1
+                && links.get(uuid).late.get(rollback.record.inputs[0].uuid);
             if (late) {
                 const { lines } = links.get(uuid);
                 lateUntil = Math.max(lateUntil, clock.now + late.forMs);
@@ -774,6 +779,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
     // ---- lines that go and come back (--engines)
     /** Every one that went, by the clock. */
     const cuts = [];
+    /** Everybody is to come to rest: no line goes any more. */
+    let ending = false;
     /**
      * The player's line goes, whatever it is at: nothing under way arrives, the
      * host plays on alone, and after `awayMs` there is a new connection under a new
@@ -782,7 +789,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
     function cut(session, { awayMs, heardMs }) {
         const { uuid } = session;
         const link = links.get(uuid);
-        if (link.down || session.left) { return; }
+        if (link.down || session.left || ending) { return; }
         for (const moment of midstOf(session)) { met(`cut in ${moment}`); }
         met('cuts');
         // (An instant after what it went in the middle of.)
@@ -851,6 +858,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
     }
     /** Its core gives up in this very call. */
     function givesUp(session) {
+        // (What a system that was left still played counts for nobody.)
+        if (session.stock) { return; }
         session.gaveUpAt = clock.now;
         session.gaveUpIn = session.host?.resyncing ? 'resync'
             : session.host?.joinInFlight || !session.host ? 'join' : 'flight';
@@ -1074,7 +1083,9 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         const { host } = session;
         if (!host || session.stock) { return; }
         session.stock = { status: host.status(), depth: host.perfCounters().rollbackMaxDepth,
-            standard: host.onStandardCore, recovering: host.resyncing || host.joinInFlight !== undefined };
+            standard: host.onStandardCore, recovering: host.resyncing || host.joinInFlight !== undefined,
+            // (It gave up, and its worker stood still until the end: nobody could do anything about it.)
+            noTurn: session.gaveUpAt !== undefined && clock.now < session.busyUntil && host.core.refusal !== undefined };
     }
 
     function frameLength(session) {
@@ -1316,12 +1327,14 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
     function judgeEngines() {
         const played = allSessions.filter(({ host }) => host).map(session => {
             takeStock(session);
-            const { stock: { status, depth, standard, recovering }, uuid } = session;
+            const { stock: { status, depth, standard, recovering, noTurn }, uuid } = session;
             const { engine } = links.get(uuid).peer;
             const counts = status.rollbackEvents ?? {};
             const name = `${uuid}.${session.index} (${engine}) in ${session.system}`;
             const fired = session.gaveUpAt !== undefined;
-            if (fired && !recovering) {
+            if (fired && noTurn) {
+                met('gave up, and left before its next step');
+            } else if (fired && !recovering) {
                 const resyncs = (counts.resync ?? 0) - session.resyncsBefore;
                 if (status.coreRefusal === undefined) {
                     fail('refusalSwallowed', `${name} at ${session.gaveUpAt}`);
@@ -1370,8 +1383,10 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 link.lastDue.up, link.lastDue.down]));
         await run(unstalled + 6000);
         // (And every rebuild under way: a bad link's takes a while.)
+        ending = true;
         const rebuilding = () => [...sessions.values()].some(session =>
             !session.left && (!session.ready || links.get(session.uuid).down
+                || (engines && session.comm.uuid !== links.get(session.uuid).id)
                 || session.hitchMs > 0 || clock.now < session.busyUntil
                 || session.host.resyncing || session.host.joinInFlight));
         for (let i = 0; i < 90 && rebuilding(); i++) {
@@ -1394,8 +1409,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             if (parked.length === 0 && !(engines && toldTo > 0)) { continue; }
             const parkAt = parked.length > 0
                 ? Math.max(...parked.map(tickOf)) + 1 : toldTo;
+            for (const session of parked) { session.parked = true; }
             for (const session of parked) {
-                session.parked = true;
                 const status = session.host.status();
                 if (status.desyncCount !== 0) {
                     fail('desyncCount', `${session.uuid} ${status.desyncCount}`);
@@ -1405,6 +1420,11 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 }
                 for (let i = 0; tickOf(session) < parkAt && i < 2000; i++) {
                     session.host.step();
+                }
+                // (Who is at the end of what it has heard of the room waits for more.)
+                for (let wait = 0; tickOf(session) < parkAt && wait < 20; wait++) {
+                    await run(clock.now + 500);
+                    for (let i = 0; tickOf(session) < parkAt && i < 200; i++) { session.host.step(); }
                 }
                 if (tickOf(session) !== parkAt) {
                     fail('cannotPark', `${session.uuid} at ${tickOf(session)} `

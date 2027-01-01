@@ -278,7 +278,9 @@ class Tap {
         } else if (name === 'step') {
             this.answersTo(this.inner.tick);
         } else if (name === 'fastForward') {
-            return result.then(() => this.answersTo(this.inner.tick, undefined, Math.max(before, this.inner.tick - ROLLBACK_HISTORY_CAPACITY + 1)));
+            // (One long way keeps the last of them alone. Both at once play it in slices, and keep all.)
+            return result.then(() => this.answersTo(this.inner.tick, undefined,
+                this.both ? before : Math.max(before, this.inner.tick - ROLLBACK_HISTORY_CAPACITY + 1)));
         }
         return result;
     }
