@@ -1,20 +1,10 @@
 import "jasmine";
 import { getDefaultAnimationImage } from "novadatainterface/animation";
 import {
-    bankOfFrameSet, gateClipPosition, headingAngle, headingIndex,
-    MODEL_HEADINGS, signedAngle,
+    bankOfFrameSet, gateClipPosition, signedAngle,
 } from "./model_pose.js";
 
 describe("model poses", () => {
-    it("draws the nearest heading, wrapping past a full turn", () => {
-        const step = 2 * Math.PI / MODEL_HEADINGS;
-        expect(headingIndex(0)).toBe(0);
-        expect(headingIndex(step * 0.6)).toBe(1);
-        expect(headingIndex(-step)).toBe(MODEL_HEADINGS - 1);
-        expect(headingIndex(2 * Math.PI - step * 0.4)).toBe(0);
-        expect(headingAngle(headingIndex(Math.PI))).toBeCloseTo(Math.PI, 9);
-    });
-
     it("takes the short way round between headings", () => {
         expect(signedAngle(2 * Math.PI - 0.1)).toBeCloseTo(-0.1, 9);
         expect(signedAngle(-2 * Math.PI + 0.1)).toBeCloseTo(0.1, 9);

@@ -4,8 +4,8 @@ import { getDefaultModelData, ModelData } from "novadatainterface/model_data";
 import * as PIXI from "pixi.js";
 import type { DisplayAssetDataInterface } from "../../client/gamedata/display_asset_data.js";
 import { AnimationGraphic } from "../animation_graphic.js";
+import { copyShip } from "../jump_starfield.js";
 import { ModelLibrary, ModelSource } from "./model_library.js";
-import { headingAngle, MODEL_HEADINGS } from "./model_pose.js";
 import type { LoadedModel, ModelJob, ModelRenderer } from "./model_renderer.js";
 
 const SHEET = "nova:1000";
@@ -90,58 +90,53 @@ const isPicture = (sprite: PIXI.Sprite) =>
 
 describe("3D models on a graphic", () => {
     it("never shows a destroyed picture, however full its memory gets", async () => {
-        // About 4 MB a picture: all the headings are several times the limit.
+        // About 4 MB a picture: all the steps are several times the limit.
         const { library, source } = await makeLibrary(510);
         let now = 0;
         spyOn(performance, "now").and.callFake(() => now);
-        const [turning, stopped] = [makeGraphic(), makeGraphic()];
-        for (const graphic of [turning, stopped]) {
-            graphic.setModel(library, source, false);
-            graphic.model!.draw(graphic);
-        }
-        expect(isPicture(spriteOf(stopped))).toBeTrue();
-        for (let i = 1; i < MODEL_HEADINGS; i++) {
+        const ships = Array.from({ length: 60 }, () => makeGraphic());
+        ships.forEach((ship, i) => {
             now += 100;
             library.beginFrame();
-            turning.rotation = headingAngle(i);
-            turning.model!.draw(turning);
-            expect(isPicture(spriteOf(turning))).toBeTrue();
-            expect(spriteOf(turning).texture.baseTexture)
-                .withContext(`heading ${i}`).not.toBeNull();
-        }
-        // The one that is no longer drawn gave its picture up, and shows
-        // its sheet.
-        expect(isPicture(spriteOf(stopped))).toBeFalse();
-        expect(source.shared.size).toBeLessThan(MODEL_HEADINGS / 2);
+            ship.setModel(library, source, false);
+            // The earlier ones are out of sight.
+            for (const seen of ships.slice(Math.max(0, i - 2), i + 1)) {
+                seen.model!.draw(seen);
+                expect(isPicture(spriteOf(seen))).toBeTrue();
+                expect(spriteOf(seen).texture.baseTexture)
+                    .withContext(`ship ${i}`).not.toBeNull();
+            }
+        });
+        // One that is no longer drawn gave its picture up, and shows its sheet.
+        expect(isPicture(spriteOf(ships[0]!))).toBeFalse();
+        expect(library.stats().own).toBeLessThan(40);
     });
 
-    it("shares the pictures of a model with nothing moving in it", async () => {
-        const { library, source, jobs } = await makeLibrary(20, { bank: 12 });
-        const ships = [makeGraphic(), makeGraphic()];
-        for (const ship of ships) {
-            ship.setModel(library, source, false);
-            ship.rotation = headingAngle(7) + 0.01;
-            ship.setFramesToUse("left");
-            ship.model!.draw(ship);
+    it("shares the pictures of what does not turn", async () => {
+        const { library, source, jobs } = await makeLibrary(20, { frames: "static" });
+        const planets = [makeGraphic(), makeGraphic()];
+        for (const planet of planets) {
+            planet.setModel(library, source, false);
+            planet.model!.draw(planet);
         }
         expect(jobs.length).toBe(1);
-        expect(jobs[0]!.pose.bank).toBe(-1);
-        expect(spriteOf(ships[0]!).texture).toBe(spriteOf(ships[1]!).texture);
-        expect(spriteOf(ships[0]!).rotation).toBeCloseTo(0.01, 6);
+        expect(spriteOf(planets[0]!).texture).toBe(spriteOf(planets[1]!).texture);
     });
 
-    it("draws a model with moving or fixed parts at its exact pose", async () => {
-        for (const [more, fixed] of [[{ clips: ["loop"] }, false], [{}, true]] as
-            Array<[Partial<ModelData>, boolean]>) {
+    it("draws each ship at its exact pose", async () => {
+        for (const [more, fixed] of [[{ bank: 12 }, false], [{ clips: ["loop"] }, false],
+            [{}, true]] as Array<[Partial<ModelData>, boolean]>) {
             const { library, source, jobs } = await makeLibrary(20, more, fixed);
             const ships = [makeGraphic(), makeGraphic()];
             ships.forEach((ship, i) => {
                 ship.setModel(library, source, false);
                 ship.rotation = 1.2345;
+                ship.setFramesToUse("left");
                 ship.clipPosition = { clip: "loop", phase: 0.1 + i / 10 };
                 ship.model!.draw(ship);
                 expect(spriteOf(ship).rotation).toBe(0);
                 expect(jobs.at(-1)!.pose.heading).toBeCloseTo(1.2345, 9);
+                expect(jobs.at(-1)!.pose.bank).toBe(more.bank ? -1 : 0);
             });
             if (more.clips) {
                 expect(jobs.map(job => job.pose.phase)).toEqual([0.1, 0.2]);
@@ -155,6 +150,26 @@ describe("3D models on a graphic", () => {
             expect(library.stats().own).toBe(0);
             expect(library.stats().megabytes).toBe(0);
         }
+    });
+
+    it("leaves a jumping ship's copy its pictures after the ship is gone", async () => {
+        const { library, source } = await makeLibrary(20, { layers: ["thrust"] });
+        const ship = makeGraphic("glowImage");
+        new PIXI.Container().addChild(ship.container);
+        ship.setModel(library, source, false);
+        ship.glowAlpha = 1;
+        ship.model!.draw(ship);
+        const copy = copyShip(ship.container, ship.addContainer,
+            texture => library.borrow(texture))!;
+        const textures = copy.children.map(child => (child as PIXI.Sprite).texture)
+            .filter(texture => texture instanceof PIXI.RenderTexture);
+        expect(textures.length).toBe(2);
+        ship.model!.hide();
+        // What PIXI needs to draw them.
+        expect(textures.every(t => t.baseTexture && t._uvs)).toBeTrue();
+        copy.destroy({ children: true });
+        expect(textures.some(t => t.baseTexture)).toBeFalse();
+        expect(library.stats().megabytes).toBe(0);
     });
 
     it("draws the model's own glows, but keeps a sprite glow it lacks", async () => {

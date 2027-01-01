@@ -3,6 +3,7 @@ import { Query } from "nova_ecs/query";
 import { Resource } from "nova_ecs/resource";
 import { System } from "nova_ecs/system";
 import { SingletonComponent } from "nova_ecs/world";
+import { PlayerShipSelector } from "../../nova_plugin/player/index.js";
 import {
     AnimationGraphicComponent, ObjectDrawSystem, ShipGlowOrderSystem,
     TumbleDrawSystem,
@@ -22,6 +23,8 @@ const FirstModelResource = new Resource<{ index: number }>('FirstModel');
 
 const GraphicsQuery = new Query([AnimationGraphicComponent] as const,
     'ModelDrawGraphicsQuery');
+const OwnShipQuery = new Query([AnimationGraphicComponent, PlayerShipSelector] as const,
+    'ModelDrawOwnShipQuery');
 
 /**
  * Draws the graphics that have a 3D model from it, once every other system
@@ -29,13 +32,21 @@ const GraphicsQuery = new Query([AnimationGraphicComponent] as const,
  */
 export const ModelDrawSystem = new System({
     name: 'ModelDrawSystem',
-    args: [GraphicsQuery, FirstModelResource, SingletonComponent] as const,
-    step(graphics, first) {
+    args: [GraphicsQuery, OwnShipQuery, FirstModelResource,
+        SingletonComponent] as const,
+    step(graphics, ownShip, first) {
         const library = sharedModelLibrary();
         if (!library) {
             return;
         }
         library.beginFrame();
+        // The player's own ship never waits. It has nothing left to draw when its
+        // turn among the others comes.
+        for (const [graphic] of ownShip) {
+            if (graphic.container.visible) {
+                graphic.model?.draw(graphic);
+            }
+        }
         const count = graphics.length;
         const start = first.index < count ? first.index : 0;
         let waiting: number | undefined;

@@ -3,11 +3,11 @@
  * the pictures drawn of them.
  *
  * A model is drawn into a texture, and the display goes on handling an
- * ordinary sprite (tints, cloaks, murk, the target pane). The pictures of a
- * model with nothing moving in it are kept: every ship of a class shares
- * them, and a ship flying straight costs nothing. One with a clip or a part
- * that holds still is drawn again for each ship whenever its pose changes
- * (model_graphic.ts), at the exact pose.
+ * ordinary sprite (tints, cloaks, murk, the target pane). Each ship has a
+ * picture of its own, drawn again at its exact pose whenever that changes
+ * (model_graphic.ts): turning a picture instead looks wrong, as the ship is
+ * seen from an angle. One flying straight costs nothing. What does not turn,
+ * such as a planet or an asteroid, shares its pictures with all of its kind.
  *
  * Whatever is not ready, the sprite sheet still draws.
  */
@@ -17,9 +17,7 @@ import type {
     DisplayAssetDataInterface, DisplayAssetDataResources,
 } from "../../client/gamedata/display_asset_data.js";
 import { enhancementEnabled } from "../../enhancements.js";
-import {
-    headingAngle, headingIndex, MODEL_HEADINGS, ModelPose,
-} from "./model_pose.js";
+import type { ModelPose } from "./model_pose.js";
 import type {
     LoadedModel, ModelJob, ModelRenderer,
 } from "./model_renderer.js";
@@ -32,6 +30,8 @@ const MAX_PICTURE_BYTES = 128 * 1024 * 1024;
 const PICTURE_IN_USE_MS = 1000;
 /** Pictures drawn per display frame, but for those a ship cannot wait for. */
 const DRAWS_PER_FRAME = 32;
+/** Milliseconds a display frame may spend on such pictures. */
+const DRAW_MS_PER_FRAME = 5;
 /** The largest square a model is drawn in, in texels. */
 const MAX_TEXTURE_SIZE = 1024;
 /** Headings of a shot, all drawn at once into one texture. */
@@ -61,10 +61,15 @@ export interface ModelPicture {
     lastUsed: number;
     /** Told when the picture is dropped, before it is destroyed. */
     readonly holders: Set<() => void>;
+    /** Uses of the texture that outlive its ship: see
+     * {@link ModelLibrary.borrow}. */
+    borrowed: number;
+    /** Out of use but for those. */
+    dropped: boolean;
 }
 
 export class ModelSource {
-    /** The pictures every ship shares, by pose and part. */
+    /** The pictures all of a kind share, by the clip's step and the part. */
     readonly shared = new Map<number, ModelPicture>();
     /** The pictures that belong to one ship each. */
     readonly own = new Set<ModelPicture>();
@@ -85,6 +90,7 @@ export class ModelLibrary {
     private resolution = 0;
     private bytes = 0;
     private drawsLeft = DRAWS_PER_FRAME;
+    private msLeft = DRAW_MS_PER_FRAME;
     private wasEnabled = true;
     private contentVersion = 0;
     private drawn = 0;
@@ -127,12 +133,13 @@ export class ModelLibrary {
     /** Lets this display frame draw its share. */
     beginFrame() {
         this.drawsLeft = DRAWS_PER_FRAME;
+        this.msLeft = DRAW_MS_PER_FRAME;
         this.checkResolution();
     }
 
     /** Whether this display frame may still draw a picture that can wait. */
     get canDraw(): boolean {
-        return this.drawsLeft > 0;
+        return this.drawsLeft > 0 && this.msLeft > 0;
     }
 
     /** The loaded model; the first call for a model starts loading it. */
@@ -158,39 +165,36 @@ export class ModelLibrary {
         this.contentVersion++;
     }
 
-    /** Whether a model's pictures are kept and shared: it has a limited
-     * number of poses. */
+    /** Whether a model's pictures are kept and shared: it does not turn, and
+     * has few poses. */
     keeps(model: LoadedModel): boolean {
-        if (model.fixed.any) {
+        const { frames } = model.data;
+        if (frames === 'headings' || model.fixed.any) {
             return false;
         }
         if (model.clips.names.length === 0) {
             return true;
         }
         const { size } = this.frameOf(model);
-        return model.data.frames === 'loop'
-            && size * size * 4 * LOOP_STEPS <= LOOP_BYTES;
+        return frames === 'loop' && size * size * 4 * LOOP_STEPS <= LOOP_BYTES;
     }
 
     /**
-     * The shared picture nearest to `pose`; undefined if it is not drawn yet
-     * and `mayDraw` is false.
+     * The shared picture nearest to `pose`, which has no heading; undefined if
+     * it is not drawn yet and `mayDraw` is false.
      */
     sharedPicture(source: ModelSource, model: LoadedModel, pose: ModelPose,
         part: ModelPart, mayDraw: boolean): ModelPicture | undefined {
-        const heading = headingIndex(pose.heading);
         const step = Math.round(pose.phase * LOOP_STEPS) % LOOP_STEPS;
-        const key = ((step * 3 + pose.bank + 1) * MODEL_HEADINGS + heading)
-            * 32 + partKey(part);
+        const key = step * 32 + partKey(part);
         let picture = source.shared.get(key);
         if (!picture) {
             if (!mayDraw) {
                 return undefined;
             }
             picture = this.makePicture(model);
-            this.drawPicture(model, picture, {
-                ...pose, heading: headingAngle(heading), phase: step / LOOP_STEPS,
-            }, part);
+            this.drawPicture(model, picture,
+                { ...pose, phase: step / LOOP_STEPS }, part);
             source.shared.set(key, picture);
         }
         picture.lastUsed = performance.now();
@@ -241,7 +245,7 @@ export class ModelLibrary {
                     ? Math.min(MAX_SHOT_STEPS, 2 * sheetFrames) : 1;
             source.shotFrames = this.drawShot(model,
                 Array.from({ length: count }, (_, i): ModelPose => ({
-                    heading: frames === 'headings' ? headingAngle(i, count) : 0,
+                    heading: frames === 'headings' ? 2 * Math.PI * i / count : 0,
                     bank: 0, phase: frames === 'loop' ? i / count : 0,
                 })));
         }
@@ -259,18 +263,21 @@ export class ModelLibrary {
             texture: this.makeTexture(size, resolution), bytes,
             pose: { heading: 0, bank: 0, phase: 0 },
             lastUsed: performance.now(), holders: new Set(),
+            borrowed: 0, dropped: false,
         };
     }
 
     private drawPicture(model: LoadedModel, picture: ModelPicture,
         pose: ModelPose, part: ModelPart) {
         const { size, pixelsPerUnit } = this.frameOf(model);
+        const start = performance.now();
         this.drawing!.draw(model, pixelsPerUnit, [{
             pose, ...part,
             target: { texture: this.glTexture(picture.texture), x: 0, y: 0, size },
         }]);
         picture.pose = pose;
         this.drawsLeft--;
+        this.msLeft -= performance.now() - start;
         this.drawn++;
     }
 
@@ -378,13 +385,44 @@ export class ModelLibrary {
         this.contentVersion++;
     }
 
+    /**
+     * Keeps the picture that has this texture from being destroyed until the
+     * function returned is called: for whatever goes on showing a ship's
+     * texture without the ship. Undefined if it is no model's.
+     */
+    borrow(texture: PIXI.Texture): (() => void) | undefined {
+        for (const { shared, own } of this.sources.values()) {
+            for (const picture of [...shared.values(), ...own]) {
+                if (picture.texture !== texture) {
+                    continue;
+                }
+                picture.borrowed++;
+                let done = false;
+                return () => {
+                    if (done) {
+                        return;
+                    }
+                    done = true;
+                    picture.borrowed--;
+                    if (picture.dropped) {
+                        this.drop(picture);
+                    }
+                };
+            }
+        }
+        return undefined;
+    }
+
     private drop(picture: ModelPicture) {
-        this.bytes -= picture.bytes;
         for (const dropped of picture.holders) {
             dropped();
         }
         picture.holders.clear();
-        picture.texture.destroy(true);
+        picture.dropped = true;
+        if (picture.borrowed === 0) {
+            this.bytes -= picture.bytes;
+            picture.texture.destroy(true);
+        }
     }
 
     /** For the console and the headless checks. */

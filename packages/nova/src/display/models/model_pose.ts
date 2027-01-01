@@ -22,22 +22,6 @@ export interface ModelPose {
     readonly clip?: ModelClip;
 }
 
-/**
- * Headings a turning model is drawn at, if its pictures are kept. A sprite
- * shows the nearest one rotated by what is left over: at most 0.75 degrees,
- * so its lighting does not visibly turn with it.
- */
-export const MODEL_HEADINGS = 240;
-
-/** The index of the drawn heading nearest to `angle`. */
-export function headingIndex(angle: number, headings = MODEL_HEADINGS): number {
-    return mod(Math.round(angle / TWO_PI * headings), headings);
-}
-
-export function headingAngle(index: number, headings = MODEL_HEADINGS): number {
-    return index * TWO_PI / headings;
-}
-
 /** `angle` in [-pi, pi). */
 export function signedAngle(angle: number): number {
     return mod(angle + Math.PI, TWO_PI) - Math.PI;

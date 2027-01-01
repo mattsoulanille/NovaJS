@@ -608,10 +608,11 @@ game, as it does today. A tag for that can come later.)
   or first-frame-between orders (`spöb` Flags2) are not smoothed.
 - A model replaces the hull sheet and the alt sheet (the Aurora Thunderforge's
   drum), so it must include both.
-- Models with a clip or a fixed part are drawn for each ship at its exact pose,
-  whenever that changes, not cached: every heading at every step does not fit in
-  memory. A small model that loops without turning, such as an asteroid, and
-  every model without a clip keep the cache.
+- Each ship is drawn at its exact pose, whenever that changes. A ship flying
+  straight costs nothing. When a frame has drawn its share, the ships left over
+  turn the picture they have, and go first in the next one. What does not turn
+  (planets, asteroids) keeps its pictures and shares them.
+- Unguided shots are drawn once at 72 headings, all into one texture.
 - A glow the model lacks stays the sprite's. A shot has no glow sprites, so its
   model's layers are always lit.
 - `shän` flags 0x0001 and 0x0002 together light the engines while a ship turns.

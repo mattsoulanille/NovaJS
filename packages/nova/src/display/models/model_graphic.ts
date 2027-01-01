@@ -132,7 +132,9 @@ export class ModelGraphic {
         for (const glow of this.glows) {
             const { visible, alpha } = glow.sprite.pixiSprite;
             if (visible && alpha > 0) {
-                glow.show(model, pose, rotation, this.keep, mayDraw);
+                // One that was out may be as it was when it last shone.
+                glow.show(model, pose, rotation, this.keep,
+                    mayDraw || glow.stale(pose.heading));
             }
         }
     }
