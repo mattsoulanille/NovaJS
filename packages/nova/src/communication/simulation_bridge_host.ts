@@ -2214,7 +2214,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * still for longer than the echo timeout reads the echo and the syncs
      * long after it in one go, and steps only then. */
     private echoWaits(seq: number) {
-        const own = this.world.resources.get(CommunicatorResource)?.uuid;
+        const own = this.communicator?.uuid;
         const isIt = (record: InputRecord) =>
             record.seq === seq && record.peerId === own;
         return this.remoteInputs.some(isIt)
