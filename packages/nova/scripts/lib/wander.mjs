@@ -7,7 +7,7 @@
  * and the worker waits for it (`settle`): then every engine shows it the same.
  */
 
-import { wait } from './rust_switch.mjs';
+import { wait, words } from './rust_switch.mjs';
 
 /** What closes a dialog, the best first. */
 const ANSWERS = ['Accept', 'Yes', 'Okay', 'OK', 'Close Channel', 'Done', 'No', 'Cancel'];
@@ -61,6 +61,128 @@ export function explorer(s, note = () => { }, seed = 0, hires = false) {
         }
         for (const key of keys) { await page.keyboard.up(key); }
         await next();
+    }
+
+    /** Whether the helm has said that it is. */
+    const there = () => page.evaluate(() => {
+        const at = window.told.findIndex((m, i) => i >= (window.seen ?? 0) && m.event === 'alongside');
+        if (at >= 0) { window.seen = at + 1; }
+        return at >= 0;
+    });
+    /** The helm to nothing, which is there at once. */
+    async function halt() {
+        const ship = await me();
+        if (!ship) { return; }
+        await page.evaluate(ship => window.board(ship, '', 'reach'), ship.uuid);
+        await next();
+        await there();
+    }
+    /** Flies to it, and boards it or does `what` else the session's helm knows. */
+    const goes = async (to, what, slots = 1) => {
+        const ship = await me();
+        if (!ship) { return; }
+        // (What it shot at before may have been gone at last, which it has said too.)
+        while (await there()) { }
+        await page.evaluate((ship, to, what) => window.board(ship, to, what), ship.uuid, to, what);
+        for (let i = 0; i < 40; i++) {
+            await next();
+            if (await there()) { return next(slots); }
+            await answer();
+        }
+        // (Too fast for it.)
+        note('did not get there');
+        await halt();
+        await next(slots);
+    };
+    const near = (list, at) => list.sort((a, b) => Math.hypot(a.x - at.x, a.y - at.y) - Math.hypot(b.x - at.x, b.y - at.y)
+        || (a.uuid < b.uuid ? -1 : 1))[0];
+
+    /** Shoots at the nearest until one is disabled, and takes what that has. */
+    async function plunder(most = 60) {
+        // (A wreck that was there before has nobody aboard, and nothing.)
+        const done = new Set((await s.ships()).filter(ship => ship.disabled).map(ship => ship.uuid));
+        let prey;
+        for (let hulks = 0, i = 0; hulks < 2 && i < most; i++) {
+            const at = await me(), others = (await s.ships()).filter(ship => !ship.mine && ship.owner !== at?.owner && !done.has(ship.uuid));
+            if (!at || others.length === 0) {
+                await next();
+                continue;
+            }
+            const hulk = near(others.filter(ship => ship.disabled), at);
+            if (!hulk) {
+                const to = near(others, at);
+                // (By another ship, should it have lost the one that it had.)
+                if (`${at.uuid} ${to.uuid}` !== prey) { await page.evaluate((ship, to) => window.board(ship, to, 'shoot'), at.uuid, to.uuid); }
+                prey = `${at.uuid} ${to.uuid}`;
+                await next();
+                await answer();
+                continue;
+            }
+            prey = undefined;
+            hulks++;
+            done.add(hulk.uuid);
+            note('a hulk');
+            await goes(hulk.uuid, 'board');
+            const has = async name => (await names(`^Button:${name}$`)).length > 0;
+            if (!await has('Abort')) { note(`not aboard: ${(await words(page)).line}`); }
+            for (const what of ['Credits', 'Cargo', 'Ammo', 'Energy']) {
+                if (!await has('Abort') || !await has(what)) { continue; }
+                await s.click(`Button:${what}`);
+                note(`asked for ${what}`);
+                await next();
+            }
+            if (await has('Abort')) { await s.click('Button:Abort'); }
+            await next();
+        }
+        await halt();
+    }
+
+    /** Sends out the ships of its own bays, whichever weapon that is, and calls
+     * them back, and once more. */
+    async function fighters() {
+        const ours = (await me())?.owner;
+        const out = async () => (await s.ships()).filter(ship => !ship.mine && ship.owner === ours).length;
+        const before = await out();
+        const fire = async () => {
+            await s.hold(['ControlLeft'], 2);
+            await s.settle();
+        };
+        for (let i = 0; i < 12 && await out() === before; i++) {
+            await s.press('KeyW');
+            await next();
+            await fire();
+        }
+        for (let round = 0; round < 2 && await out() > before; round++) {
+            note(`${await out() - before} out`);
+            await page.keyboard.down('AltLeft');
+            await page.keyboard.down('KeyC');
+            await next();
+            await page.keyboard.up('KeyC');
+            await page.keyboard.up('AltLeft');
+            for (let i = 0; i < 30 && await out() > before; i++) { await next(); }
+            note(`${await out() - before} still out after the recall`);
+            await fire();
+        }
+    }
+
+    /** Breaks the nearest rock and goes for what comes out of it. */
+    async function mine() {
+        const rocks = async boxes => {
+            const at = await me();
+            return at && near((await s.rocks()).filter(({ holds }) => (holds !== undefined) === boxes), at);
+        };
+        for (let i = 0; i < 2; i++) {
+            const rock = await rocks(false);
+            if (!rock) {
+                note('no rock');
+                return;
+            }
+            await goes(rock.uuid, 'shoot');
+            for (let n = 0, box; n < 3 && (box = await rocks(true)); n++) {
+                note('goes for a box');
+                await goes(box.uuid, 'reach');
+            }
+        }
     }
 
     /** Whether it got down. */
@@ -198,11 +320,11 @@ export function explorer(s, note = () => { }, seed = 0, hires = false) {
         await s.settle();
     }
 
-    return { answer, shoot, land, ashore, jump, alive, next };
+    return { answer, shoot, plunder, fighters, mine, land, ashore, jump, alive, next };
 }
 
-export async function wander(s, shot, { systems = 4, fight = 6, seed = 0, hires = false, note = () => { } } = {}) {
-    const { answer, shoot, land, ashore, jump, alive } = explorer(s, note, seed, hires);
+export async function wander(s, shot, { systems = 4, fight = 6, seed = 0, hires = false, also = [], note = () => { } } = {}) {
+    const pilot = explorer(s, note, seed, hires), { answer, shoot, land, ashore, jump, alive } = pilot;
     for (let i = 0; i < systems; i++) {
         if (i > 0) { await jump(); }
         note(`system ${i + 1}`);
@@ -210,6 +332,12 @@ export async function wander(s, shot, { systems = 4, fight = 6, seed = 0, hires 
         await shoot(fight);
         await shot(`system${i + 1}`);
         await alive();
+        for (const what of also) {
+            await pilot[what]();
+            await shot(`${what}${i + 1}`);
+            await alive();
+            await answer();
+        }
         if (await land()) {
             note('landed');
             await shot(`landed${i + 1}`);

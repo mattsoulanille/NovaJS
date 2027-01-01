@@ -52,7 +52,7 @@ const SYNTHETIC = path.join(NOVA, 'test_fixtures/synthetic/Nova Files/Synthetic 
 
 /** The made-up data, with what the title screen cannot be without: its
  * background, for which one of that data's own pictures does. */
-async function makeDataFolder(dir) {
+export async function makeDataFolder(dir) {
     const { data } = (await readResourceFork(SYNTHETIC, false)).PICT[700];
     fs.mkdirSync(path.join(dir, 'Nova Files'), { recursive: true });
     fs.mkdirSync(path.join(dir, 'Plug-ins'));

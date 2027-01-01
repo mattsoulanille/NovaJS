@@ -5,7 +5,7 @@
  * hash and the save at the end have to be the same.
  *
  *   [PORT=17600] [OUT=<dir>] [ENGINES=ts,rust,both]
- *       node scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|veteran|rooms|notice|company|cut|wander
+ *       node scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|plunder|bay|mine|cloak|gates|veteran|rooms|notice|company|cut|wander
  *   (from packages/nova, after `npm run build` and `npm run build:rust`)
  *
  * An engine in ENGINES can be made to give up on the way, after which the
@@ -28,7 +28,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checks, engineAnswers, exportPilot, importPilot, launch, openTitle, playsOn, records, wait, words, workFolder } from './lib/rust_switch.mjs';
 import { delayProxy } from './lib/delay_proxy.mjs';
-import { BIG_GAME, compare, drivenServer, drivenSession, drivenWorker, hitch, incidents, sameRoom } from './lib/driven.mjs';
+import { BIG_GAME, compare, drivenServer, drivenSession, drivenWorker, GRID, hitch, incidents, sameRoom } from './lib/driven.mjs';
+import { makeMoreData } from './lib/more_data.mjs';
 import { wander } from './lib/wander.mjs';
 
 const PORT = Number(process.env.PORT ?? 17600);
@@ -37,9 +38,38 @@ const NAME = process.argv[2] ?? 'trade';
 const work = workFolder(`nova-driven-${NAME}-`);
 const { check, failures } = checks();
 
+let more;
+/** (One folder for all the servers.) */
+const moreData = () => more ??= makeMoreData(path.join(work.dir, 'more'));
+
+/** What the pilot has, as it is saved. */
+async function pilotOf(s) {
+    await s.page.evaluate(() => window.novaSaveNow());
+    return JSON.parse((await records(s.page))['novajs:save']).data;
+}
+/** Slot by slot until `there`, of what the page shows; whether it came to that. */
+async function slots(s, most, there) {
+    for (let i = 0; i < most; i++) {
+        await s.settle();
+        if (await there()) { return true; }
+        await s.slot();
+    }
+    return false;
+}
+async function hold(s, keys, doing) {
+    for (const key of keys) { await s.page.keyboard.down(key); }
+    await doing();
+    for (const key of keys) { await s.page.keyboard.up(key); }
+    await s.slot();
+}
+
 async function board(s, wanted) {
     const ships = await s.ships();
-    await s.page.evaluate((a, b) => window.board(a, b), ships.find(x => x.mine).uuid, ships.find(wanted).uuid);
+    await s.page.evaluate((a, b) => {
+        // (Not that what it shot at before was gone.)
+        window.seen = window.told.length;
+        window.board(a, b);
+    }, ships.find(x => x.mine).uuid, ships.find(wanted).uuid);
     await s.after('alongside', 2);
 }
 
@@ -238,6 +268,185 @@ const SCENARIOS = {
         await shot('home');
     } },
 
+    /** Shoots raiders down to hulks: takes some of each thing there is to take,
+     * of as many as that needs, and leaves the next as it is. */
+    plunder: { seed: 67004, more: true, query: '&system=nova:130&ship=nova:130', async play(s, shot) {
+        const left = new Set(), hulk = x => x.ship === 'nova:129' && x.disabled && !left.has(x.uuid);
+        // (It may be shot to pieces, or plundered by another, before the ship is alongside.)
+        const find = async () => {
+            let at;
+            for (let i = 0; i < 90 && !await open(); i++) {
+                const ships = await s.ships(), me = ships.find(x => x.mine), far = x => Math.hypot(x.x - me.x, x.y - me.y);
+                const near = list => list.sort((a, b) => far(a) - far(b) || (a.uuid < b.uuid ? -1 : 1))[0];
+                const found = near(ships.filter(hulk)), to = near(ships.filter(x => x.ship === 'nova:129' && !x.disabled));
+                if (found) {
+                    await board(s, x => x.uuid === found.uuid);
+                    left.add(found.uuid);
+                    at = undefined;
+                } else if (to && `${me.uuid} ${to.uuid}` !== at) {
+                    await s.page.evaluate((a, b) => window.board(a, b, 'shoot'), me.uuid, to.uuid);
+                    at = `${me.uuid} ${to.uuid}`;
+                }
+                await s.slot();
+            }
+            check(await open(), `${s.name}: is aboard a hulk`);
+        };
+        const tons = p => p.cargo.reduce((sum, [, n]) => sum + (n.quantity ?? n), 0);
+        const open = async () => {
+            await s.settle();
+            return (await s.stage('^Button:Abort$')).length > 0;
+        };
+        const taken = new Set();
+        // (Any of it may set off the hulk's self-destruct, and another may be there first.)
+        for (let i = 0; i < 4 && ['Credits', 'Cargo', 'Ammo'].some(what => !taken.has(what)); i++) {
+            await find();
+            await shot(`hulk${i}`);
+            for (const what of ['Credits', 'Cargo', 'Ammo', 'Energy']) {
+                if (!await open() || taken.has(what)) { continue; }
+                const before = await pilotOf(s);
+                await s.click(`Button:${what}`);
+                if (what === 'Cargo') { await s.mark('plunder'); }
+                await s.slot(2);
+                const after = await pilotOf(s);
+                if (what === 'Energy' || after.credits > before.credits || tons(after) > tons(before)
+                    || what === 'Ammo' && JSON.stringify(after.outfits) !== JSON.stringify(before.outfits)) { taken.add(what); }
+            }
+            await shot(`taken${i}`);
+            if (await open()) { await s.click('Button:Abort'); }
+            await s.slot();
+        }
+        check(['Credits', 'Cargo', 'Ammo'].every(what => taken.has(what)), `${s.name}: took ${[...taken].join(', ')}`);
+        await find();
+        await shot('another');
+        // (Not earlier: there is a bounty on those shot on the way.)
+        const before = await pilotOf(s);
+        await s.click('Button:Abort');
+        await s.slot();
+        const after = await pilotOf(s);
+        check(after.credits === before.credits && tons(after) === tons(before), `${s.name}: gave it up, and has nothing of it`);
+        await s.hold(['ArrowUp'], 2);
+    } },
+
+    /** Sends its own fighters out and calls them back into the bay, loses one,
+     * and lands with what is left outside. */
+    bay: { seed: 67012, query: '&system=nova:128&ship=nova:130&twice', async play(s, shot) {
+        const out = async () => (await s.ships()).filter(x => !x.mine && x.ship === 'nova:128' && x.owner === me).length;
+        const me = await s.page.evaluate(() => window.communicator.uuid);
+        const inBay = async () => Object.fromEntries((await pilotOf(s)).outfits)['nova:139'] ?? 0;
+        const launch = n => hold(s, ['ControlLeft'], () => slots(s, 8, async () => await out() >= n));
+        const recall = async () => {
+            await hold(s, ['AltLeft', 'KeyC'], () => s.slot());
+            return slots(s, 40, async () => await out() === 0);
+        };
+        await s.press('KeyW');
+        await s.slot();
+        await launch(2);
+        check(await out() === 2, `${s.name}: both fighters are out`);
+        await shot('out');
+        check(await recall(), `${s.name}: both came back`);
+        await s.mark('back');
+        await shot('back');
+        await launch(2);
+        check(await out() === 2, `${s.name}: and start again`);
+        await s.page.evaluate(() => window.novaAutopilot.navigateTo('planet nova:128'));
+        await s.after('removeEntity', 1);
+        await shot('landed');
+        const landed = await inBay();
+        await s.click('Button:Leave');
+        await s.asks('addEntity');
+        await s.after('addEntity', 1);
+        await launch(2);
+        console.log(`${s.name}: landed with two outside, ${landed} in the bay then, ${await out()} out again after it`);
+        await shot('left');
+        check(await recall() && await inBay() === 2, `${s.name}: both are in the bay before the jump`);
+        await jump(s, shot, 'nova:129');
+        await launch(2);
+        const before = await out();
+        await s.press('KeyR');
+        await s.slot();
+        await s.press('KeyF');
+        const lost = await slots(s, 40, async () => await out() < before);
+        check(lost && before > 0, `${s.name}: ${before} fight, and one is lost`);
+        await shot('lost');
+        await recall();
+        console.log(`${s.name}: ${await inBay()} in the bay at last`);
+    } },
+
+    /** Breaks rocks, and scoops up what comes out. */
+    mine: { seed: 67021, more: true, query: '&system=nova:130&ship=nova:130', async play(s, shot) {
+        const tons = async () => (await pilotOf(s)).cargo.reduce((sum, [, n]) => sum + (n.quantity ?? n), 0);
+        const nearest = async box => {
+            const me = (await s.ships()).find(x => x.mine);
+            return (await s.rocks()).filter(x => (x.holds !== undefined) === box).sort((a, b) =>
+                Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y) || (a.uuid < b.uuid ? -1 : 1))[0];
+        };
+        const go = async (to, what) => {
+            const me = (await s.ships()).find(x => x.mine);
+            await s.page.evaluate((a, b, what) => window.board(a, b, what), me.uuid, to.uuid, what);
+            await s.after('alongside', 1, undefined, 60000);
+            await s.settle();
+        };
+        // (Raiders may come and take it again.)
+        let scooped = 0;
+        for (let i = 0; i < 2; i++) {
+            await s.settle();
+            await go(await nearest(false), 'shoot');
+            await s.mark('broken');
+            await shot(`broken${i}`);
+            await s.settle();
+            for (let n = 0, box; n < 3 && (box = await nearest(true)); n++) {
+                const before = await tons();
+                await go(box, 'reach');
+                scooped += Math.max(0, await tons() - before);
+            }
+            await shot(`scooped${i}`);
+        }
+        check(scooped > 0, `${s.name}: ${scooped} tons out of the rocks`);
+    } },
+
+    /** Cloaks and uncloaks, in the sight of another player on the standard engine. */
+    cloak: { seed: 67031, query: '&system=nova:132&ship=nova:131', async play(s, shot, server) {
+        const LATER = 1200;
+        const other = await drivenSession(browser, server, { engine: '', player: 1, query: '&system=nova:132',
+            worker: await drivenWorker({ first: LATER }) });
+        const comes = other.enter();
+        await s.hold(['ArrowUp'], 1);
+        await s.slot(LATER / GRID + 2 - s.at);
+        await comes;
+        const both = async (n = 1) => { await Promise.all([s, other].map(x => x.slot(n))); };
+        await both(s.at < other.at ? 0 : 1);
+        other.at = s.at;
+        const seen = async x => {
+            await Promise.all([s.settle(), other.settle()]);
+            return x.page.evaluate(uuid => {
+                const entity = window.displayWorld.entities.get(uuid);
+                const c = new Map([...entity?.components ?? []].map(([k, v]) => [k.name, v]));
+                return { there: !!entity, cloaked: !!c.get('CloakActiveComponent')?.active };
+            }, (await s.ships()).find(x => x.mine)?.uuid);
+        };
+        for (let i = 0; i < 5; i++) {
+            const [mine, others] = [await seen(s), await seen(other)];
+            check(mine.cloaked === (i % 2 === 1) && others.cloaked === mine.cloaked && others.there,
+                `${s.name}: ${i % 2 ? 'cloaked' : 'in sight'}, for itself and for the other player`);
+            if (OUT) { await other.page.screenshot({ path: path.join(OUT, `cloak_${s.name.replace('/', '-')}_other${i}.png`) }); }
+            if (i === 4) { break; }
+            await s.press('KeyU');
+            await both();
+            // (Cloaked, and not on the tick of the key, which would be let go later for it.)
+            if (i === 2) { await s.mark('cloak'); }
+            await both();
+            await Promise.all([s.page.keyboard.down('ArrowLeft'), other.page.keyboard.down('ArrowUp')]);
+            await both(2);
+            await Promise.all([s.page.keyboard.up('ArrowLeft'), other.page.keyboard.up('ArrowUp')]);
+            await both(2);
+        }
+        const [ok, what] = sameRoom(await s.told(), await other.told());
+        check(ok, `${s.name}: ${what}`);
+        check((await other.page.evaluate(() => window.novaSim.status())).desyncCount === 0 && other.page.errors.length === 0, `${s.name}: no desync for the other`);
+        await other.page.evaluate(() => window.gate(Infinity));
+        await other.page.browserContext().close();
+    } },
+
     /** Hires an escort, and takes it along through a hypergate and a wormhole. */
     gates: { seed: 59011, query: '&system=nova:128&ship=nova:130&twice', async play(s, shot) {
         const to = stellar => s.page.evaluate(id => window.novaAutopilot.navigateTo(`planet ${id}`), stellar);
@@ -349,8 +558,11 @@ const SCENARIOS = {
     /** Finds its own way through SYSTEMS systems of any game: with DATA=<the
      * folder of Nova Files and Plug-ins>, of that one. (Its output then tells of
      * that data: OUT and the output belong outside the repository.) HIRES=1: it
-     * hires an escort in each bar. */
-    wander: { seed: Number(process.env.SEED ?? 59011), ...BIG_GAME, query: '&twice', play: (s, shot) => wander(s, shot, {
+     * hires an escort in each bar. ALSO=plunder,fighters,mine: it does that too,
+     * in each system, and QUERY=<&ship=…&system=…> has it begin with what it takes
+     * (at twice the speed only with &twice). */
+    wander: { seed: Number(process.env.SEED ?? 59011), ...BIG_GAME, query: process.env.QUERY ?? '&twice', play: (s, shot) => wander(s, shot, {
+        also: process.env.ALSO?.split(',') ?? [],
         systems: Number(process.env.SYSTEMS ?? 4), seed: Number(process.env.SEED ?? 59011), hires: !!process.env.HIRES, note: text => console.log(`${s.name}: ${text}`) }) },
 
     /** Where a room is made or made anew, for the engine to break down there: at
@@ -429,7 +641,7 @@ function planned(name, says) {
 async function play(name, port, says) {
     const scenario = SCENARIOS[NAME];
     const { engine, refuse, mark, faulty } = planned(name, says);
-    const server = await drivenServer(work, port, scenario.seed, { data: process.env.DATA, speedGrid: scenario.speedGrid });
+    const server = await drivenServer(work, port, Number(process.env.SEED ?? scenario.seed), { data: scenario.more ? await moreData() : process.env.DATA, speedGrid: scenario.speedGrid });
     const proxy = scenario.proxy && await delayProxy({ target: port, rttMs: 60 });
     const s = await drivenSession(browser, server, { engine, query: scenario.query, port: proxy?.port,
         answers: faulty ? engineAnswers(process.env.FAULTY) : {}, worker: await drivenWorker({ refuse, parts: !!process.env.PARTS, ...(scenario.first ? { first: scenario.first } : {}), ...(scenario.grid === 0 ? { grid: 0 } : {}) }) });
