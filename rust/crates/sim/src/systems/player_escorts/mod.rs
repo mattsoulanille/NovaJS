@@ -643,6 +643,7 @@ pub(crate) fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, 
             },
             deal,
         });
+        // (Only a port loads rounds by it, and sends the ship anew. So none of `GameTables::made_from` is `outfits::bring`ed for it.)
         if let Some(a) = v["ammoStock"].as_array() {
             let rounds = a.iter().map(|x| {
                 let id = x[0].as_str().ok_or("ammoStock id")?;

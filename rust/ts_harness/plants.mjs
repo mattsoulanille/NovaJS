@@ -861,6 +861,7 @@ const PLANTS = [
     [731, `any number of them may feed a wëap`, 'sim/src/systems/player/outfits.rs', `        if sets > MAX_MIXED {`, `        if sets > MAX_MIXED && !crate::plant(731) {`, REFUSED('more_rounds_for_a_weapon')],
     [734, `who is refused leaves the numbers of what they brought`, 'sim/src/data.rs', `        self.mixed = mixed.clone();`, `        if !(crate::plant(734) || crate::plant(735)) { self.mixed = mixed.clone(); }`, SCENE('built_in_refused_ship')],
     [735, `the same of a gift, or a whole log`, 'sim/src/data.rs', , , REFUSED('who_is_refused_takes')],
+    [736, `a fighter's own oütf is not made ready`, 'sim/src/systems/bays.rs', `                    o.here().map_or(Ok(())`, `                    o.here().filter(|_| !crate::plant(736)).map_or(Ok(())`, SCENE('built_in_fighter')],
     [738, `a set without the new one is the set before it, by the wrong bits`, 'sim/src/systems/player/outfits.rs', `mask >> (bit + 1) << bit];`, `mask >> (bit + 1) << (bit + usize::from(crate::plant(738)))];`, SCENE('built_in_many')],
     // Who is armed otherwise than their oütfs give.
     [732, `a ship listed as oddly armed is judged by the last of its arrivals`, 'sim/src/derive_check.rs', `            *r.listed.entry(uuid.to_string()).or_default() |= given != has;`, `            let any = r.listed.entry(uuid.to_string()).or_default();\n            *any = given != has || *any && !crate::plant(732);`, REFUSED('who_is_listed_as')],

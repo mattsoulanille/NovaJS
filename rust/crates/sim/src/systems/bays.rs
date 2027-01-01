@@ -136,7 +136,11 @@ pub(crate) fn parse_genesis(w: &mut World, i: usize, comps: &Value, name: &str, 
         let ammo_outfit = match &v["ammoOutfit"] {
             Value::Null => None,
             id => match id.as_str().map(|id| data.id(data.outfit_index(id), id)) {
-                Some(o) => Some(o),
+                Some(o) => {
+                    // (Its carrier has it once it is back, whoever was sold the last.)
+                    o.here().map_or(Ok(()), |o| crate::systems::player::outfits::bring(data, o)).map_err(|e| format!("{name}: {e}"))?;
+                    Some(o)
+                }
                 None => return bad(format!("BayFighterComponent.ammoOutfit {}", id)),
             },
         };
