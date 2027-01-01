@@ -168,6 +168,21 @@ describe("3D models in plug-ins", () => {
         }
     });
 
+    it("cost only themselves when the file holds no data for them", async () => {
+        const damaged = packed("Plug-ins/Solo.rez",
+            [model("1000", sheet(1)), model("7000", sheet(7), 3)], [7000, sheet(7)]);
+        // The second resource, glTF 1000, names an entry that is not there.
+        const view = new DataView((damaged.data as Uint8Array).buffer as ArrayBuffer);
+        const mapStart = view.getUint32(24 + 12 * 3, true);
+        view.setUint32(mapStart + 8 + 12 * 2 + 266, 99);
+        const errors = spyOn(console, "error");
+        const np = parse(damaged);
+        expect((await np.ids).SpriteSheet).toContain("Solo:7000");
+        expect((await np.ids).Model).toEqual(["Solo:7000"]);
+        expect(errors.calls.allArgs()).toEqual([[jasmine.stringMatching(
+            /SKIPPED malformed glTF id 1000 in .*Solo\.rez/)]]);
+    });
+
     it("do not keep the rest of their file in memory", async () => {
         const space = await new IDSpaceHandler("", undefined, new BlobDataSource([STOCK,
             packed("Plug-ins/Solo.rez", [model("7000", sheet(7))], [7000, sheet(7)])]))

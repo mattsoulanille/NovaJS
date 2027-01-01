@@ -82,6 +82,12 @@ async function readNovaFile(filePath: string, localIDSpace: NovaResources,
     let resourceCount = 0;
     const models = Object.values(rf[MODEL_RESOURCE] ?? {});
     for (const { id, data } of models) {
+        if (!data) {
+            // Costs only the model, as any other malformed resource does.
+            console.error(`NovaParse: SKIPPED malformed ${MODEL_RESOURCE} id ${id}`
+                + ` in ${filePath}: the file holds no data for it`);
+            continue;
+        }
         addModel?.(id, { fork, offset: data.byteOffset, length: data.byteLength });
         resourceCount++;
     }
