@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildSyntheticResources } from 'novaparse/synthetic/resources';
-import { DUDE, DUDES, FLETS, OUTF, OUTFS, PERSONS, ROID, SHIP, SHIPS, SYST, SYSTS } from 'novaparse/synthetic/universe';
+import { DUDE, DUDES, FLETS, GOVTS, OUTF, OUTFS, PERSONS, ROID, SHIP, SHIPS, SPOBS, SYST, SYSTS } from 'novaparse/synthetic/universe';
 import { buildResourceFork } from 'resource_fork/write';
 import { makeDataFolder } from './rust_switch.mjs';
 
@@ -33,6 +33,16 @@ export const makeCalmData = dir => makeData(dir, () => {
     // (And nobody who comes wherever they like.)
     for (const fleet of FLETS) { fleet.linkSyst = SYST.cinder; }
     for (const person of PERSONS) { person.linkSystem = SYST.cinder; }
+    return buildSyntheticResources();
+});
+
+/** A patrol cruiser that nobody disables and that does not run dry, and ports that
+ * let everybody land, whoever they have shot at: in a long session one that lies there
+ * until somebody mends it, or is turned away everywhere, would be all there is. */
+export const makeLongData = dir => makeData(dir, () => {
+    Object.assign(byId(SHIPS, SHIP.warden), { shield: 30000, shieldRecharge: 30000, energy: 30000 });
+    for (const govt of GOVTS) { Object.assign(govt, { shootPenalty: 0, disabPenalty: 0, boardPenalty: 0, killPenalty: 0 }); }
+    for (const spob of SPOBS) { spob.minStatus = -32767; }
     return buildSyntheticResources();
 });
 

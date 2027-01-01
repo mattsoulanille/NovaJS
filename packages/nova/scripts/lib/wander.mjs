@@ -382,8 +382,7 @@ export function explorer(s, note = () => { }, seed = 0, hires = false, scoops = 
         for (let i = 0; i < 20 && !await me(); i++) { await next(); }
         await s.settle();
     }
-    /** A disabled ship stays so until somebody mends or destroys it: asks all there for help.
-     * Where nobody can, some ships of its own class come after twenty slots: they help, or put an end to it. */
+    /** A disabled ship stays so until somebody mends or destroys it: asks all there for help. */
     async function mended() {
         for (let i = 0; i < 40; i++) {
             const ships = await s.ships(), mine = ships.find(ship => ship.mine);
@@ -391,7 +390,6 @@ export function explorer(s, note = () => { }, seed = 0, hires = false, scoops = 
                 if (i > 0) { note('is mended or has another ship'); }
                 return true;
             }
-            if (i === 10 && mine) { await page.evaluate(ships => window.spawn(ships), Array(4).fill(mine.ship)); }
             for (const { uuid } of !mine ? [] : ships.filter(ship => !ship.disabled && ship.owner !== mine.owner)) {
                 await page.evaluate(target => window.give({ kind: 'hail', action: { kind: 'requestAssistance', target } }), uuid);
             }

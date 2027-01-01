@@ -42,21 +42,27 @@ the bay, start again, are lost or land with the ship, a cloak on and off (as ano
 sees it too), and breaking rocks and scooping up what comes out.
 
 Also played: three and four players in one room, each on an engine of its own, one on a bad
-line, one who leaves and one who comes late: all had the same system all along, and nobody
-had to take it anew but who was made to break down. A second player on a bad connection,
-and connections that break off, also while docking and lifting off (no ship was lost).
+line, one who leaves and one who comes late, and rooms of six; three and four who jump
+together with their fleets, or go through a gate, to where somebody is already: all had the
+same system all along, and nobody had to take it anew but who was made to break down. A
+second player on a bad connection, and connections that break off, also while docking and
+lifting off (no ship was lost).
 And a pilot with a mission, a hired escort and a history, brought in with Export and
 Import: that one lands, lifts off and jumps with its escort as on the standard engine.
+
+And two hours on end, with 73 jumps: a system holds as much memory on the last visit as
+on the first, on either engine. (The page itself grows a little with every look at the star
+map, on both engines alike.)
 
 That was with the made-up data of the tests. On the real game's data, stock and with
 plug-ins, a script has played for some minutes from one system to the next: fights,
 landings, missions taken, escorts hired, outfits, trade, jumps; also with a pilot brought in
 by Export and Import, who had missions, an escort and a history. In a bigger ship it also
-plundered what it had disabled, called its fighters back and broke rocks.
+plundered what it had disabled, called its fighters back, broke rocks, and with a scoop
+bought there took up what came out.
 
-**Not covered yet:** on the real game's data, all that is not named there, such as
-scooping up what comes out of the rocks; more than four players in a room; three and more
-who jump together; sessions of more than an hour; a graphics card, a phone, Firefox and
+**Not covered yet:** on the real game's data, all that is not named there; more than six
+players in a room; an evening of more than two hours; a graphics card, a phone, Firefox and
 Safari. Your own game files (instead of the server's) are never played on Rust.
 
 ### What sends you back to the standard engine
@@ -416,9 +422,12 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * Headless: `scripts/rust_party_browser.mjs`: three and four players in one room on mixed
   engines (`ROOMS='ts,ts,ts;rust!trap,both,ts'`, the first room to compare with), every
   checkpoint of each two compared and the times that each took the room anew.
+  `scripts/rust_jumps_browser.mjs jump|gate` is the same for players who go to another system
+  together with their fleets, on one tick and a few after it, where somebody is already.
 * `scripts/rust_visits_browser.mjs`: many systems of any game, each in another ship, with all
   weapons firing, and the refusals counted by reason. `scripts/rust_long_browser.mjs`: one
-  long session, and once a minute what the engine, the worker and the page hold in memory.
+  long session, and every ten minutes what the engine, the worker, the page and the server
+  hold in memory; `grows` names the lists that only get longer.
 * `scripts/rust_faulty_engine.mjs` makes an engine with a fault that only a comparison
   finds; `FAULTY=<file>` gives it to the two scripts before and after this line.
 * `scripts/rust_costs_browser.mjs`: load time, frames and the worker's time on each engine,
