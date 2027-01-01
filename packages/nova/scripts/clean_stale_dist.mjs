@@ -73,7 +73,17 @@ function isBundle(distFile) {
 }
 
 function clean(dir) {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    let entries;
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+        // A concurrent cleaner removed it since its parent was listed.
+        if (error.code === 'ENOENT') {
+            return;
+        }
+        throw error;
+    }
+    for (const entry of entries) {
         const abs = path.join(dir, entry.name);
         if (entry.isDirectory()) {
             clean(abs);
