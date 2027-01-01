@@ -54,7 +54,7 @@ const MAX_SUPPLY: usize = 6;
 const MAX_MIXED: usize = 13;
 
 /// `WeaponMore::supply` and `statics` of a wëap, with the rounds from `GameTables::made_from` on that somebody has brought.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Mixed {
     weapon: u16,
     supply: Vec<u16>,
@@ -64,7 +64,7 @@ pub struct Mixed {
 /// Somebody brings the oütf `id` into the room, or may: from now on a step finds what each wëap's state is with it, beside any others. (A step cannot
 /// add a row, and a pilot who boards its ship takes its rounds.)
 ///
-/// They stay until the room is gone. What is refused depends on the data and the oütf alone, not on who was here before: so it is for every peer.
+/// They stay until the room is gone, or with a record that is refused (`Data::forget_after`). What is refused depends on the data and the oütf alone, not on who was here before: so it is for every peer.
 pub(crate) fn bring(data: &mut Data, id: u16) -> Result<(), String> {
     if !data.is_made(id) || data.mixed.iter().any(|m| m.supply.contains(&id)) {
         return Ok(());
@@ -91,9 +91,10 @@ pub(crate) fn bring(data: &mut Data, id: u16) -> Result<(), String> {
             data.weapon_state_statics.number(st)
         }).collect();
         let it = Mixed { weapon, supply, statics };
+        let mixed = std::sync::Arc::make_mut(&mut data.mixed);
         match at {
-            Some(k) => data.mixed[k] = it,
-            None => data.mixed.push(it),
+            Some(k) => mixed[k] = it,
+            None => mixed.push(it),
         }
     }
     Ok(())

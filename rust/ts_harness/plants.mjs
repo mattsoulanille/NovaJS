@@ -859,6 +859,8 @@ const PLANTS = [
     [729, `who has none but them is out of rounds`, 'sim/src/systems/ai2/decide.rs', `|| data.is_made_for(*o, supply))`, `|| !crate::plant(729) && data.is_made_for(*o, supply))`, SCENE('built_in_outfits')],
     [730, `what a step may need of them is freed`, 'sim/src/unused.rs', `    m.add(&data.mixed);`, `    if !crate::plant(730) { m.add(&data.mixed); }`, REUSE('built_in_outfits')],
     [731, `any number of them may feed a wëap`, 'sim/src/systems/player/outfits.rs', `        if info.supply.len() + all > MAX_MIXED {`, `        if info.supply.len() + all > MAX_MIXED && !crate::plant(731) {`, REFUSED('more_rounds_for_a_weapon')],
+    [734, `who is refused leaves the numbers of what they brought`, 'sim/src/data.rs', `        self.mixed = mixed.clone();`, `        if !(crate::plant(734) || crate::plant(735)) { self.mixed = mixed.clone(); }`, SCENE('built_in_refused_ship')],
+    [735, `the same of a gift, or a whole log`, 'sim/src/data.rs', , , REFUSED('who_is_refused_takes')],
     // Who is armed otherwise than their oütfs give.
     [732, `a ship listed as oddly armed is judged by the last of its arrivals`, 'sim/src/derive_check.rs', `            *r.listed.entry(uuid.to_string()).or_default() |= given != has;`, `            let any = r.listed.entry(uuid.to_string()).or_default();\n            *any = given != has || *any && !crate::plant(732);`, REFUSED('who_is_listed_as')],
     [733, `one that never is so is not told`, 'sim/src/derive_check.rs', `!**otherwise && !data.genesis_names`, `!**otherwise && !crate::plant(733) && !data.genesis_names`, REFUSED('who_is_listed_as')],

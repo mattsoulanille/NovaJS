@@ -266,6 +266,63 @@ fn more_rounds_for_a_weapon_than_it_may_have() {
     assert!(why.contains("isn't in this game's data"), "{why}");
 }
 
+fn ann(g: &fixture::Good) -> Value {
+    g.ts["added"].as_array().unwrap().iter().find(|v| v["uuid"] == "ann").unwrap()["entity"].clone()
+}
+fn arrival(entity: &Value, data: &mut Data) -> sim::systems::player::arrival::Arrival {
+    sim::systems::player::arrival::Arrival::read("ann", entity, sim::systems::player::arrival::By::AddEntity, data)
+}
+
+/// What a wëap makes of itself is made ready when somebody brings it. If that one is refused, or the record, or the log, or what should take the place of a
+/// tick's records, nothing of it is left: who brings the same next finds what they would have found.
+#[test]
+fn who_is_refused_takes_along_what_they_brought() {
+    let g = fixture::good("drop_follower");
+    let with = |more: &[&str]| {
+        let mut e = ann(&g);
+        fixture::without(&mut e, "WeaponsStateComponent"); // (Its oütfs arm it, here.)
+        fixture::comp(&mut e, "OutfitsStateComponent").as_array_mut().unwrap().extend(more.iter().map(|id| json!([id, { "count": 2 }])));
+        e
+    };
+    let good = with(&["nova:129", "nova:129:builtInAmmo"]);
+    let add = |tick: u32, e: &Value| json!({"tick": tick, "peerId": "p-ann", "seq": tick, "inputs": [{"kind": "addEntity", "uuid": "ann", "entity": e}]});
+    let gift = json!({"kind": "refuseMission", "refused": {"missionId": "nova:128", "outfitsDelta": [["nova:129:builtInAmmo", 2], ["gone:128", 1]]}});
+    let new = || load_bundle(&g.bundle.to_string()).unwrap();
+    // What each of its wëaps says of its rounds.
+    let rounds = |data: &mut Data| {
+        let a = arrival(&good, data);
+        let w = a.ship.unwrap_or_else(|| panic!("{:?}", a.refused));
+        let slots = w.parts(&w.entities[0].c).unwrap().state_in(w.spill()).unwrap();
+        slots.iter().map(|s| (s.weapon, data.weapon_state_statics[s.statics].clone())).collect::<Vec<_>>()
+    };
+    let want = rounds(&mut new().data);
+    assert!(want.iter().any(|s| s.1.ammo_outfits.as_ref().is_some_and(|l| l.contains(&"nova:129:builtInAmmo".to_string()))), "{want:?}");
+    type Refused<'a> = &'a dyn Fn(&mut sim::scene::Scene);
+    let ways: [(&str, Refused); 5] = [
+        ("a ship", &|d| assert!(arrival(&with(&["nova:129", "nova:129:builtInAmmo", "gone:128"]), &mut d.data).refused.is_some())),
+        ("a ship after one that came in", &|d| {
+            assert_eq!(arrival(&with(&["nova:161:builtInAmmo"]), &mut d.data).refused, None);
+            assert!(arrival(&with(&["nova:129:builtInAmmo", "gone:128"]), &mut d.data).refused.is_some());
+        }),
+        ("a gift", &|d| {
+            let l = InputLog::from_json(&log(json!([{"tick": 1, "peerId": "p-ann", "seq": 0, "inputs": [gift]}]), 9), &mut d.data).unwrap();
+            assert_eq!(l.apply(&mut d.world, &d.data, 1).unwrap().len(), 1);
+        }),
+        ("a log", &|d| assert!(InputLog::from_json(&log(json!([add(1, &good), {"inputs": []}]), 9), &mut d.data).is_err())),
+        ("a tick", &|d| {
+            let mut l = InputLog::from_json(&log(json!([]), 9), &mut d.data).unwrap();
+            assert!(l.set_tick(&json!([add(1, &good), {"inputs": []}]).to_string(), 1, &mut d.data).is_err());
+        }),
+    ];
+    for (what, refuse) in ways {
+        let mut s = new();
+        refuse(&mut s);
+        // (Another's rows take the numbers that are free.)
+        assert_eq!(arrival(&with(&["nova:130:builtInAmmo", "nova:131:builtInAmmo"]), &mut s.data).refused, None);
+        assert_eq!(rounds(&mut s.data), want, "after {what}");
+    }
+}
+
 /// Something the engine does do, ahead of what it refuses: it must not be done.
 /// Submunitions of a wëap that no room takes: of more kinds than a shot counts (`SubCounts::MAX_SUB_KINDS`), or none.
 fn nine_kinds(bad: bool) -> Value {
