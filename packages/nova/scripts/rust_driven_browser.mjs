@@ -392,6 +392,8 @@ const SCENARIOS = {
             await s.settle();
             await go(await nearest(false), 'shoot');
             await s.mark('broken');
+            // (Who takes the room anew is then where the room is, which may be slots on.)
+            await s.slot(4);
             await shot(`broken${i}`);
             await s.settle();
             for (let n = 0, box; n < 3 && (box = await nearest(true)); n++) {
