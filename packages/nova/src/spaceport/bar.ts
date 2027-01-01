@@ -8,6 +8,7 @@ import { ControlEvent } from '../nova_plugin/core/index.js';
 import { makeDescTextContext, playerGender, resolveConditionalBlocks }
     from '../nova_plugin/ncb/index.js';
 import { LOCATION_BAR } from '../nova_plugin/missions/index.js';
+import { fitWhenLoaded } from './fit_when_loaded.js';
 import { Button } from './button.js';
 import { ButtonLabel } from './button_labels.js';
 import { BAR, LINE_HEIGHT } from './dialog_layout.js';
@@ -258,16 +259,11 @@ export class Bar extends Menu<Entity> {
         const image = this.displayAssets.spriteFromPict(pictId);
         image.anchor.set(0.5);
         image.position.set(0, -100);
-        const fit = () => {
-            if (!image.texture.valid) {
-                return;
-            }
+        fitWhenLoaded(image, () => {
             const scale = Math.min(1, 250 / image.texture.width,
                 104 / image.texture.height);
             image.scale.set(scale);
-        };
-        fit();
-        image.texture.baseTexture.once('loaded', fit);
+        });
         this.barPictLayer.addChild(image);
     }
 

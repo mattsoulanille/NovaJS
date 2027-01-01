@@ -3,6 +3,7 @@ import { BehaviorSubject, Subject } from 'rxjs';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { displayName } from '../nova_plugin/core/index.js';
 import { enhancementEnabled } from '../enhancements.js';
+import { fitWhenLoaded } from './fit_when_loaded.js';
 import { WheelRowStepper } from './grid_wheel.js';
 
 
@@ -166,27 +167,14 @@ export function fitScale(width: number, height: number, max: number): number {
     return Math.min(1, max / width, max / height);
 }
 
-/**
- * Applies {@link fitScale} once the sprite's texture is loaded —
- * spriteFromPict textures load asynchronously, so the dimensions aren't
- * known at construction.
- */
-function fitWhenLoaded(sprite: PIXI.Sprite, max: number) {
-    const fit = () => {
-        if (sprite.destroyed) {
-            return;
-        }
+/** Applies {@link fitScale} once the sprite's texture is loaded. */
+function fitTileImage(sprite: PIXI.Sprite, max: number) {
+    fitWhenLoaded(sprite, () => {
         const { width, height } = sprite.texture;
-        if (width <= 1 || height <= 1) {
-            return;
+        if (width > 1 && height > 1) {
+            sprite.scale.set(fitScale(width, height, max));
         }
-        sprite.scale.set(fitScale(width, height, max));
-    };
-    if (sprite.texture.baseTexture.valid) {
-        fit();
-    } else {
-        sprite.texture.baseTexture.once('loaded', fit);
-    }
+    });
 }
 
 export class ItemTile<I extends Item> {
@@ -268,7 +256,7 @@ export class ItemTile<I extends Item> {
         if (this.item.pict) {
             const smallPict = this.displayAssets.spriteFromPict(this.item.pict);
             const largePict = this.displayAssets.spriteFromPict(this.item.pict);
-            fitWhenLoaded(largePict, LARGE_PICT_FIT);
+            fitTileImage(largePict, LARGE_PICT_FIT);
             this.largePict.addChild(largePict);
             smallPict.anchor.x = 0.5;
             smallPict.position.x = TILE_SIZE[0] / 2;
@@ -278,7 +266,7 @@ export class ItemTile<I extends Item> {
             // Fit to that same 30px budget so oversized plugin picts (e.g.
             // 400x400) shrink like the large pane's do, and stock stays
             // exactly as before (fitScale never upscales).
-            fitWhenLoaded(smallPict, TILE_PICT_FIT);
+            fitTileImage(smallPict, TILE_PICT_FIT);
 
             this.container.addChildAt(smallPict, 1);
         }

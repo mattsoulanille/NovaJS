@@ -7,6 +7,7 @@ import {
 } from '../nova_plugin/missions/index.js';
 import { makeDescTextContext, playerGender } from '../nova_plugin/ncb/index.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
+import { fitWhenLoaded } from './fit_when_loaded.js';
 import { Button, buttonLabelWidth } from './button.js';
 import {
     ButtonLabel, buttonLabelNow, ButtonLabelIndex,
@@ -752,10 +753,7 @@ export class OfferPopup {
         const imageX = originX + PICT_IMAGE_RECT.x;
         const imageY = originY + PICT_IMAGE_RECT.y;
         image.position.set(imageX, imageY);
-        const fit = () => {
-            if (image.destroyed || !image.texture.valid) {
-                return;
-            }
+        fitWhenLoaded(image, () => {
             const scale = Math.min(1,
                 PICT_IMAGE_RECT.width / image.texture.width,
                 PICT_IMAGE_RECT.height / image.texture.height);
@@ -765,9 +763,7 @@ export class OfferPopup {
                     (PICT_IMAGE_RECT.width - image.texture.width * scale) / 2),
                 imageY + Math.floor(
                     (PICT_IMAGE_RECT.height - image.texture.height * scale) / 2));
-        };
-        fit();
-        image.texture.baseTexture.once('loaded', fit);
+        });
         this.container.addChild(image);
 
         const buttonY =

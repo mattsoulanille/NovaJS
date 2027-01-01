@@ -3,6 +3,7 @@ import { firstValueFrom, Observable, Subject } from 'rxjs';
 import { DisplayAssetDataInterface } from '../client/gamedata/display_asset_data.js';
 import { movieUrl } from '../common/movie_paths.js';
 import { ControlEvent } from '../nova_plugin/core/index.js';
+import { fitWhenLoaded } from './fit_when_loaded.js';
 import { Button, ButtonClick } from './button.js';
 import { ButtonLabel } from './button_labels.js';
 import { GAMBLE } from './dialog_layout.js';
@@ -212,11 +213,10 @@ export class GambleDialog {
             // The racer PICTs are 100x100 and the original blits them
             // 1:1 (bar/gamble/gamble.png: the first fills x738..837,
             // y513..612); only oversized plug-in art scales.
-            const fit = () => sprite.scale.set(Math.min(1, SLOT_SIZE / Math.max(
-                sprite.texture.width || SLOT_SIZE,
-                sprite.texture.height || SLOT_SIZE, 1)));
-            fit();
-            sprite.texture.baseTexture.once('loaded', fit);
+            fitWhenLoaded(sprite, () => sprite.scale.set(
+                Math.min(1, SLOT_SIZE / Math.max(
+                    sprite.texture.width || SLOT_SIZE,
+                    sprite.texture.height || SLOT_SIZE, 1))));
             sprite.interactive = true;
             sprite.cursor = 'pointer';
             sprite.on('pointerdown', () => this.pressRacer(i));
