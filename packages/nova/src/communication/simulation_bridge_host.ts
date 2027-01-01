@@ -2198,7 +2198,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.relayConfirmedTick = tick;
         for (const [seq, recordTick] of this.unconfirmedRecords) {
-            if (tick - recordTick > ECHO_TIMEOUT_TICKS) {
+            if (tick - recordTick > ECHO_TIMEOUT_TICKS && !this.echoWaits(seq)) {
                 this.unconfirmedRecords.delete(seq);
                 this.logRollbackEvent('echoMissing', { seq, tick: recordTick });
                 // Whatever the cooldown says: this timeline is a fork of the
@@ -2208,6 +2208,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 void this.resync(true);
             }
         }
+    }
+
+    /** Whether the echo of this peer's record `seq` has come and waits for
+     * the next step to take it in, or for its game data: a worker that stood
+     * still for longer than the echo timeout reads the echo and the syncs
+     * long after it in one go, and steps only then. */
+    private echoWaits(seq: number) {
+        const own = this.world.resources.get(CommunicatorResource)?.uuid;
+        const isIt = (record: InputRecord) =>
+            record.seq === seq && record.peerId === own;
+        return this.remoteInputs.some(isIt)
+            || [...this.stagingRecords].some(([record, generation]) =>
+                generation === this.remoteInputsGeneration && isIt(record));
     }
 
     /**

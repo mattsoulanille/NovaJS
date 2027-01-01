@@ -599,6 +599,33 @@ describe('the settle window', () => {
         expect(room.desyncs).toEqual([]);
     }, 240_000);
 
+    it('takes an echo that came while its worker stood still for one that '
+        + 'came, however much of the room comes with it', async () => {
+        room = new Room(89);
+        const a = await room.enter('a', { delayMs: 20 });
+        const b = await room.enter('b', { delayMs: 50 });
+        a.host.setSpeedVote(true, true);
+        b.host.setSpeedVote(true, true);
+        const tap = tapper(room, 0.25);
+        await room.run(3000, tap);
+        expect([...room.speeds]).toContain(2);
+        for (const busyMs of [6500, 9000]) {
+            // Its last key's echo is the first thing it reads, and the syncs
+            // behind it are past the echo timeout.
+            b.host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
+            await room.run(40);
+            b.busyUntil = room.now + busyMs;
+            await room.run(busyMs + 3000, tap);
+        }
+        for (const event of ['echoMissing', 'resync']) {
+            expect(`${event} ${count(b, event)}`).toBe(`${event} 0`);
+        }
+        expectAllAlike(await room.settle());
+        expectOnce(a);
+        expectOnce(b);
+        expect(room.desyncs).toEqual([]);
+    }, 240_000);
+
     /** How many of a peer's records the relay logged elsewhere than where it
      * had applied them. */
     function moved(peer: Peer) {
