@@ -737,22 +737,18 @@ const SCENARIOS = {
         await enterShip();
         await wait(1000);
         const before = await pilot();
-        // A wormhole may be left for the title while it is passed.
+        // Out of a wormhole, while it is passed: the title comes once the ship is
+        // through, and it stays there (#523; nobody shoots on that side).
         let seen = page.evaluate(() => window.escapeFrom('transit'));
         await page.evaluate(() => window.novaAutopilot.navigateTo('planet nova:136'));
         seen = await seen;
         check(seen.includes('transit'), `${name}: out of a wormhole: ${seen}`);
         await back('after the title in a wormhole', enterShip);
         await same('after that');
-        check(await at() === 'nova:131', `${name}: where it was saved, before it: ${await at()}`);
-        // (Through it now: on the other side nobody shoots.)
-        await page.evaluate(() => window.novaAutopilot.navigateTo('planet nova:136'));
-        for (let i = 0; i < 300 && await at() !== 'nova:130'; i++) { await wait(100); }
-        await on('on the other side');
-        // A jump may not: the title comes as soon as it is over. (Before the first
-        // frame there is no ship to save: the pilot is where it was before the jump
-        // then, on every engine.) And a second after it.
-        for (const [from, first] of [['jumping', true], ['arrived', false]]) {
+        check(await at() === 'nova:130', `${name}: through it, from nova:131: ${await at()}`);
+        // Out of a jump: the title comes as soon as it is over, and it is kept. And a
+        // second after it.
+        for (const from of ['jumping', 'jumping', 'arrived']) {
             const was = await at(), to = was === 'nova:130' ? 'nova:128' : 'nova:130';
             seen = page.evaluate(from => window.escapeFrom(from), from);
             await fly([to]);
@@ -760,7 +756,7 @@ const SCENARIOS = {
             check(String(seen) === 'inSpace,transit,inSpace,title', `${name}: out of a jump, Escape from ${from} on: ${seen}`);
             await back(`after the title from ${from} on`, enterShip);
             await same('after that');
-            check(await at() === to || first && await at() === was, `${name}: from ${was} to ${to}, and now at ${await at()}`);
+            check(await at() === to, `${name}: from ${was} to ${to}, and now at ${await at()}`);
         }
         await shot('same');
         // And with another pilot, who finds nothing of the first.

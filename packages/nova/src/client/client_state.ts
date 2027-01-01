@@ -340,7 +340,9 @@ export function isDockedForExit(state: ClientState): boolean {
  * went to the title in the original, keeping the completed jump, and
  * the arrival tick's JumpComponent ('arriving') does not count. Other
  * transits (gate, Mxxx move, a failed jump's re-entry) stay
- * interruptible (issue #30); the original was not measured on them.
+ * interruptible (issue #30); the original was not measured on them. An
+ * exit admitted here while the ship is in no world waits, for a bounded
+ * time, until there is a ship to save (client/ship_arrival.ts, #523).
  *
  * THE STARTUP ENTRY IS NOT INTERRUPTIBLE, exactly as the title's
  * `entering` flag had it before the state machine: that flag stayed up

@@ -541,10 +541,8 @@ export class FramePump {
         // display's wall clock, keeps motion smooth across missed pumps.
         // Same guard as the simulation frame's early return: mid-
         // transition (no live system) neither stepped before.
+        this.takeUpArrival(frameTime);
         const live = liveSystem(this.runtime.state.state);
-        if (live && this.syncedFor !== live) {
-            this.beginLiveSystem(live, frameTime);
-        }
         if (live) {
             try {
                 // WHEN prediction may run at all. A paused simulation
@@ -858,7 +856,20 @@ export class FramePump {
     }
 
     /**
+     * Takes up a live system published since the last ticker frame, if
+     * there is one. The ticker does this on its next frame; a save does not
+     * wait for it (PlayerPersistence.takeUpArrival).
+     */
+    takeUpArrival(frameTime = performance.now()): void {
+        const live = liveSystem(this.runtime.state.state);
+        if (live && this.syncedFor !== live) {
+            this.beginLiveSystem(live, frameTime);
+        }
+    }
+
+    /**
      * Takes up a newly published live system, on its first ticker frame
+     * (or at a save ahead of it: takeUpArrival)
      * and BEFORE that frame's display step: a fresh delta stream and a
      * fresh route (the pacing from the previous system's frames is
      * stale, and the route is re-seeded from what the entry placed),

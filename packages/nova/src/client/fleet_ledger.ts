@@ -282,6 +282,15 @@ export class FleetLedger {
      * on a success the fleet is in the world.
      */
     private readonly holds = new Set<LaunchHold>();
+    /**
+     * Holds whose batch has gone into the simulation, beside a player
+     * already in flight (the standing flushes: a gate arrival's escorts, a
+     * late landing), until the display world shows each escort. A save
+     * reads the player off that world, and until a later frame would find
+     * the ship there and its escorts nowhere (#523). A lift-off or a system
+     * entry needs none: its player comes into view with its escorts.
+     */
+    private readonly goingIn = new Set<LaunchHold>();
 
     /** Opens a hold for a lift-off of `player` that took `hires`. */
     holdForLaunch(player: string, hires: readonly PendingHire[]): LaunchHold {
@@ -295,6 +304,31 @@ export class FleetLedger {
     /** The attempt is over (see {@link holds}). */
     releaseHold(hold: LaunchHold): void {
         this.holds.delete(hold);
+    }
+
+    /** The batch is in the simulation; the hold goes as the display shows
+     * it (see {@link goingIn}). */
+    releaseHoldWhenShown(hold: LaunchHold): void {
+        if (hold.escorts.length === 0) {
+            this.releaseHold(hold);
+            return;
+        }
+        this.goingIn.add(hold);
+    }
+
+    /**
+     * The rows `known` names are accounted for elsewhere: in the display
+     * world, on a roster, or dead. A row left behind would put the ship
+     * back into every save once it is sold or dies, until the next system.
+     */
+    private letGoOfGoingIn(known: (row: CarriedEscort) => boolean): void {
+        for (const hold of this.goingIn) {
+            hold.escorts = hold.escorts.filter(row => !known(row));
+            if (hold.escorts.length === 0) {
+                this.goingIn.delete(hold);
+                this.holds.delete(hold);
+            }
+        }
     }
 
     /** The hires lift-off attempts of `player` are holding right now. */
@@ -347,6 +381,7 @@ export class FleetLedger {
 
     /** A DeathEvent was seen for `uuid`: its removal is a destruction. */
     noteDeath(uuid: string): void {
+        this.letGoOfGoingIn(row => row.uuid === uuid);
         this.recentDeaths.add(uuid);
         if (this.recentDeaths.size > RECENT_DEATHS) {
             const oldest = this.recentDeaths.values().next().value;
@@ -465,6 +500,7 @@ export class FleetLedger {
         const stale = (row: CarriedEscort) => row.uuid === uuid
             || (identity !== undefined && row.player === player
                 && escortIdentityOf(row.entity) === identity);
+        this.letGoOfGoingIn(stale);
         for (const roster of this.rosters) {
             for (let i = roster.length - 1; i >= 0; i--) {
                 if (stale(roster[i])) {
@@ -570,6 +606,11 @@ export class FleetLedger {
     /** A fresh world has a fresh slot run. */
     resetSlotFloor(): void {
         this.slotFloor = undefined;
+        // What was still going into the old one never will be seen there.
+        for (const hold of this.goingIn) {
+            this.holds.delete(hold);
+        }
+        this.goingIn.clear();
     }
 
     /** The first slot a fresh insertion for `player` may use. */
@@ -591,6 +632,9 @@ export class FleetLedger {
     pushCarried(rows: CarriedEscort[],
         data: { player: string, uuid: string, entity: Entity }): void {
         const row = { player: data.player, uuid: data.uuid, entity: data.entity };
+        // Landed or jumped out in the very frame that put it in: the
+        // display never showed it, and the roster has it from here on.
+        this.letGoOfGoingIn(held => held.uuid === data.uuid);
         const existing = rows.findIndex(r => r.uuid === data.uuid);
         if (existing >= 0) {
             rows[existing] = row;
@@ -718,6 +762,7 @@ export class FleetLedger {
         this.lost.length = 0;
         this.lostFighters.length = 0;
         this.holds.clear();
+        this.goingIn.clear();
         this.recentDeaths.clear();
         this.restoredSave = undefined;
         this.slotFloor = undefined;
@@ -882,7 +927,7 @@ export async function spawnHiredEscorts(ctx: FleetContext,
 async function insertCarriedEscorts(ctx: FleetContext,
     bridge: AsyncSimulationBridgeClient, displayWorld: World,
     leaderUuid: string, leader: Entity, escorts: CarriedEscort[],
-    emergence?: GateEmergence):
+    hold: LaunchHold, emergence?: GateEmergence):
     Promise<FleetInsertionResult> {
     const base = ctx.fleet.nextClientSlot(displayWorld, leaderUuid);
     ctx.fleet.noteSlotsUsed(leaderUuid, base + escorts.length);
@@ -891,7 +936,8 @@ async function insertCarriedEscorts(ctx: FleetContext,
         ctx.ownerUuid(), emergence,
         await liveFormationMembers(displayWorld, leaderUuid, getShip),
         await resolveFrameWidths(
-            [leader, ...escorts.map(({ entity }) => entity)], getShip));
+            [leader, ...escorts.map(({ entity }) => entity)], getShip),
+        placed => ctx.fleet.rekeyHold(hold, placed));
 }
 
 /**
@@ -984,6 +1030,46 @@ export async function refundLostFighters(ctx: FleetContext,
 }
 
 /**
+ * One standing flush: takes a batch off `roster` (`take`, which also puts it
+ * on the hold it is given), puts it in beside `leader`, and hands back to
+ * the roster whatever could not go in, for the next frame to retry. The
+ * hold is what a save finds the batch by from the moment it is off the
+ * roster until the display shows it. Undefined when there was nothing.
+ */
+async function flushBatch(ctx: FleetContext,
+    bridge: AsyncSimulationBridgeClient, displayWorld: World,
+    playerUuid: string, leader: Entity, roster: CarriedEscort[],
+    take: (hold: LaunchHold) => Promise<CarriedEscort[]>,
+    emergenceOf?: (batch: readonly CarriedEscort[]) =>
+        GateEmergence | undefined):
+    Promise<FleetInsertionResult | undefined> {
+    const { fleet } = ctx;
+    const hold = fleet.holdForLaunch(playerUuid, []);
+    let mine: CarriedEscort[] = [];
+    let inserted: FleetInsertionResult;
+    try {
+        mine = await take(hold);
+        if (mine.length === 0) {
+            fleet.releaseHold(hold);
+            return undefined;
+        }
+        inserted = await insertCarriedEscorts(ctx, bridge, displayWorld,
+            playerUuid, leader, mine, hold, emergenceOf?.(mine));
+    } catch (e) {
+        // Nothing has gone in (each escort's own insertion is caught), and
+        // a `take` that rejected has put its batch back itself.
+        roster.push(...mine);
+        fleet.releaseHold(hold);
+        throw e;
+    }
+    roster.push(...inserted.failed);
+    const failed = new Set(inserted.failed.map(row => row.uuid));
+    hold.escorts = hold.escorts.filter(row => !failed.has(row.uuid));
+    fleet.releaseHoldWhenShown(hold);
+    return inserted;
+}
+
+/**
  * Re-inserts any landed escorts that arrived AFTER the launch already
  * consumed the roster. An escort can slip into the landing window in the
  * very simulation step that applies the player's relaunch record, and it
@@ -1001,15 +1087,13 @@ export async function flushLandedEscorts(ctx: FleetContext,
     if (!leader) {
         return; // Keep the roster rather than dropping it on the floor.
     }
-    const mine = await ctx.fleet.takeLandedEscortsRestocked(playerUuid,
-        ctx.gameData);
-    if (mine.length === 0) {
+    const inserted = await flushBatch(ctx, bridge, displayWorld, playerUuid,
+        leader, ctx.fleet.landed, async hold =>
+            await ctx.fleet.takeLandedEscortsRestocked(playerUuid,
+                ctx.gameData, hold));
+    if (!inserted) {
         return;
     }
-    // Whatever could not go in goes back on the roster for the next frame.
-    const inserted = await insertCarriedEscorts(ctx, bridge, displayWorld,
-        playerUuid, leader, mine);
-    ctx.fleet.landed.push(...inserted.failed);
     // A lost fighter whose carrier landed late is owed its round now
     // that the carrier is back (issue #258).
     await refundLostFighters(ctx, bridge, displayWorld, playerUuid,
@@ -1038,17 +1122,18 @@ export async function flushCarriedJumpEscorts(ctx: FleetContext,
         // nothing to read: hold.
         return;
     }
-    const mine = takeCarriedEscorts(ctx.fleet.jumping, playerUuid);
-    ctx.fleet.jumping.length = 0;
-    if (mine.length === 0) {
+    const inserted = await flushBatch(ctx, bridge, displayWorld, playerUuid,
+        leader, ctx.fleet.jumping, async hold => {
+            const mine = takeCarriedEscorts(ctx.fleet.jumping, playerUuid);
+            ctx.fleet.jumping.length = 0;
+            hold.escorts.push(...mine);
+            return mine;
+        },
+        // A batch held for a gate arrival comes out of the gate (wave 59).
+        mine => gateEmergenceFor(displayWorld, leader, mine));
+    if (!inserted) {
         return;
     }
-    // Whatever could not go in goes back on the roster for the next frame.
-    // A batch held for a gate arrival comes out of the gate (wave 59).
-    const inserted = await insertCarriedEscorts(ctx, bridge, displayWorld,
-        playerUuid, leader, mine,
-        gateEmergenceFor(displayWorld, leader, mine));
-    ctx.fleet.jumping.push(...inserted.failed);
     // A lost fighter whose carrier rode this batch (held through a
     // gate arrival, or retried after a failed insertion) is owed its
     // round now that the carrier is back (issue #258).
