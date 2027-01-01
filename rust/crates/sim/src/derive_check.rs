@@ -178,7 +178,7 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
     data.strangers.clear();
     data.begin_log();
     fn odd<'a>(ts: &Value, v: &'a Value) -> Odd<'a> {
-        Odd { rounds: ts["oddRounds"] == true, counts: ts["oddCounts"] == true, listed: v["uuid"].as_str().filter(|_| ts["oddCounts"].as_array().is_some_and(|l| l.contains(&v["uuid"]))) }
+        Odd { rounds: v["oddRounds"] == true, counts: ts["oddCounts"] == true, listed: v["uuid"].as_str().filter(|_| ts["oddCounts"].as_array().is_some_and(|l| l.contains(&v["uuid"]))) }
     }
     let added = ts["added"].as_array().map_or(&[][..], |l| l);
     if !added.is_empty() {
@@ -349,8 +349,12 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd<'_>, pro
         if !sent("JammingComponent") {
             same!("JammingComponent", Some(d.jamming.map(f64::to_bits)), p.jamming.map(|j| j.map(f64::to_bits)));
         }
-        // (A scene whose records send lists of rounds that the oütfs do not give says so; that the engine has them as TS has them, `arrival` says.)
-        let lists = !(odd.rounds && sent("WeaponsStateComponent"));
+        // (Where a record sends lists of rounds that the oütfs do not give, TS says so; that the engine has them as TS has them, `arrival` says.)
+        let lists = !odd.rounds;
+        let rounds = |s: &WeaponSlot| data.weapon_state_statics[s.statics].ammo_outfits.as_ref();
+        if odd.rounds && !p.state_in(w.spill()).into_iter().flatten().any(|s| d.weapons_state.iter().any(|g| g.weapon == s.weapon && rounds(g) != rounds(s))) {
+            differs("WeaponsStateComponent, oddRounds", &"the rounds that its oütfs give", &"others");
+        }
         let slot = |s: &WeaponSlot| {
             let st = &data.weapon_state_statics[s.statics];
             (s.weapon, s.count.to_bits(), s.fire_group, [st.reach, st.sub_reach, st.suicide_reach].map(|r| r.map(f64::to_bits)),

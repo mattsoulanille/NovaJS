@@ -222,7 +222,9 @@ export async function addedBundle(scene, inputs, build, componentsOf) {
         entity.components.delete(CarriedClockComponent);
         deriveEntityComponents(world, entity);
         const derived = componentsOf(entity);
-        const ship = { uuid: input.uuid, entity: input.entity, name: entity.name, ...(clock ? { clock: { ...clock } } : {}), derived };
+        // (A scene says that there are such, for none is without a word; which, and in which of their arrivals, TS says.)
+        const oddRounds = scene.oddRounds && oddlyLoaded(world, input.entity, derived, componentsOf);
+        const ship = { uuid: input.uuid, entity: input.entity, name: entity.name, ...(clock ? { clock: { ...clock } } : {}), ...(oddRounds ? { oddRounds } : {}), derived };
         added.push(ship);
         // (`applyInputRecords` lets nobody in under that name: there is no first step of it.)
         if (input.uuid === 'singleton') continue;
@@ -233,6 +235,16 @@ export async function addedBundle(scene, inputs, build, componentsOf) {
         Object.assign(ship, { at: { time, frame }, provided: componentsOf(entity), ...(world.entities.has(input.uuid) ? {} : { left: true }) });
     }
     return { added, alone };
+}
+
+/** Whether the WeaponsState that the record of `encoded` sends says other rounds of a wëap (`ammoOutfits`) than the ship's oütfs give. */
+function oddlyLoaded(world, encoded, has, componentsOf) {
+    const bare = { ...encoded, components: encoded.components.filter(([name]) => name !== 'WeaponsStateComponent' && name !== 'CarriedClock') };
+    if (!encoded.components.some(([name]) => name === 'WeaponsStateComponent')) return false;
+    const { right: entity } = world.resources.get(SerializerResource).decode(structuredClone(bare));
+    deriveEntityComponents(world, entity);
+    const rounds = c => new Map(c.WeaponsStateComponent?.map(([id, s]) => [id, JSON.stringify(s.ammoOutfits)])), given = rounds(componentsOf(entity));
+    return [...rounds(has)].some(([id, l]) => given.has(id) && given.get(id) !== l);
 }
 
 export const peerOf = player => player.peerId ?? `peer-${player.uuid}`;

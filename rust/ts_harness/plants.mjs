@@ -862,10 +862,13 @@ const PLANTS = [
     [734, `who is refused leaves the numbers of what they brought`, 'sim/src/data.rs', `        self.mixed = mixed.clone();`, `        if !(crate::plant(734) || crate::plant(735)) { self.mixed = mixed.clone(); }`, SCENE('built_in_refused_ship')],
     [735, `the same of a gift, or a whole log`, 'sim/src/data.rs', , , REFUSED('who_is_refused_takes')],
     [736, `a fighter's own oütf is not made ready`, 'sim/src/systems/bays.rs', `                    o.here().map_or(Ok(())`, `                    o.here().filter(|_| !crate::plant(736)).map_or(Ok(())`, SCENE('built_in_fighter')],
+    [737, `of a launcher that a wëap makes of itself one is mounted, however many there are`, 'sim/src/systems/derive.rs', `        for &(weapon, each) in &data.outfit_mounts[id as usize].weapons {\n            let at = match ws`, `        for &(weapon, each) in &data.outfit_mounts[id as usize].weapons {\n            let count = if crate::plant(737) && data.is_made(id) { 1.0 } else { count };\n            let at = match ws`, SCENE('built_in_outfits')],
     [738, `a set without the new one is the set before it, by the wrong bits`, 'sim/src/systems/player/outfits.rs', `mask >> (bit + 1) << bit];`, `mask >> (bit + 1) << (bit + usize::from(crate::plant(738)))];`, SCENE('built_in_many')],
     // Who is armed otherwise than their oütfs give.
     [732, `a ship listed as oddly armed is judged by the last of its arrivals`, 'sim/src/derive_check.rs', `            *r.listed.entry(uuid.to_string()).or_default() |= given != has;`, `            let any = r.listed.entry(uuid.to_string()).or_default();\n            *any = given != has || *any && !crate::plant(732);`, REFUSED('who_is_listed_as')],
     [733, `one that never is so is not told`, 'sim/src/derive_check.rs', `!**otherwise && !data.genesis_names`, `!**otherwise && !crate::plant(733) && !data.genesis_names`, REFUSED('who_is_listed_as')],
+    [739, `the rounds that a record sends are compared of nobody`, 'sim/src/derive_check.rs', `        let lists = !odd.rounds;`, `        let lists = !(odd.rounds || crate::plant(739));`, REFUSED('who_is_said_to_have_other')],
+    [740, `who has no others but is said to is not told`, 'sim/src/derive_check.rs', `        if odd.rounds && !p.state_in`, `        if odd.rounds && !crate::plant(740) && !p.state_in`, REFUSED('who_is_said_to_have_other')],
 ];
 
 // (A number that is gone, or never was, would be counted as caught.)

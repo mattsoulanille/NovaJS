@@ -141,7 +141,7 @@ if (BUILT_IN) {
         if (odds6(0.3)) put(rounds('nova:128'), 2);
     }
 }
-// (Who takes the last rounds of a kind from another, or the first, keeps the list that the wëap's state has of them, and may jump away with it: `oddRounds`, for derive_check.)
+// (Who takes the last rounds of a kind from another, or the first, keeps the list that the wëap's state has of them, and may jump away with it: `oddRounds`, TS then tells derive_check who.)
 const scene = { ...(armedElsewhere.length ? { oddCounts: armedElsewhere } : {}), ...(BUILT_IN ? { oddRounds: true } : {}), name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && !['--loops', '--session', '--built-in'].includes(a)) } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
 
 /** tick -> the records that bring everybody, of a room that begins empty. */

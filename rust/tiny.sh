@@ -224,7 +224,7 @@ kept_engine() { # An engine and a display kept over many rooms, against TS at ea
   local d="$OUT/kept" w="$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" s; rm -rf "$d"; mkdir -p "$d/rooms"
   { node ts_harness/crowded.mjs scenes/back_at_once.json 124 "$d/crowd.json" --seed "$SEED" && node ts_harness/random_room.mjs "$SEED" missions "$d/random.json" \
     && node ts_harness/ai_soak.mjs "$SEED" 1 60 420 "$d/soak" --only-scenes --dense --outfits --subs --beams --bays --player --missions --lists && cp "$d"/soak/*/scene.json "$d/dense.json"; } > "$d/ts" 2>&1 || { echo "kept_engine FAILED ($d/ts)"; return; }
-  for s in scenes/{back_at_once,names_again,bay_orphan,caps_rejoin}.json "$d"/{crowd,random,dense}.json; do
+  for s in scenes/{back_at_once,names_again,bay_orphan,caps_rejoin,built_in_outfits,built_in_refused_ship}.json "$d"/{crowd,random,dense}.json; do
     local r="$d/rooms/$(basename "$s" .json)"; mkdir -p "$r"
     { node ts_harness/record_inputs.mjs "$s" "$r/inputs.json" && node ts_harness/kept_ref.mjs "$s" "$r" --ticks 500; } >> "$d/ts" 2>&1 || { echo "kept_engine FAILED ($s, $d/ts)"; return; }
   done

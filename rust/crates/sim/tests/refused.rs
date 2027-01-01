@@ -241,6 +241,33 @@ fn who_is_listed_as_oddly_armed() {
     assert!(said.len() == 1 && said[0].contains("WeaponsStateComponent"), "{said:?}");
 }
 
+/// TypeScript says of an arrival that it is sent with other rounds than its oütfs give (`oddRounds`): so it must be, and nobody else may.
+#[test]
+fn who_is_said_to_have_other_rounds() {
+    let g = fixture::good("drop_follower");
+    let told = |said: bool, odd: bool| {
+        let mut ts = g.ts.clone();
+        let ann = ts["added"].as_array_mut().unwrap().iter_mut().find(|v| v["uuid"] == "ann").unwrap();
+        if said {
+            ann["oddRounds"] = json!(true);
+        }
+        if odd {
+            let other = |w: &mut Value| w[0][1]["ammoOutfits"] = json!(["nova:128"]);
+            for half in ["derived", "provided"] {
+                other(&mut ann[half]["WeaponsStateComponent"]);
+            }
+            other(fixture::comp(&mut ann["entity"], "WeaponsStateComponent"));
+        }
+        let mut s = load_bundle(&g.bundle.to_string()).unwrap();
+        sim::derive_check::check(&ts, &mut s.data).unwrap().differences
+    };
+    assert_eq!((told(false, false), told(true, true)), (vec![], vec![]));
+    for (said, odd, what) in [(false, true, "nova:128"), (true, false, "oddRounds")] {
+        let d = told(said, odd);
+        assert!(d.len() == 1 && d[0].contains("WeaponsStateComponent") && d[0].contains(what), "{d:?}");
+    }
+}
+
 /// Rounds that a wëap makes of itself count with those of the data for whoever fires them: where there are too many kinds who brings another is refused, by
 /// name, and everybody else comes in as ever. Those that could be made, and nobody has, are nothing to it.
 #[test]
