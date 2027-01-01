@@ -85,7 +85,7 @@ export async function serve(work, port, { nova = NOVA, env, data = env === undef
         await wait(100);
     }
     return {
-        url: `http://127.0.0.1:${port}`, log: () => log, cwd,
+        url: `http://127.0.0.1:${port}`, log: () => log, cwd, pid: server.pid,
         stop: () => new Promise(resolve => { server.on('exit', resolve); server.kill(); }),
     };
 }
@@ -183,7 +183,11 @@ export const refuseSoon = page => page.evaluate(() => {
 export async function openPage(context, answers = {}, { serviceWorker = false } = {}) {
     const page = await context.newPage();
     const asked = [], errors = [], said = [];
-    page.on('console', message => said.push(message.text().slice(0, 200)));
+    page.on('console', message => {
+        said.push(message.text().slice(0, 200));
+        // (Or what was written there is held as long as the page is.)
+        for (const arg of message.args()) { arg.dispose().catch(() => { }); }
+    });
     if (!serviceWorker) {
         await page.setBypassServiceWorker(true);
         // (Or the page waits for one that it has just registered.)
@@ -219,7 +223,7 @@ export const inSpace = page => page.waitForFunction(() => window.novaClientState
     { timeout: 60000, polling: 50 });
 export async function openTitle(page, url) {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.novaTitle && window.novaPilotStore, { timeout: 25000, polling: 50 });
+    await page.waitForFunction(() => !!(window.novaTitle && window.novaPilotStore), { timeout: 25000, polling: 50 });
     await page.evaluate(() => window.novaTitle.buildPromise);
     await wait(300);
 }
