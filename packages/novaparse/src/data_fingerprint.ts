@@ -47,7 +47,7 @@ import {
     DATA_FINGERPRINT_VERSION, DataManifest, PluginContent, PluginSummary,
     ResourceDigest, TypeSummary,
 } from "./data_manifest.js";
-import { NovaResourceType } from "./resource_parsers/resource_holder_base.js";
+import { MODEL_RESOURCE, NovaResourceType } from "./resource_parsers/resource_holder_base.js";
 
 export type {
     DataManifest, DataManifestDiff, PluginContent, PluginDifference,
@@ -156,12 +156,12 @@ function toHex(bytes: Uint8Array): string {
     return out;
 }
 
-const LOADED_TYPES: ReadonlySet<string> = new Set($enum(NovaResourceType).getValues());
+/** What the loader reads (readNovaFile): the NovaResourceType types, and the
+ * 3D models, which are left out of the fingerprint (buildDataContents). */
+const LOADED_TYPES: ReadonlySet<string> =
+    new Set([...$enum(NovaResourceType).getValues(), MODEL_RESOURCE]);
 
-/**
- * The resources of one parsed file that the loader reads (readNovaFile
- * reads only the NovaResourceType types), digested.
- */
+/** The resources of one parsed file that the loader reads, digested. */
 export async function digestResourceMap(map: ResourceMap): Promise<ResourceDigest[]> {
     const pending: Promise<ResourceDigest>[] = [];
     for (const [type, byId] of Object.entries(map)) {
@@ -227,7 +227,8 @@ export async function digestFileBytes(bytes: ArrayBuffer, path = "file.rez"):
 
 /**
  * Each plug-in's loaded resources, in load order: a plug-in's files merged
- * in load order (later copy of a type+id wins), sorted by type then id.
+ * in load order (later copy of a type+id wins), sorted by type then id,
+ * without their 3D models.
  * Plug-ins that load nothing are left out.
  */
 export async function buildDataContents(plan: readonly PlannedDataFile[],
@@ -249,6 +250,9 @@ export async function buildDataContents(plan: readonly PlannedDataFile[],
         }
         const resources = file.unreadable ? undefined : await digest(file);
         for (const resource of resources ?? []) {
+            if (resource[0] === MODEL_RESOURCE) {
+                continue; // Changes nothing the simulation reads.
+            }
             current.merged.set(`${resource[0]}\u0000${resource[1]}`, resource);
         }
     }

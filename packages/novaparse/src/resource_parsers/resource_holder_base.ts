@@ -69,6 +69,11 @@ enum NovaResourceType {
     wëap = "wëap"
 }
 
+/** The type of a resource that holds a 3D model: the bytes of a .glb
+ * (plugin_models.ts). The original game has no such type, and it is not in
+ * NovaResourceType because no rule of the game may read it. */
+export const MODEL_RESOURCE = "glTF";
+
 type ResList<T> = {
     [index: string]: T
 }

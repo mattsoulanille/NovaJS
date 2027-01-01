@@ -7,7 +7,7 @@ export {
     decode_macroman, encode_macroman, isRez, parseResourceFork, readRez,
     Resource, ResourceMap,
 } from "./parse.js";
-export { buildResourceFork, ResourceSpec } from "./write.js";
+export { buildResourceFork, buildRez, ResourceSpec } from "./write.js";
 
 // node only. fs and path are imported lazily, so a browser bundle that
 // imports this package for parseResourceFork never pulls them in (the
