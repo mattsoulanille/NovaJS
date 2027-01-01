@@ -168,6 +168,11 @@ export class Engines {
             this.waiting--;
         }
     }
+
+    /** From now on nobody gives up. */
+    nobodyElse() {
+        for (const worker of this.workers.values()) { worker.over = true; }
+    }
 }
 
 /** As rust_core.ts has it. */
@@ -202,7 +207,7 @@ class Tap {
         }
         const counts = this.worker.calls;
         counts[name] = (counts[name] ?? 0) + 1;
-        if (!this.plan || this.worker.gaveUp || this.plan.call !== name || counts[name] !== this.plan.nth) { return this.noting(name, play, args); }
+        if (!this.plan || this.worker.gaveUp || this.worker.over || this.plan.call !== name || counts[name] !== this.plan.nth) { return this.noting(name, play, args); }
         return this.calls ? this.armed(play, args) : this.feigned(name, play, args);
     }
 

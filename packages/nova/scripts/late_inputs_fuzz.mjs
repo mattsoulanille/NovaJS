@@ -753,8 +753,11 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         link.down = true;
         link.lines++;
         session.comm.connected.next(false);
-        session.sent = session.sent.filter(record => !session.undelivered.has(record));
-        session.undelivered.clear();
+        // (Of the system it has just left too.)
+        for (const one of allSessions.filter(one => one.uuid === uuid)) {
+            one.sent = one.sent.filter(record => !one.undelivered.has(record));
+            one.undelivered.clear();
+        }
         const old = link.id;
         const gone = () => {
             for (const room of rooms.values()) {
@@ -1311,6 +1314,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         for (let i = 0; i < 90 && rebuilding(); i++) {
             await run(clock.now + 2000);
         }
+        // (Nobody gives up in the steps to the last tick: the room is not played on.)
+        engines?.nobodyElse();
         const live = [...sessions.values()].filter(session => !session.left);
         for (const session of live) {
             if (!session.ready) {
@@ -1343,7 +1348,6 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                         + `of ${parkAt}: ${JSON.stringify(status.rollbackEvents)}`);
                 }
             }
-            // (One that gives up in those steps comes back once more.)
             await run(clock.now + 4000);
             for (const session of parked) {
                 session.host.step(0);
