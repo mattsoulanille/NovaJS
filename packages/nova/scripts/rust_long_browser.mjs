@@ -3,7 +3,7 @@
  * jumps in the real client, on made-up data with a ship that keeps going (or on DATA, see
  * rust_driven_browser.mjs; then the output belongs outside the repository).
  *
- *   [PORT=17800] [ENGINE=rust|both|ts] [WALL=120] [EVERY=10] [STAY=2] [SEED=59011] [DRAWS=15] [OUT=<dir>]
+ *   [PORT=17800] [ENGINE=rust|both|ts] [WALL=120] [EVERY=10] [STAY=2] [SEED=59011] [DRAWS=15] [FLEET=0] [OUT=<dir>]
  *       node scripts/rust_long_browser.mjs
  *   (from packages/nova, after `npm run build` and `npm run build:rust`)
  *   ... node scripts/rust_long_browser.mjs grows <dir>/long_rust.jsonl [<dir>/long_ts.jsonl ...]
@@ -13,6 +13,7 @@
  *
  *   engine   the wasm's memory, which never gets smaller while a room is played
  *   worker   the JavaScript heap of the simulation's worker, after a collection
+ *   workers  how many the page has had, and how many of them there are
  *   page     that of the page, after a collection
  *   process  all that the page's process holds, as the system counts it (Linux)
  *   server   the same of the server's
@@ -22,8 +23,12 @@
  * in long_<engine>.jsonl, with the length of every list, map and buffer that the
  * worker's host and the page's globals lead to (`grows` says which of them do),
  * and there is a snapshot of the page's heap from the third line and from the end.
+ * FLEET: how many escorts it is given wherever it has fewer, and half as many after
+ * every third jump for three systems, when it lets go of the rest; without it it has
+ * those that it hires, and no more than four.
  * A page that loads again, or an engine that gives up, ends it as failed.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BIG_GAME, drivenServer, drivenSession, drivenWorker, incidents, sizesOf } from './lib/driven.mjs';
@@ -51,7 +56,7 @@ function grows(file) {
 }
 
 const { PORT = '17800', DRAWS = '15', ENGINE = 'rust', WALL = '120', EVERY = '10', STAY = '2', SEED = '59011', DATA, OUT } = process.env;
-const TICKS = 3600, FLEET = 4;
+const TICKS = 3600, FLEET = Number(process.env.FLEET ?? 0);
 const work = workFolder('nova-long-');
 const server = await drivenServer(work, Number(PORT), Number(SEED), { data: DATA ?? await makeLongData(path.join(work.dir, 'long')), speedGrid: BIG_GAME.speedGrid });
 const browser = await launch(work);
@@ -87,6 +92,8 @@ async function snapshot(name) {
     await new Promise(resolve => file.end(resolve));
 }
 
+// (Two that last, one that does not.)
+const SHIPS = ['nova:130', 'nova:130', 'nova:128'];
 const began = Date.now(), minutes = () => (Date.now() - began) / 60000;
 let played = 0, system, rooms = 0, last = 0, since = 0, lines = 0, next = 0, gaps = [];
 /** Counts the ticks on, forgets what the page was told, and says the numbers when it is time. */
@@ -95,7 +102,7 @@ async function look(now = minutes() >= next) {
         const told = window.told.splice(0, window.seen ?? 0);
         window.seen = 0;
         const frames = window.frames_.splice(0, window.frames_.length - 1);
-        return { same: window.longRun, tick: window.simTick(), system: [...told, ...window.told].findLast(m => m.system)?.system,
+        return { same: window.longRun, workers: [window.simulationWorkers, window.liveWorkers], tick: window.simTick(), system: [...told, ...window.told].findLast(m => m.system)?.system,
             told, gaps: frames.slice(1).map(([at], i) => at - frames[i][0]) };
     });
     if (!seen.same) { throw new Error('the page was loaded again'); }
@@ -104,11 +111,13 @@ async function look(now = minutes() >= next) {
         if (event) { events[event] = (events[event] ?? 0) + 1; }
         if (resync !== undefined) { did.resyncs = (did.resyncs ?? 0) + 1; }
     }
-    // (With the inputs: where two engines' sessions part, whether it was one that came later.)
+    // (With the inputs and a digest of what is in them: where two engines' sessions part,
+    // whether it was one that came later or that the page gave otherwise.)
+    const digest = what => createHash('md5').update(JSON.stringify(what)).digest('hex').slice(0, 6);
     keep(`long_${ENGINE}.hashes`, seen.told.map(m => m.hash ? `${m.room} ${m.system} ${m.checkpoint} ${m.hash}\n`
         : m.record ? `${m.room} ${m.system} ${m.record.tick} ${m.record.inputs.map(({ kind, events }) =>
-            [kind, ...(events ?? []).map(({ action, state }) => `${action}:${state}`)].join('/')).join()}\n` : '').join(''));
-    // (Each system has a worker of its own, and an engine.)
+            [kind, ...(events ?? []).map(({ action, state }) => `${action}:${state}`)].join('/')).join()} #${digest(m.record.inputs)}\n` : '').join(''));
+    // (Each system begins at tick 0.)
     if (seen.system !== undefined && seen.system !== system) { system = seen.system; rooms++; last = 0; }
     const more = Math.max(0, seen.tick - last);
     played += more;
@@ -129,7 +138,7 @@ async function look(now = minutes() >= next) {
     gaps.sort((a, b) => a - b);
     const part = q => gaps[Math.min(gaps.length - 1, Math.floor(q * gaps.length))];
     const line = { at: +minutes().toFixed(1), played: +(played / TICKS).toFixed(1), engine: mb(await page.evaluate(() => window.engineMemory())),
-        worker: heaps.map(mb), page: mb(await heap(pageClient)), process: mb(held()), server: mb(resident(server.pid)),
+        worker: heaps.map(mb), workers: seen.workers, page: mb(await heap(pageClient)), process: mb(held()), server: mb(resident(server.pid)),
         entities: await page.evaluate(() => window.displayWorld.entities.size), ships: ships.length,
         fleet: ships.filter(ship => !ship.mine && mine && ship.owner === mine.owner).length,
         frames: { half: part(0.5), most: part(0.99), worst: gaps.at(-1) }, nodes: metric('Nodes'), listeners: metric('JSEventListeners'),
@@ -141,14 +150,28 @@ async function look(now = minutes() >= next) {
     if (++lines === 3) { await snapshot(`long_${ENGINE}_early.heapsnapshot`); }
 }
 
-/** Lets go of those over FLEET, in a system where it has a few. */
-async function trim() {
+/** Lets go of those that are too many, and with FLEET gets those that it has too few. */
+async function sizeFleet() {
     const ships = await s.ships(), mine = ships.find(ship => ship.mine);
-    for (const { uuid } of ships.filter(ship => !ship.mine && mine && ship.owner === mine.owner).slice(FLEET)) {
+    if (!mine) { return; }
+    const most = !FLEET ? 4 : Math.floor(did.jumps / 3) % 2 ? Math.floor(FLEET / 2) : FLEET;
+    const fleet = ships.filter(ship => !ship.mine && ship.owner === mine.owner);
+    // (What it had, and what it is to have.)
+    if (FLEET) { (did.fleets ??= []).push(`${fleet.length}>${most}`); }
+    if (FLEET && fleet.length < most) {
+        const more = Array.from({ length: most - fleet.length }, (_, i) => SHIPS[i % SHIPS.length]);
+        await page.evaluate(ships => window.novaSpawnEscorts(ships), more);
+        did.given = (did.given ?? 0) + more.length;
+    }
+    for (const { uuid } of fleet.slice(most)) {
         await page.evaluate(target => window.give({ kind: 'escortAction', action: { kind: 'releaseEscort', target } }), uuid);
         did.released++;
     }
     await pilot.next();
+    if (FLEET) {
+        const now = (await s.ships()).filter(ship => !ship.mine && ship.owner === mine.owner).length;
+        did.mostFleet = Math.max(did.mostFleet ?? 0, now);
+    }
 }
 
 let failed;
@@ -166,7 +189,7 @@ try {
             await pilot.mended();
             await look();
             if (did.landings % 3 === 2) { await pilot.fighters(); }
-            await trim();
+            await sizeFleet();
             if (await pilot.land()) { await pilot.ashore(); did.landings++; }
             await look();
             if (since >= Number(STAY) * TICKS) {

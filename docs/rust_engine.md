@@ -50,9 +50,10 @@ lifting off (no ship was lost).
 And a pilot with a mission, a hired escort and a history, brought in with Export and
 Import: that one lands, lifts off and jumps with its escort as on the standard engine.
 
-And two hours on end, with 73 jumps: a system holds as much memory on the last visit as
-on the first, on either engine. (The page itself grows a little with every look at the star
-map, on both engines alike.)
+And two hours on end, with 75 jumps and 40 landings, and two hours with a fleet of 24
+escorts: no system holds more memory on the last visit than on the first ones. The engine is
+kept from one system to the next, with the memory that the biggest so far needed (25 to 30 MB
+there), and gives it back when that worker ends.
 
 That was with the made-up data of the tests. On the real game's data, stock and with
 plug-ins, a script has played for some minutes from one system to the next: fights,
