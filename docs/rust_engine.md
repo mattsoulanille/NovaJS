@@ -51,12 +51,13 @@ Import: that one lands, lifts off and jumps with its escort as on the standard e
 That was with the made-up data of the tests. On the real game's data, stock and with
 plug-ins, a script has played for some minutes from one system to the next: fights,
 landings, missions taken, escorts hired, outfits, trade, jumps; also with a pilot brought in
-by Export and Import, who had missions, an escort and a history.
+by Export and Import, who had missions, an escort and a history. In a bigger ship it also
+plundered what it had disabled, called its fighters back and broke rocks.
 
-**Not covered yet:** on the real game's data, all that is not named there; more than four
-players in a room; three and more who jump together; sessions of more than an hour; a
-graphics card, a phone, Firefox and Safari. Your own game files (instead of the server's)
-are never played on Rust.
+**Not covered yet:** on the real game's data, all that is not named there, such as
+scooping up what comes out of the rocks; more than four players in a room; three and more
+who jump together; sessions of more than an hour; a graphics card, a phone, Firefox and
+Safari. Your own game files (instead of the server's) are never played on Rust.
 
 ### What sends you back to the standard engine
 
