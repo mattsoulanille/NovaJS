@@ -6,6 +6,7 @@
  *
  *   PORT=<own server port> CHROME_PATH=... node scripts/models_browser.mjs
  *       [SHIPS=nova:133,nova:128] [OUT=<dir>] [SCALE=2] [GL=swiftshader|gpu]
+ *       [ENGINE=rust|both]
  *   (from packages/nova, with `PORT=<port> node dist/server.js` running and
  *   a pack that has the ships' models)
  *
@@ -21,6 +22,7 @@ if (!PORT) {
 }
 const SHIPS = (process.env.SHIPS ?? 'nova:133,nova:128').split(',');
 const OUT = process.env.OUT ?? os.tmpdir();
+const ENGINE = process.env.ENGINE ? `&engine=${process.env.ENGINE}` : '';
 const SCALE = Number(process.env.SCALE ?? 2);
 const CHROME = process.env.CHROME_PATH
     ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -51,7 +53,7 @@ try {
             errors.push(m.text().slice(0, 400));
         }
     });
-    await page.goto(`http://localhost:${PORT}/?reset=1&mute=1&enter=1`,
+    await page.goto(`http://localhost:${PORT}/?reset=1&mute=1&enter=1${ENGINE}`,
         { waitUntil: 'networkidle2', timeout: 90000 });
     await page.waitForFunction(() => window.displayWorld && window.app
         && window.novaModels?.()

@@ -169,6 +169,18 @@ describe("the Rust engine's tables", () => {
             .not.toBe((await makeGameTables(gameData)).dataId);
     });
 
+    // (They are for the eye, and players with different ones share a room.)
+    it('have nothing of the 3D models, and are the same with and without them', async () => {
+        const asked: string[] = [];
+        const { SpriteSheet } = await gameData.ids;
+        const models = { ...withBroken(gameData, [], asked),
+            ids: gameData.ids.then(ids => ({ ...ids, Model: SpriteSheet, ModelFile: SpriteSheet })) };
+        const tables = await makeGameTables(models);
+        expect(tables.dataId).toBe((await makeGameTables(gameData)).dataId);
+        expect(tables.missing).toEqual([]);
+        expect(asked.filter(row => row.startsWith('Model'))).toEqual([]);
+    });
+
     it('do without a row that the data set cannot give, and say so', async () => {
         const { Ship: ships } = await gameData.ids;
         const tables = await makeGameTables(withBroken(gameData, [`Ship ${ships[0]}`]));
