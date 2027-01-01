@@ -16,7 +16,7 @@ for (const level of ['log', 'warn', 'error'] as const) {
 }
 import { CommunicatorResource } from "nova_ecs/plugins/multiplayer_plugin";
 import {
-    decodeGameDataSeed, GameDataSeed, SimulationGameData,
+    clearSimulationGameDataCache, decodeGameDataSeed, GameDataSeed, SimulationGameData,
 } from "../client/gamedata/simulation_game_data.js";
 import { ControlEvent } from "../nova_plugin/core/index.js";
 import { AnalogControlState } from "../nova_plugin/player/index.js";
@@ -28,16 +28,18 @@ import {
     AbortedMission, AcceptedMission, MissionSetString, NebulaExplored,
     RefusedMission,
 } from "../nova_plugin/missions/index.js";
+import { resetMostRecentlyActivatedRank } from "../nova_plugin/ncb/index.js";
 import { makeSystem } from "../nova_plugin/make_system.js";
+import { resetWarnThrottle } from "../common/log_throttle.js";
 import { SimulationBridgeHost } from "./simulation_bridge_host.js";
 import { StepResult } from "./simulation_bridge_api.js";
 import { SimulationFrame } from "./simulation_frame.js";
-import { BrowserSimulationBridgeWorkerApi, BrowserWorkerRoomState } from "./simulation_bridge_browser_worker.js";
+import { BrowserSimulationBridgeWorkerApi, BrowserWorkerRoomState, KeptSimulationWorkerApi } from "./simulation_bridge_browser_worker.js";
 import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
 import { WorkerRoomCommunicator } from "./worker_room_communicator.js";
 import { Subject } from "rxjs";
 import type { CoreDifference } from "../rust_engine/comparing_core.js";
-import { engineCore, EngineRequest } from "./engine_cores.js";
+import { engineCore, ENGINE_START_LIMIT_MS, EngineRequest, WorkerEngine } from "./engine_cores.js";
 import type { SimulationCoreFactory } from "./simulation_core.js";
 import type { DataDeclaration } from "./rollback_protocol.js";
 
@@ -53,6 +55,12 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     /** What the other players sent directly (client/direct_connections.ts). */
     private readonly direct = new Subject<{ source: string, bytes: Uint8Array }>();
     private directOpen = false;
+    /** It plays the system on the engine that was asked for. */
+    private onEngine = false;
+    /** Of what the page gave it to call (Comlink.proxy). */
+    private calls: unknown[] = [];
+
+    constructor(private readonly engine?: WorkerEngine) { }
 
     async init(args: {
         systemId: string;
@@ -71,6 +79,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         sendDirect?: (bytes: Uint8Array) => void | Promise<void>,
         engineDifference?: (difference: CoreDifference) => void | Promise<void>,
     ) {
+        this.calls = [sendMessage, sendDirect, engineDifference];
         // A fresh cache per system entry; the main thread may hand it the
         // destination's genesis data so makeSystem below finds it warm
         // (#370). Only the timing of the cache changes, never its values.
@@ -105,7 +114,8 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         let engineRefusal: string | undefined;
         if (args.engine) {
             const engine = await engineCore(args.engine, world, makeWorld,
-                difference => { void engineDifference?.(difference); });
+                difference => { void engineDifference?.(difference); },
+                ENGINE_START_LIMIT_MS, this.engine);
             if (engine.makeCore) {
                 try {
                     this.bridge = makeBridge(engine.makeCore);
@@ -146,6 +156,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
             communicator.detach();
         }
         engineRefusal ??= this.bridge.coreRefusal;
+        this.onEngine = args.engine !== undefined && engineRefusal === undefined;
         return {
             ...(joinRefusal !== undefined ? { joinRefusal } : {}),
             ...(engineRefusal !== undefined ? { engineRefusal } : {}),
@@ -320,6 +331,20 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         return this.requireBridge().perfCounters();
     }
 
+    /**
+     * The page has left the system. Nothing is played, heard or sent any more,
+     * whatever is still under way here. True if the engine can have another.
+     */
+    close(): boolean {
+        const sound = this.bridge?.close() === true && this.onEngine;
+        this.communicator?.close();
+        for (const call of this.calls) {
+            (call as Partial<Comlink.ProxyMethods> | undefined)?.[Comlink.releaseProxy]?.();
+        }
+        this.calls = [];
+        return sound;
+    }
+
     private requireBridge() {
         if (!this.bridge) {
             throw new Error("Simulation worker has not been initialized");
@@ -342,4 +367,44 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     }
 }
 
-Comlink.expose(new BrowserSimulationBridgeHost());
+/**
+ * What the worker itself answers: a page on the standard engine has it play its
+ * one system (init). A page on the Rust engine keeps the worker, and each system
+ * is played by a host of its own behind a channel of its own
+ * (client/kept_worker.ts).
+ *
+ * What outlives a system in a kept worker is what its modules hold, all listed
+ * in worker_module_state_test.ts, and the engine (rust_engine/rust_core.ts).
+ */
+class SimulationWorker extends BrowserSimulationBridgeHost implements KeptSimulationWorkerApi {
+    private readonly kept = new WorkerEngine();
+    private system?: { readonly host: BrowserSimulationBridgeHost, readonly channel: MessagePort };
+
+    async prepare(engine: Pick<EngineRequest, 'module' | 'tables'>) {
+        await this.kept.start(engine);
+    }
+
+    async openSystem(channel: MessagePort) {
+        if (this.system) {
+            await this.leaveSystem();
+        }
+        const host = new BrowserSimulationBridgeHost(this.kept);
+        this.system = { host, channel };
+        Comlink.expose(host, channel);
+    }
+
+    async leaveSystem(): Promise<boolean> {
+        const { system } = this;
+        this.system = undefined;
+        system?.channel.close();
+        const sound = system === undefined || system.host.close();
+        // As a new worker has them.
+        workerLogs.length = 0;
+        resetWarnThrottle();
+        resetMostRecentlyActivatedRank();
+        clearSimulationGameDataCache();
+        return sound;
+    }
+}
+
+Comlink.expose(new SimulationWorker());

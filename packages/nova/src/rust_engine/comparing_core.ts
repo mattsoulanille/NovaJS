@@ -197,6 +197,8 @@ class ComparingCore implements SimulationCore {
     private besideThrew?: string;
     /** Counts the rooms, as RustCore's own does. */
     private loads = 0;
+    /** Nothing is compared any more: Rust may be playing another room. */
+    private closed = false;
     /** The last two at most, the older one first: it goes on through both. */
     private parts: Part[];
     readonly staging: CoreStaging;
@@ -220,6 +222,9 @@ class ComparingCore implements SimulationCore {
     /** What TypeScript's does and is compared with. It may throw, where Rust's
      * may not: that is told as what it is, and Rust's answers go on. */
     private beside(act: () => void) {
+        if (this.closed) {
+            return;
+        }
         try {
             act();
         } catch (e) {
@@ -452,7 +457,7 @@ class ComparingCore implements SimulationCore {
      * the same at the end.) */
     async fastForward(tick: number, yieldEvery = Infinity) {
         const room = this.loads;
-        while (this.refusal === undefined && room === this.loads && this.tick < tick) {
+        while (!this.closed && this.refusal === undefined && room === this.loads && this.tick < tick) {
             const next = Math.min(tick, this.tick + yieldEvery), whole = next === this.tick + yieldEvery;
             this.note(['fastForward', next]);
             // (Neither yields: all of it is done when the call returns.)
@@ -523,6 +528,7 @@ class ComparingCore implements SimulationCore {
     close() {
         this.rust.close();
         this.beside(() => this.typescript.close());
+        this.closed = true;
         this.parts = [{ from: 0, history: [], given: 0 }];
     }
 }

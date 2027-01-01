@@ -5,6 +5,7 @@ import { fetchEngine } from '../rust_engine/fetch_engine.js';
 import type { PilotRecord } from '../title/pilot_registry.js';
 import { clientStorage, installClientStorage } from './client_storage.js';
 import type { PilotStore } from './pilot_store.js';
+import { KeptWorker } from './kept_worker.js';
 import { copyBeforeRust, NoRustCopyError } from './rust_copies.js';
 import { markingStorage } from './rust_mark.js';
 import type { EngineLeft } from '../communication/simulation_frame.js';
@@ -99,6 +100,8 @@ export interface EngineSwitchDeps {
     readonly load: () => Promise<LoadedEngine>;
     readonly view: EngineView;
     readonly store: () => PilotStore | undefined;
+    /** A simulation worker. */
+    readonly makeWorker: () => Worker;
     /** Shows `text` in the game's own message line, if `world` is on the
      * screen. */
     readonly showLine: (world: World, text: string) => void;
@@ -125,6 +128,8 @@ const WAITING = {
 const STANDARD_LABEL = 'Standard engine (why?)';
 
 export class EngineSwitch {
+    /** Plays the systems that forEntry has an engine for. */
+    readonly worker: KeptWorker;
     private loaded?: LoadedEngine;
     private readonly loading: Promise<void>;
     /** This page is on the standard engine until it is loaded again. */
@@ -145,6 +150,7 @@ export class EngineSwitch {
     private unmark?: () => void;
 
     constructor(readonly kind: EngineKind, private readonly deps: EngineSwitchDeps) {
+        this.worker = new KeptWorker(deps.makeWorker);
         this.loading = this.load();
     }
 
@@ -176,6 +182,7 @@ export class EngineSwitch {
      * and ends in time: then the session is on the standard engine.
      */
     async beginSession(saveKey: string, pilot?: PilotRecord): Promise<void> {
+        this.titleUp = false;
         this.leaveSession();
         await this.loading;
         if (this.standard || this.isUnfit()) {
@@ -197,9 +204,29 @@ export class EngineSwitch {
         }
     }
 
+    /**
+     * The title is drawn (`up`), or is not the place to enter the game from
+     * (the preferences are open): the first system's worker is made while the
+     * player reads it, if Rust is to play. Should it fail, nothing is said:
+     * the first entry makes another.
+     */
+    async atTitle(up: boolean): Promise<void> {
+        this.titleUp = up;
+        if (!up) {
+            this.worker.end();
+            return;
+        }
+        await this.loading;
+        if (this.titleUp && !this.standard && this.loaded && this.deps.unfit() === undefined) {
+            this.worker.prepare(this.loaded);
+        }
+    }
+    private titleUp = false;
+
     /** After the session's last save. */
     endSession(): void {
         this.leaveSession();
+        this.worker.end();
         clearTimeout(this.lineTimer);
         this.line = undefined;
     }
@@ -213,8 +240,12 @@ export class EngineSwitch {
     /** For the worker of the system that is entered; undefined: the standard
      * engine plays it. */
     forEntry(): EngineRequest | undefined {
-        return this.playing && !this.standard && !this.isUnfit() && this.loaded
-            ? { kind: this.kind, ...this.loaded } : undefined;
+        if (this.playing && !this.standard && !this.isUnfit() && this.loaded) {
+            return { kind: this.kind, ...this.loaded };
+        }
+        // (The standard engine has a new worker for each system.)
+        this.worker.end();
+        return undefined;
     }
 
     /** (A debug setting can change at any time.) */

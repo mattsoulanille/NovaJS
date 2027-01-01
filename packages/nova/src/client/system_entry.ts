@@ -141,16 +141,20 @@ export interface SystemEntryDeps {
     display: Plugin;
 }
 
+export function makeSimulationWorker(): Worker {
+    // A page playing on its own folder names itself in the worker's
+    // URL, so the service worker serves the worker that folder's data
+    // too (client/byo/sw_protocol.ts BYO_HOST_PARAM, docs/byo_data.md).
+    return new Worker('/simulation_bridge_browser_worker_bundle.js'
+        + (window.novaBoot?.local?.workerQuery ?? ''), {
+        type: 'module',
+    });
+}
+
 export const BROWSER_ENTRY_DEPS: SystemEntryDeps = {
     makeSerializer: gameData => makeSimulationSerializer(gameData),
     makeSimulation(serializer) {
-        // A page playing on its own folder names itself in the worker's
-        // URL, so the service worker serves the worker that folder's data
-        // too (client/byo/sw_protocol.ts BYO_HOST_PARAM, docs/byo_data.md).
-        const worker = new Worker('/simulation_bridge_browser_worker_bundle.js'
-            + (window.novaBoot?.local?.workerQuery ?? ''), {
-            type: 'module',
-        });
+        const worker = makeSimulationWorker();
         return { worker, ...makeBrowserSimulationBridgeClient(worker, serializer) };
     },
     makeDisplayWorld: (runtime, systemId, sliceBudget) =>
@@ -647,7 +651,17 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     // pushed onto it just above. See prepareCarriedEntitiesForFreshWorld.
     prepareCarriedEntitiesForFreshWorld(entity, uuid, jumpEscorts, leftAt);
 
-    const { worker, host, client: bridge } = deps.makeSimulation(serializer);
+    // On the Rust engine the worker of the last system plays this one too
+    // (kept_worker.ts). If this entry fails, whatever for, it goes: the next
+    // try begins with a new one.
+    const engine = runtime.engine?.forEntry();
+    const kept = engine && runtime.engine?.worker;
+    const { worker, host, client: bridge } = kept
+        ? await scope.race(kept.open(serializer))
+        : deps.makeSimulation(serializer);
+    if (kept) {
+        scope.onFailure(() => kept.end(worker));
+    }
 
     // From here on there is a Worker to account for. It is published (as
     // part of the LiveSystem) only at the very end, so a rejection
@@ -714,7 +728,6 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
     const dataDeclaration = await scope.race(
         (gameData.getDataDeclaration?.() ?? Promise.resolve(undefined))
             .catch(() => undefined));
-    const engine = runtime.engine?.forEntry();
     const initPromise = host.init(
         {
             systemId: to,
@@ -737,9 +750,17 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
             ...(engine ? { engine } : {}),
         },
         Comlink.proxy(async (message, destination) => {
+            if (kept && bridge.isClosed) {
+                // Of the last tick before the worker heard that the system
+                // was left: this may be the next one's room by now.
+                return;
+            }
             room.sendMessage(message, destination);
         }),
         Comlink.proxy(async (bytes: Uint8Array) => {
+            if (kept && bridge.isClosed) {
+                return;
+            }
             direct.send(bytes);
         }),
         ...(engine?.kind === 'both' ? [Comlink.proxy(

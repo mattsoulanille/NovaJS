@@ -63,6 +63,18 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
     stepAndSnapshot(count?: number): Promise<StepResult>;
 }
 
+/** What a worker answers that is kept from system to system
+ * (client/kept_worker.ts). */
+export interface KeptSimulationWorkerApi {
+    /** Starts the engine before there is a system for it. */
+    prepare(engine: Pick<EngineRequest, 'module' | 'tables'>): Promise<void>;
+    /** The next system's BrowserSimulationBridgeWorkerApi is at the other end
+     * of `channel`. Whatever was played before is left first. */
+    openSystem(channel: MessagePort): Promise<void>;
+    /** Closes what is played. False: the worker is not to be used again. */
+    leaveSystem(): Promise<boolean>;
+}
+
 export function makeBrowserSimulationBridgeClient(worker: Worker, serializer: Serializer) {
     const host = Comlink.wrap<BrowserSimulationBridgeWorkerApi>(worker);
     return {

@@ -44,6 +44,7 @@ import { currentPilotStore } from "./client/pilot_store.js";
 import { installBrowserPilotStore } from "./client/pilot_store_browser.js";
 import { ClientRuntime } from "./client/runtime.js";
 import { SessionTransitions } from "./client/session_transitions.js";
+import { makeSimulationWorker } from "./client/system_entry.js";
 import { installVersionCheck } from "./client/version_reload.js";
 import { CommunicatorClient } from "./communication/communicator_client.js";
 import { MultiRoom } from "./communication/multi_room_communicator.js";
@@ -452,6 +453,7 @@ function engineAskedFor(): Pick<ClientRuntime, 'engine'> {
             load: loadEngine,
             view: engineNotice(),
             store: currentPilotStore,
+            makeWorker: makeSimulationWorker,
             showLine: (world, text) => {
                 if (liveSystem(state.state)?.world === world) {
                     showStatusMessage(world, text);

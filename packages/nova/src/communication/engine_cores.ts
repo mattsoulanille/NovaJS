@@ -1,6 +1,6 @@
 import type { World } from 'nova_ecs/world';
 import { comparingCoreFactory, CoreDifference } from '../rust_engine/comparing_core.js';
-import { EngineRefusal, rustCoreFactory, startRustEngine } from '../rust_engine/rust_core.js';
+import { EngineRefusal, rustCoreFactory, RustEngine, startRustEngine } from '../rust_engine/rust_core.js';
 import type { SimulationCoreFactory } from './simulation_core.js';
 
 /** What the page hands to the worker of a system that Rust is to play
@@ -16,6 +16,16 @@ export interface EngineRequest {
 /** The engine's start and the room's loading together end after this. */
 export const ENGINE_START_LIMIT_MS = 30_000;
 
+/** The engine of a worker, which is started once and plays all the systems that
+ * the worker gets. (It starts an instance anew itself if one broke.) */
+export class WorkerEngine {
+    private started?: Promise<RustEngine>;
+
+    start({ module, tables }: Pick<EngineRequest, 'module' | 'tables'>): Promise<RustEngine> {
+        return this.started ??= startRustEngine(module, tables);
+    }
+}
+
 /**
  * What the bridge host makes its core with, or why the standard one is to play:
  * a sentence for the player, without its full stop. Never rejects. In a module
@@ -24,12 +34,12 @@ export const ENGINE_START_LIMIT_MS = 30_000;
  */
 export async function engineCore(request: EngineRequest, world: World,
     makeWorld: () => Promise<World>, onDifference: (difference: CoreDifference) => void,
-    limitMs = ENGINE_START_LIMIT_MS):
+    limitMs = ENGINE_START_LIMIT_MS, ofWorker = new WorkerEngine()):
     Promise<{ makeCore: SimulationCoreFactory } | { makeCore?: undefined, refusal: string }> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         const start = async () => {
-            const engine = await startRustEngine(request.module, request.tables);
+            const engine = await ofWorker.start(request);
             return request.kind === 'both'
                 ? comparingCoreFactory(engine, world, makeWorld, onDifference)
                 : rustCoreFactory(engine, world);

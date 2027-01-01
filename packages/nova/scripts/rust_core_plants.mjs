@@ -30,10 +30,18 @@ const CHECKS = {
     guard: jasmine('communication/guarded_core_test'),
     words: jasmine('rust_engine/refusal_words_test'),
     worker: jasmine('communication/browser_worker_entry_test'),
+    // One worker from system to system.
+    workers: ['scripts/kept_worker_check.mjs', '--bundle', '--changes', '30', '--jobs', '1'],
+    growth: ['scripts/kept_worker_check.mjs', '--bundle', '--alone'],
+    keeping: jasmine('client/kept_worker_test'),
+    left: jasmine('communication/left_system_test'),
+    entry: jasmine('client/system_entry_late_failure_test'),
+    switch: jasmine('client/engine_switch_test'),
 };
 
 const CORE = 'rust_engine/rust_core.js', BOTH = 'rust_engine/comparing_core.js';
 const CORES = 'communication/engine_cores.js', WORKER = 'communication/simulation_bridge_browser_worker_entry.js';
+const KEPT = 'client/kept_worker.js', ENTRY = 'client/system_entry.js';
 const HOST = 'communication/simulation_bridge_host.js', GUARD = 'communication/guarded_core.js';
 /** [what is wrong, who notices, file of dist/src, what stands there, what stands there instead] */
 const PLANTS = [
@@ -115,6 +123,37 @@ const PLANTS = [
     ['that Rust forgot is not in the history', 'comparing', BOTH, 'this.note([\'settled\', tick]);', ''],
     ['going back again and again has no end', 'comparing', BOTH, 'last.history.length - last.given >= PART_ENTRIES', 'false'],
     ['that the way is not whole is not told', 'comparing', BOTH, 'const shortened = cutAt !== undefined', 'const shortened = false'],
+    ['the system before is not closed', 'workers', WORKER, 'system === undefined || system.host.close()', 'true'],
+    ['its core is not', 'workers', HOST, 'this.reinsertions.clear();\n            this.core.close();', 'this.reinsertions.clear();'],
+    ['the random numbers go on from system to system', 'workers', 'nova_plugin/make_system.js', 'new Random(fnv1a(systemId))',
+        '(globalThis.random ??= new Random(fnv1a(systemId)))'],
+    ['what the display was told goes on from system to system', 'workers', CORE, 'this.told = new ToldState();', 'this.told = (RustCore.told ??= new ToldState());'],
+    ['each system has an engine of its own', 'workers', WORKER, 'new BrowserSimulationBridgeHost(this.kept)', 'new BrowserSimulationBridgeHost()'],
+    ['the channel of a system stays open', 'keeping', KEPT, 'channel.close();\n        this.leaving', 'this.leaving'],
+    ['a worker that does not answer is kept', 'keeping', KEPT, 'if (!left) {', 'if (false) {'],
+    ['the page gives up though the answer is there', 'keeping', KEPT, 'const LAST_READS = 6;', 'const LAST_READS = 0;'],
+    ['its time is counted in many timers', 'keeping', KEPT, 'await new Promise(resolve => setTimeout(resolve, ms));', 'for (let i = 0; i < 6; i++) { await new Promise(resolve => setTimeout(resolve, ms / 6)); }'],
+    ['each system leaves 50 kB in the worker', 'growth', WORKER, 'workerLogs.length = 0;', 'workerLogs.length = 0; (this.leaves ??= []).push(Array.from({ length: 6250 }, () => Math.random()));'],
+    ['each system leaves 50 kB in the engine', 'growth', CORE, 'this.leaveWasm();\n        this.ring = [];', 'this.calls.exports.alloc(50000); this.leaveWasm();\n        this.ring = [];'],
+    ['an engine that did not start is to be had again', 'worker', WORKER, 'this.onEngine = args.engine !== undefined && engineRefusal === undefined;', 'this.onEngine = true;'],
+    ['what the page gave to call is not let go of', 'worker', WORKER, 'call?.[Comlink.releaseProxy]?.();', ''],
+    ['the players hear from a system that was left', 'entry', ENTRY, 'if (kept && bridge.isClosed) {\n            return;\n        }\n        direct', 'direct'],
+    ['a worker is made early for a session that has begun', 'switch', 'client/engine_switch.js', 'this.titleUp = false;\n        this.leaveSession();', 'this.leaveSession();'],
+    ['what waits for a room that was left already breaks', 'left', 'communication/rollback_messages.js', 'queueMicrotask(() => { stop(); resolve(undefined); });', 'stop(); resolve(undefined);'],
+    ['one that is made early and fails is given to the first system', 'keeping', KEPT, 'if (!ready) {', 'if (false) {'],
+    ['a worker is made early for nobody', 'switch', 'client/engine_switch.js', 'if (this.titleUp && ', 'if ('],
+    ['two that wait for the worker both get it', 'keeping', KEPT, 'if (this.asked !== asked) {', 'if (false) {'],
+    ['an entry that failed ends the worker of the next', 'keeping', KEPT, 'if (worker !== this.running?.worker) {', 'if (false) {'],
+    ['a resync that is left goes on', 'left', HOST, 'this.closed = true;\n            this.resyncFailed = true;', 'this.closed = true;'],
+    ['what was staged reaches the core that is closed', 'left', HOST, 'if (this.closed) {\n            return false;', 'if (false) {\n            return false;'],
+    ['the answer to a join is waited for to the end', 'left', 'communication/worker_room_communicator.js', 'this.messages.complete();', ''],
+    ['an engine that refused is handed on', 'left', HOST, 'const sound = this.core.refusal === undefined && ', 'const sound = '],
+    ['a fast forward goes on after the comparison is closed', 'comparing', BOTH, 'while (!this.closed && ', 'while ('],
+    ['a closed comparison goes on', 'comparing', BOTH, 'if (this.closed) {', 'if (false) {'],
+    ['an entry that fails keeps its worker', 'entry', ENTRY, 'scope.onFailure(() => kept.end(worker));', ''],
+    ['the next room hears the last worker', 'entry', ENTRY, 'if (kept && bridge.isClosed) {\n            // Of', 'if (false) {\n            // Of'],
+    ['the worker outlives the session', 'switch', 'client/engine_switch.js', 'this.leaveSession();\n        this.worker.end();', 'this.leaveSession();'],
+    ['and the change to the standard engine', 'switch', 'client/engine_switch.js', 'new worker for each system.)\n        this.worker.end();', 'new worker for each system.)'],
     ['the player reads the engine\'s own words', 'words', 'rust_engine/refusal_words.js', 'return isNew(`Something about ${INPUTS[kind]}`);', 'return why;'],
 ];
 

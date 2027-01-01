@@ -38,6 +38,9 @@ export class AsyncSimulationBridgeClient {
     // Keep only calls that can still be stranded by worker termination.
     private readonly pending = new Set<(error: Error) => void>();
     private closed = false;
+    get isClosed() {
+        return this.closed;
+    }
 
     constructor(
         private host: AsyncSimulationBridgeHostApi,

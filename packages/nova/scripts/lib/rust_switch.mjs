@@ -122,6 +122,8 @@ export async function testWorker(ticks, { told = false } = {}) {
         const TICKS = ${ticks}, REASON = ${JSON.stringify(REASON)};
         let counts = ${!told};
         new BroadcastChannel('test core').onmessage = () => { counts = true; };
+        export const ENGINE_START_LIMIT_MS = 20000;
+        export class WorkerEngine { }
         export async function engineCore(request, world, makeWorld, onDifference) {
             if (!(request.module instanceof WebAssembly.Module) || !(request.tables.byteLength > 1000)) {
                 throw new Error('no engine was handed over');
@@ -236,6 +238,13 @@ export async function enterShip(page) {
 async function openPilots(page) {
     await page.evaluate(() => window.novaTitle.action.next('openPilot'));
     await page.waitForSelector('[data-testid=open-pilot-open]', { visible: true, timeout: 10000 });
+}
+/** The pilot `id` is the title's from here on. */
+export async function openPilot(page, id) {
+    await openPilots(page);
+    await page.click(`[data-testid=open-pilot-entry-${id}]`);
+    await page.click('[data-testid=open-pilot-open]');
+    await page.waitForSelector('[data-testid=open-pilot-open]', { hidden: true, timeout: 10000 });
 }
 /** The first pilot of the list as a file at `file`, by that dialog's Export. */
 export async function exportPilot(page, file) {
