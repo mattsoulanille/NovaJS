@@ -81,12 +81,18 @@ if (own.join() !== [...ENGINE_CRATES].sort().join()) {
 // machine's home are nobody's business, and would make each machine's bytes
 // others. (RUSTFLAGS replace the flags of rust/.cargo/config.toml, so those
 // are said again.)
+// With the component rust-src (editors install it) rustc names its own
+// library's files where they lie here, instead of as /rustc/<commit>/library.
+const rustc = args => execFileSync('rustc', args, { cwd: RUST_DIR, encoding: 'utf8' }).trim();
 const home = process.env.CARGO_HOME ?? path.join(os.homedir(), '.cargo');
+const library = path.join(rustc(['--print', 'sysroot']), 'lib/rustlib/src/rust');
+const commit = /^commit-hash: (\w+)$/m.exec(rustc(['-vV']))?.[1];
 const flags = [
     ...fs.readFileSync(path.join(RUST_DIR, '.cargo/config.toml'), 'utf8')
         .match(new RegExp(`\\[target\\.${TARGET}\\]\\s*rustflags = (\\[.*\\])`))
         ?.slice(1).flatMap(list => JSON.parse(list)) ?? stop(`no rustflags for ${TARGET} in rust/.cargo/config.toml`),
     `--remap-path-prefix=${home}=cargo`, `--remap-path-prefix=${RUST_DIR}=rust`,
+    `--remap-path-prefix=${library}=/rustc/${commit}`,
 ];
 try {
     cargo(['build', '--release', '--locked', '-p', 'sim_wasm', '--target', TARGET,
@@ -99,7 +105,8 @@ try {
 }
 const wasm = fs.readFileSync(path.join(metadata.target_directory, TARGET, 'release/sim_wasm.wasm'));
 if (wasm.includes(os.homedir())) {
-    stop(`the wasm names ${os.homedir()}`);
+    const at = wasm.indexOf(os.homedir());
+    stop(`the wasm names a folder of this computer: ${wasm.toString('latin1', at, at + 160).split(/[^ -~]/)[0]}`);
 }
 
 // That it takes this build's system order is tried, not believed: with the
@@ -122,7 +129,7 @@ const sha256 = createHash('sha256').update(wasm).digest('hex');
 const file = `rust_engine_${sha256.slice(0, 16)}.wasm`;
 const manifest = {
     file, bytes: wasm.length, sha256, ...await engineNeeds(),
-    rustc: execFileSync('rustc', ['--version'], { cwd: RUST_DIR, encoding: 'utf8' }).trim(),
+    rustc: rustc(['--version']),
 };
 fs.mkdirSync(OUT, { recursive: true });
 // The wasm first, then the note that names it, whole or not at all: a
