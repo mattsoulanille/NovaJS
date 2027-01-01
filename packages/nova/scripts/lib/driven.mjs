@@ -66,6 +66,13 @@ const HOST = real => `
         const off = turn(me.rotation, heading(dx, dy));
         return { keys: [...steer(off), ...(Math.abs(off) < 0.25 && Math.hypot(dx, dy) > 4 ? ['accelerate'] : [])] };
     }
+    /** The keys to hold to come near \`to\` and shoot at it, which does not fly away. */
+    function shoots(me, to) {
+        const x = to.position.x - me.position.x, y = to.position.y - me.position.y;
+        const off = turn(me.rotation, heading(x, y)), far = Math.hypot(x, y);
+        return [...(far > 160 ? alongside(me, to).keys : Math.abs(off) < 0.06 ? [] : [off > 0 ? 'turnRight' : 'turnLeft']),
+            ...(Math.abs(off) < 0.15 && far < 260 ? ['firePrimary'] : [])];
+    }
     export class SimulationBridgeHost extends Host {
         waiting = [];
         room = ++rooms;
@@ -100,10 +107,11 @@ const HOST = real => `
             this.tell({ asked: input.kind });
             if (grid > 0) { this.waiting.push(input); } else { super.schedule(input); }
         }
-        /** Flies the ship \`self.driven.helm.ship\` alongside \`.to\`, by what the core says of both, and boards it. */
+        /** Flies the ship \`self.driven.helm.ship\` alongside \`.to\`, by what the core says of both, and boards it
+         * (\`.what\`: 'board'), or only gets there ('reach', until either is gone), or shoots at it until it is gone or disabled ('shoot'). */
         steer() {
             const { helm } = self.driven;
-            if (!helm.targeted) {
+            if (!helm.targeted && helm.what === 'board') {
                 helm.targeted = true;
                 super.schedule({ kind: 'setTarget', target: helm.to });
             }
@@ -112,7 +120,10 @@ const HOST = real => `
                 return state && { ...state, rotation: state.rotation.angle ?? state.rotation };
             };
             const me = moving(helm.ship), to = moving(helm.to);
-            const { keys, there } = me && to ? alongside(me, to) : { keys: [], there: true };
+            // (More would be the end of it, before the page sees that.)
+            const spent = helm.what === 'shoot' && this.core.encodedEntity(helm.to)?.components.some(([name]) => /^Disabled/.test(name));
+            const { keys, there } = spent ? { keys: [], there: false } : !me || !to ? { keys: [], there: true }
+                : helm.what === 'shoot' ? { keys: shoots(me, to), there: false } : alongside(me, to);
             const events = [
                 ...[...helm.held].filter(key => !keys.includes(key)).map(action => ({ action, state: false })),
                 ...keys.filter(key => !helm.held.has(key)).map(action => ({ action, state: 'start' })),
@@ -121,8 +132,10 @@ const HOST = real => `
             if (events.length > 0) { super.schedule({ kind: 'control', events }); }
             if (there) {
                 self.driven.helm = undefined;
-                super.schedule({ kind: 'control', events: [{ action: 'board', state: 'start' }] });
-                super.schedule({ kind: 'control', events: [{ action: 'board', state: false }] });
+                if (helm.what === 'board') {
+                    super.schedule({ kind: 'control', events: [{ action: 'board', state: 'start' }] });
+                    super.schedule({ kind: 'control', events: [{ action: 'board', state: false }] });
+                }
                 this.tell({ event: 'alongside', tick: this.rollback.tick });
                 self.driven.happened('alongside', this.rollback.tick, this.core.systemId);
             }
@@ -476,7 +489,7 @@ function prepare(player) {
     window.engineMemory = () => ask('memory');
     /** Where the player's ship is. (The display has it a little further on.) */
     window.where = () => ask('where');
-    window.board = (ship, to) => channel.postMessage({ helm: { ship, to } });
+    window.board = (ship, to, what = 'board') => channel.postMessage({ helm: { ship, to, what } });
     window.simTick = () => {
         for (const [resource, value] of window.displayWorld?.resources ?? []) {
             if (/^SimulationTime/.test(resource.name)) { return value?.frame ?? -1; }
@@ -707,6 +720,12 @@ export async function drivenSession(browser, server, { engine, worker, query = '
                 shield: c.get('Shield')?.current, armor: c.get('Armor')?.current,
             }];
         })),
+        /** The rocks and what came out of them: { uuid, x, y, holds: what a box has }. */
+        rocks: () => page.evaluate(() => [...window.displayWorld?.entities ?? []].flatMap(([uuid, entity]) => {
+            const c = new Map([...entity.components].map(([k, v]) => [k.name, v]));
+            const at = c.get('MovementState')?.position, box = c.get('Debris');
+            return !at || !box && !c.has('Asteroid') ? [] : [{ uuid, x: at.x, y: at.y, holds: box?.commodity }];
+        })),
         /** The planets and stations, and whether a ship can land there as such. */
         stellars: () => page.evaluate(() => [...window.displayWorld?.entities ?? []].flatMap(([uuid, entity]) => {
             const c = new Map([...entity.components].map(([k, v]) => [k.name, v]));
@@ -768,11 +787,11 @@ function rooms({ told }) {
 }
 
 /** Two players of one room: [ok, what] of whether each had every checkpoint as the other. */
-export function sameRoom(told, others) {
+export function sameRoom(told, others, least = 10) {
     const hashes = new Map(others.filter(m => m.hash).map(m => [m.checkpoint, m.hash]));
     const both = told.filter(m => m.hash && hashes.has(m.checkpoint));
     const differs = both.filter(m => hashes.get(m.checkpoint) !== m.hash).map(m => m.checkpoint);
-    return [both.length > 10 && differs.length === 0, `${both.length} checkpoints as the other player's${
+    return [both.length > least && differs.length === 0, `${both.length} checkpoints as the other player's${
         differs.length ? `, but not ${differs.slice(0, 5)}` : ''}`];
 }
 

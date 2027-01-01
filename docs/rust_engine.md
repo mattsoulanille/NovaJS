@@ -37,9 +37,13 @@ outfits, trading, taking missions at a mission computer and from a ship in fligh
 finishing one and being paid, trading the ship for another, launching fighters, boarding
 and capturing a ship, hiring one, orders to escorts, jumps with a fleet, a hypergate and
 a wormhole, being disabled and destroyed and the new ship after it, twice the speed, a
-page in the background.
+page in the background. Also plundering a disabled ship, own fighters that come back into
+the bay, start again, are lost or land with the ship, a cloak on and off (as another player
+sees it too), and breaking rocks and scooping up what comes out.
 
-Also played: a second player on a bad connection (both had the same system all along),
+Also played: three and four players in one room, each on an engine of its own, one on a bad
+line, one who leaves and one who comes late: all had the same system all along, and nobody
+had to take it anew but who was made to break down. A second player on a bad connection,
 and connections that break off, also while docking and lifting off (no ship was lost).
 And a pilot with a mission, a hired escort and a history, brought in with Export and
 Import: that one lands, lifts off and jumps with its escort as on the standard engine.
@@ -47,12 +51,13 @@ Import: that one lands, lifts off and jumps with its escort as on the standard e
 That was with the made-up data of the tests. On the real game's data, stock and with
 plug-ins, a script has played for some minutes from one system to the next: fights,
 landings, missions taken, escorts hired, outfits, trade, jumps; also with a pilot brought in
-by Export and Import, who had missions, an escort and a history.
+by Export and Import, who had missions, an escort and a history. In a bigger ship it also
+plundered what it had disabled, called its fighters back and broke rocks.
 
-**Not covered yet:** on the real game's data, all that is not named there; plundering;
-bay fighters that come back and refill; cloaks; mining; more than two players; sessions
-of more than an hour; a graphics card, a phone, Firefox and Safari. Your own game files
-(instead of the server's) are never played on Rust.
+**Not covered yet:** on the real game's data, all that is not named there, such as
+scooping up what comes out of the rocks; more than four players in a room; three and more
+who jump together; sessions of more than an hour; a graphics card, a phone, Firefox and
+Safari. Your own game files (instead of the server's) are never played on Rust.
 
 ### What sends you back to the standard engine
 
@@ -422,7 +427,7 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
   into the wrapper, the comparison and the worker, one at a time, and names the check
   that must notice each.
-* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|rooms|company|hops|doors`: one
+* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|plunder|bay|mine|cloak|gates|rooms|company|hops|doors`: one
   session of the real client, played again on each engine with the player's inputs on the
   same ticks: every checkpoint, every record and the save at the end are compared. An engine
   can be made to refuse or to break down on the way (`rust!no@captureShip`), after which
@@ -436,7 +441,13 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   of a resync, with the line cut; `doors` goes out to the title during one and right after it,
   and straight back in, with the same pilot and another. How it is made repeatable: `scripts/lib/driven.mjs`. `wander` finds
   its own way, so it plays any game (`DATA=<folder>`), for some minutes; its output then
-  belongs outside the repository. `HIRES=1`: it hires an escort in each bar.
+  belongs outside the repository. `HIRES=1`: it hires an escort in each bar;
+  `ALSO=plunder,fighters,mine`: it does that too, in a ship that `QUERY` names. `plunder`
+  and `mine` have a plug-in of their own, written as they start (`scripts/lib/more_data.mjs`):
+  the made-up data has no rock that holds something, no scoop and no cargo on a raider.
+* Headless: `scripts/rust_party_browser.mjs`: three and four players in one room on mixed
+  engines (`ROOMS='ts,ts,ts;rust!trap,both,ts'`, the first room to compare with), every
+  checkpoint of each two compared and the times that each took the room anew.
 * `scripts/rust_visits_browser.mjs`: many systems of any game, each in another ship, with all
   weapons firing, and the refusals counted by reason. `scripts/rust_long_browser.mjs`: one
   long session, and once a minute what the engine, the worker and the page hold in memory.
