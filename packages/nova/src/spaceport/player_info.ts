@@ -38,6 +38,7 @@ import {
     computeCargoCapacity, loadPayrollShips, playerPayroll,
 } from './mission_session.js';
 import { DailyBudget, dailyBudget } from './daily_budget.js';
+import { destroyChildren } from './destroy_children.js';
 import { FleetMemberCargo, sumFleetCargo } from './fleet_cargo.js';
 import { ActiveRanksComponent, activeRankData } from '../nova_plugin/ncb/index.js';
 import { RankData } from 'novadatainterface/rank_data';
@@ -766,7 +767,7 @@ export class PlayerInfoDialog {
                     undefined));
         this.jettison.container.visible = page === 'cargo' && hasCargo;
         this.jettison.state = this.jettisonAction ? 'normal' : 'grey';
-        this.content.removeChildren();
+        destroyChildren(this.content);
         // A page opens at its top. The prose renderers set the wrapped
         // line count that sizes the pane; the General table leaves it
         // undefined and keeps the stock pane.

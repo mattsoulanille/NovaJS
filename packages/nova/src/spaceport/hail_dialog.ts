@@ -12,6 +12,7 @@ import {
 import type { PlayerHailMessage } from '../nova_plugin/encounters/index.js';
 import { Button } from './button.js';
 import { ButtonLabel, ButtonLabelIndex } from './button_labels.js';
+import { destroyChildren } from './destroy_children.js';
 import {
     buttonRowY, commButtonSlots, COMM_BUTTON_FONT, COMM_ESCORT, COMM_HAGGLE,
     COMM_LINE_HEIGHT,
@@ -1366,7 +1367,7 @@ export class HailDialog {
 
     /** Rebuilds the scene graph for the current phase/context. */
     private async render() {
-        this.content.removeChildren().forEach(child => child.destroy());
+        destroyChildren(this.content);
         this.keyedButtons = {};
         this.defaultPress = undefined;
         // `y` / `n` answer only the price popup (renderHaggle). On the

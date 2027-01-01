@@ -173,6 +173,9 @@ export function fitScale(width: number, height: number, max: number): number {
  */
 function fitWhenLoaded(sprite: PIXI.Sprite, max: number) {
     const fit = () => {
+        if (sprite.destroyed) {
+            return;
+        }
         const { width, height } = sprite.texture;
         if (width <= 1 || height <= 1) {
             return;

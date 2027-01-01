@@ -11,6 +11,7 @@ import { Button, buttonLabelWidth } from './button.js';
 import {
     ButtonLabel, buttonLabelNow, ButtonLabelIndex,
 } from './button_labels.js';
+import { destroyChildren } from './destroy_children.js';
 import { MenuControls } from './menu_controls.js';
 import { ScrollArrow } from './scroll_arrow.js';
 import { TextWheelScroller } from './grid_wheel.js';
@@ -397,7 +398,7 @@ export class OfferPopup {
         }
         const buttons = resolvePopupButtons(labels,
             index => buttonLabelNow(this.displayAssets, index));
-        this.container.removeChildren();
+        this.clear();
         this.endHold();
         this.scroll = undefined;
         this.hasRefuse = Boolean(buttons.refuse);
@@ -424,10 +425,17 @@ export class OfferPopup {
             this.controls?.unbind();
             this.unlistenPageKeys();
             this.container.visible = false;
-            this.container.removeChildren();
+            this.clear();
             this.endHold();
             this.scroll = undefined;
         }
+    }
+
+    /** Takes the last text, frame and buttons down and destroys them: each
+     * show() builds its own. The shield is kept. */
+    private clear() {
+        this.container.removeChild(this.shield);
+        destroyChildren(this.container);
     }
 
     /**
@@ -745,7 +753,7 @@ export class OfferPopup {
         const imageY = originY + PICT_IMAGE_RECT.y;
         image.position.set(imageX, imageY);
         const fit = () => {
-            if (!image.texture.valid) {
+            if (image.destroyed || !image.texture.valid) {
                 return;
             }
             const scale = Math.min(1,

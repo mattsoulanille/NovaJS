@@ -14,6 +14,7 @@ import {
 } from '../nova_plugin/core/index.js';
 import { STANDARD_CARGO_NAMES } from "../nova_plugin/missions/index.js";
 import { legalStatusInSystem } from "../nova_plugin/reputation/index.js";
+import { destroyChildren } from "./destroy_children.js";
 import { MissionUniverse } from "./mission_universe.js";
 import { hazardDescription } from "./route.js";
 
@@ -287,7 +288,7 @@ export function renderPropertyLines(container: PIXI.Container,
      * (map_dialog_layout.ts). The stock column by default. */
     { propX, propTop }: { propX: number, propTop: number }
         = { propX: PROP_X, propTop: PROP_TOP }) {
-    container.removeChildren();
+    destroyChildren(container);
     for (const { slot, label, values, bright } of lines) {
         const top = propTop + PROP_GROUP_Y[slot];
         const labelText = new PIXI.Text(label,

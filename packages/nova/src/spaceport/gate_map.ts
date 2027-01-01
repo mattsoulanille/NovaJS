@@ -15,6 +15,7 @@ import {
 } from "../nova_plugin/player/index.js";
 import { MissionMapMark } from "../nova_plugin/missions/index.js";
 import { LegalRecordsState } from "../nova_plugin/reputation/index.js";
+import { destroyChildren } from "./destroy_children.js";
 import { FindDialog } from "./find_dialog.js";
 import {
     DEFAULT_HYPERGATE_TRANSITIVITY, gateCycleOrder, gateMapDestinations,
@@ -722,7 +723,7 @@ export class GateMap extends Menu<GateMapResult> {
      */
     private showProperties(systemId: string, currentSystemId: string,
         legalRecords: LegalRecordsState) {
-        this.propContainer.removeChildren();
+        destroyChildren(this.propContainer);
         const universe = this.universe;
         const current = systemId === currentSystemId;
         const { lines, ports, hazards } = systemProperties(
