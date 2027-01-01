@@ -454,7 +454,9 @@ async function replay(file, start, name) {
         const upTo = at + (d >= 0 ? d : r.hashes.length ? r.hashes.length - 1 : 0);
         const wrongs = [...theirs].filter(([, x]) => x.tick > at && x.tick <= upTo).map(([k, x]) => {
             const y = ours.get(k), sort = v => JSON.stringify(v, (_, o) => o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).sort(([a], [b]) => a < b ? -1 : 1)) : o);
-            const what = !y ? 'the engine says nothing of it' : y.done !== x.done ? `${x.done} in TS, ${y.done} in Rust` : sort(y.keys) !== sort(x.keys) ? `the keys after it are ${sort(x.keys)} in TS, ${sort(y.keys)} in Rust`
+            // (Whom TS does not let remove a thing it only tells the console; that nothing came of it the digest shows.)
+            const silent = y && x.kind === 'removeEntity' && x.done === 'applied' && y.done === 'dropped';
+            const what = !y ? 'the engine says nothing of it' : y.done !== x.done && !silent ? `${x.done} in TS, ${y.done} in Rust` : sort(y.keys) !== sort(x.keys) ? `the keys after it are ${sort(x.keys)} in TS, ${sort(y.keys)} in Rust`
                 : y.digest !== x.digest ? 'the digest right after it is another' : undefined;
             return what && { x, what };
         }).filter(Boolean);

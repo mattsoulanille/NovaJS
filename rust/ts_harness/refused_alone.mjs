@@ -40,8 +40,9 @@ export function notAsTsSays(rows, said) {
     }
     for (const list of groups.values()) {
         const [{ tick, kind, uuid, peer }] = list, of = kind === 'missionShip' ? `Dropping mission ship ${uuid} ` : uuid ? `Dropping ${kind} input for ${uuid}` : `Dropping ${kind} input from ${peer}: `;
+        // (`ben` is not `ben-e1`.)
         // (Where TS throws in the middle, a part of the input may be done: that is no drop. An accept in the place of the singleton does.)
-        const lines = said.filter(s => s.tick === tick && s.said.startsWith(of)), ts = lines.filter(s => !/^Dropping \w+ input from [^:]*: \w*Error: /.test(s.said)).length, engine = list.filter(isOfTs).length;
+        const lines = said.filter(s => s.tick === tick && s.said.startsWith(of) && (!uuid || kind === 'missionShip' || /^:? /.test(s.said.slice(of.length)))), ts = lines.filter(s => !/^Dropping \w+ input from [^:]*: \w*Error: /.test(s.said)).length, engine = list.filter(isOfTs).length;
         if (ts !== engine) wrong.push(`tick ${tick}, ${peer}: ${kind} ${uuid ?? ''}: TS drops ${ts} of these, the engine says ${engine}: ${list[0].why}`);
     }
     return wrong;
