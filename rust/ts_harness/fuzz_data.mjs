@@ -13,6 +13,7 @@ import './own_checkout.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { needsBridge } from './display.mjs';
 import { draws } from './late_room.mjs';
 import { allReasons, refusedData } from './refused_data.mjs';
 import { copyOf, sceneGameData } from './scene_world.mjs';
@@ -21,6 +22,7 @@ const RUST = path.resolve(import.meta.dirname, '..'), argv = process.argv.slice(
 const [FIRST, LAST = FIRST] = opt('--seeds', '1').split('-').map(Number), JOBS = Number(opt('--jobs', 4)), K = Number(opt('--k', 4)), TICKS = Number(opt('--ticks', 0)), ONLY = opt('--types')?.split(','), PX = Number(opt('--share', 0.25)), PLANT = opt('--plant');
 const DISPLAY = flag('--display'), EVERY_TEXT = flag('--every-text'), EMPTY = flag('--empty'), ROLLBACK = flag('--rollback'), JOINS = Number(opt('--joins', 0)), PSCENE = Number(opt('--rooms', 0)), [NATIVE, WASM, OUT, ...SCENES] = argv.map(a => path.resolve(a));
 if (!SCENES.length) { console.error('usage: see the head of fuzz_data.mjs'); process.exit(2); }
+if (DISPLAY) needsBridge(WASM);
 const say = console.log;
 console.log = console.warn = console.info = () => { };
 
