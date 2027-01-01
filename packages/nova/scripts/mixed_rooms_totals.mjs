@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+// Adds up what late_inputs_fuzz.mjs --engines --report=<file> wrote: how much was
+// played, and how often each thing that is drawn was really met.
+//   node scripts/mixed_rooms_totals.mjs <report.jsonl>..
+import fs from 'node:fs';
+import { POINT } from './lib/mixed_rooms.mjs';
+
+const rooms = process.argv.slice(2).flatMap(file => fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean))
+    .map(line => JSON.parse(line));
+const count = (of, by = () => 1) => list => {
+    const counts = {};
+    for (const one of list) {
+        const key = of(one);
+        if (key !== undefined) { counts[key] = (counts[key] ?? 0) + by(one); }
+    }
+    return Object.fromEntries(Object.entries(counts).sort(([a], [b]) => a < b ? -1 : 1));
+};
+const line = (what, value) => console.log(`${what}: ${typeof value === 'object'
+    ? Object.entries(value).map(([key, n]) => `${key} ${n}`).join(', ') || 'none' : value}`);
+const stays = rooms.flatMap(({ played = [] }) => played);
+const clients = rooms.flatMap(({ peers }) => peers);
+const events = name => count(({ engine }) => engine, ({ counts }) => counts[name] ?? 0)(stays);
+const add = list => list.reduce((sum, n) => sum + n, 0);
+
+line('rooms', rooms.length);
+line('by mode', count(({ mode }) => mode)(rooms));
+line('rooms by number of clients', count(({ peers }) => peers.length)(rooms));
+line('rooms by mix', count(({ peers }) => [...new Set(peers.map(({ engine }) => engine))].sort().join('+'))(rooms));
+line('clients', count(({ engine }) => engine)(clients));
+line('stays in a system', count(({ engine }) => engine)(stays));
+line('stays on an engine kept from the one before', stays.filter(({ resumed }) => resumed).length);
+line('ticks played by clients', count(({ engine }) => engine, ({ ticks }) => ticks)(stays));
+line('rollbacks', count(({ engine }) => engine, ({ rollbacks }) => rollbacks?.count ?? 0)(stays));
+const depths = new Map();
+for (const [depth, n] of rooms.flatMap(room => room.depths ?? [])) { depths.set(depth, (depths.get(depth) ?? 0) + n); }
+const sorted = [...depths].sort(([a], [b]) => a - b), all = add(sorted.map(([, n]) => n));
+const at = q => { let sum = 0; return sorted.find(([, n]) => (sum += n) >= q * all)?.[0]; };
+line('ticks back, on Rust', { half: at(0.5), '90%': at(0.9), '99%': at(0.99), most: sorted.at(-1)?.[0] });
+for (const [what, name] of [['inputs the server moved to a later tick', 'retimed'], ['records that came too late', 'lateRecord'],
+    ['rollbacks that reached too far', 'rollbackTooOld'], ['waits for the room', 'holdForRelay'], ['changes of connection', 'identityChanged'],
+    ['joins and joins anew', 'join'], ['resyncs', 'resync'], ['tries again', 'joinRetry'], ['tries again in a resync', 'resyncRetry']]) {
+    line(what, events(name));
+}
+line('speeds', count(({ speeds }) => speeds)(rooms));
+const moments = {};
+for (const room of rooms) { for (const [name, n] of Object.entries(room.moments ?? {})) { moments[name] = (moments[name] ?? 0) + n; } }
+console.log('how often met:');
+for (const [name, n] of Object.entries(moments).sort(([a], [b]) => a < b ? -1 : 1)) { line(`   ${name}`, n); }
+const quits = clients.filter(({ givesUp }) => givesUp);
+line('give-ups drawn', count(({ givesUp: { call, how } }) => `${call}/${how}`)(quits));
+const quit = rooms.flatMap(({ peers, played = [] }) => played.filter(({ refusal }) => refusal !== undefined)
+    .map(({ peer }) => peers.find(({ uuid }) => uuid === peer)));
+line('give-ups met', count(({ givesUp }) => givesUp ? `${givesUp.call}/${givesUp.how}` : 'UNFORCED')(quit));
+const others = rooms.map(({ others }) => others).filter(Boolean);
+line('resyncs of the others in rooms where somebody gave up', { here: add(others.map(({ here }) => here)),
+    'if nobody does': add(others.map(({ alone }) => alone)), 'rooms with more': others.filter(({ here, alone }) => here > alone).length,
+    'with fewer': others.filter(({ here, alone }) => here < alone).length, rooms: others.length });
+const failures = of => count(({ kind }) => `${kind} (point ${POINT[kind] ?? '-'})`)(rooms.flatMap(room => room[of] ?? []));
+line('failed rooms', rooms.filter(room => room.failures.length > 0).length);
+line('failures', failures('failures'));
+line('of TypeScript alone', failures('standard'));

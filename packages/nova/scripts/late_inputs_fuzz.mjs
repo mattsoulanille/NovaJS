@@ -11,7 +11,8 @@
 //        (every shrunk failure in late_inputs_fuzz_cases/, all fixed since)
 //   node scripts/late_inputs_fuzz.mjs --shrink=<file.json> [--kind=<failure>] [--out=<dir>]
 //   (--mode=churn|speed|resync|join|twox|server leans the seeds; --trace
-//   prints messages; --dist=<a built dist/src> fuzzes another build)
+//   prints messages, and =all in one line each, the clock's too;
+//   --dist=<a built dist/src> fuzzes another build)
 //   (--cores gives what each player got once more to two bridge hosts, one on
 //   each simulation core, and compares all they do (core_comparison.ts): the
 //   TypeScript core with itself, or with --cores=<module.mjs> with the one that
@@ -25,6 +26,15 @@
 // stays end with the socket dying, so that what was sent last never reaches
 // the relay while its direct copies do. (--mutate=keepUnsettled keeps such
 // copies in the timeline, and must fail.)
+//
+//   node scripts/late_inputs_fuzz.mjs 72000 72099 --engines
+//   node scripts/late_inputs_fuzz.mjs 72000 72009 --engines --plant=hash|all
+//   (--engines: rooms of two to six players on TypeScript, on Rust and on both,
+//   who land, go to another system and back on the engine they have, lose the line
+//   in the middle of it, and give up; each room is held against the same one on
+//   TypeScript alone. lib/mixed_rooms.mjs says how. --plant puts a fault into it
+//   and passes only if the fault is found; --report=<file> adds a line of JSON for
+//   each room.)
 //
 // After each seed: every world against a clean replay of the whole log, the
 // archive's hashes against that replay, every record sent in the log exactly
@@ -140,6 +150,7 @@ const { makeShip } = await load('nova_plugin/ship/index.js');
 const { makeNpc } = await load('nova_plugin/npc/npc_plugin.js');
 const { hashSimulationState } = await load('nova_plugin/simulation_digest.js');
 const { DeathAIComponent } = await load('nova_plugin/npc/index.js');
+const { DeathEvent } = await load('nova_plugin/ship/index.js');
 const { completeEntity } = await load('nova_plugin/spawn/index.js');
 const { unwrapRollbackMessage, wrapRollbackMessage } =
     await load('communication/rollback_protocol.js');
@@ -160,6 +171,8 @@ const args = Object.fromEntries(process.argv.slice(2)
 const positional = process.argv.slice(2).filter(arg => !arg.startsWith('--'));
 const outDir = args.out ?? path.join(os.tmpdir(), 'late_inputs_fuzz');
 const verbose = !!args.verbose;
+const mixedRooms = args.engines || args.scenario || args.shrink
+    ? await import('./lib/mixed_rooms.mjs') : undefined;
 
 // --------------------------------------------------------------- randomness
 function rng(seed) {
@@ -202,7 +215,7 @@ const MODE = typeof args.mode === 'string' ? args.mode : 'mixed';
 function makeScenario(seed, mode = MODE) {
     const r = rng(seed * 7919 + 13);
     const durationMs = r.int(20, 45) * 1000;
-    const count = r.int(2, 5);
+    const count = r.int(2, args.engines ? 6 : 5);
     const scenario = {
         seed, durationMs,
         archiveAsync: r.chance(0.5),
@@ -328,6 +341,9 @@ function makeScenario(seed, mode = MODE) {
             op.cut = true;
         }
     }
+    if (args.engines) {
+        mixedRooms.drawMixed(scenario, rng(seed * 32452843 + 17));
+    }
     return scenario;
 }
 
@@ -366,6 +382,14 @@ function digest(world) {
         [...hashed.entities].sort(([a], [b]) => a < b ? -1 : 1)]);
 }
 
+/** The same of whatever engine a session's host has. */
+const tickOf = session => session.feed ? frame(session.world) : session.host.rollback.tick;
+function digestOf(session) {
+    if (session.feed) { return digest(session.world); }
+    const { tick, hash, entities } = session.host.entityHashes();
+    return JSON.stringify([tick, hash, [...entities].sort(([a], [b]) => a < b ? -1 : 1)]);
+}
+
 function slowGameData(shared, session) {
     // The shared (warm) data, but this peer's ships take a while, the first
     // time each is asked for (a cold cache).
@@ -400,7 +424,7 @@ function slowGameData(shared, session) {
     });
 }
 
-async function runScenario(scenario, { mutate } = {}) {
+async function runScenario(scenario, { mutate, as, plant } = {}) {
     clock.reset();
     clock.zeroTimerMs = scenario.zeroTimerMs ?? 0;
     installMutation(mutate);
@@ -420,51 +444,62 @@ async function runScenario(scenario, { mutate } = {}) {
 
     const gameData = await getSyntheticGameData();
     const shipIds = [...(await gameData.ids).Ship].sort();
-    const server = new MockCommunicator('server');
-    const members = new Set();
+    const engines = scenario.engines && new mixedRooms.Engines(as ?? 'mixed',
+        scenario, { gameData, makeSystem, plant });
     /** uuid -> its current session. */
     const sessions = new Map();
     const allSessions = [];
     const links = new Map(scenario.peers.map(peer => [peer.uuid, {
         peer, lastDue: { up: 0, down: 0 }, stalledUntil: { up: 0, down: 0 },
+        // Its connection: the name the server knows it by, which is another
+        // for each (--engines).
+        id: peer.uuid, lines: 0, down: false,
         jitter: rng(scenario.seed * 31 + peer.uuid.charCodeAt(1)),
         frames: rng(scenario.seed * 57 + peer.uuid.charCodeAt(1)),
     }]));
-    const desyncs = [];
     const speeds = new Set();
-    let archive;
+    const moments = {};
+    const met = (moment, n = 1) => { moments[moment] = (moments[moment] ?? 0) + n; };
     // The server's event loop, when it stalls: none of its timers fires and
     // nothing that came in is handled until it goes on.
     let serverBusyUntil = 0, maxServerStall = 0;
-    const relay = new RollbackRelay(server, {
-        roomSeed: 7,
-        every: (ms, fire) => {
-            let stopped = false;
-            const fired = () => {
-                if (stopped) { return; }
-                if (clock.now < serverBusyUntil) {
-                    clock.at(serverBusyUntil, fired);
-                    return;
-                }
-                clock.at(clock.now + ms, fired);
-                fire();
-            };
+    const every = (ms, fire) => {
+        let stopped = false;
+        const fired = () => {
+            if (stopped) { return; }
+            if (clock.now < serverBusyUntil) {
+                clock.at(serverBusyUntil, fired);
+                return;
+            }
             clock.at(clock.now + ms, fired);
-            return () => { stopped = true; };
-        },
-        referenceHash: tick => archive.hashAt(tick),
-        baseline: () => archive.latest,
-        freshBaseline: () => archive.captureState(),
-        onDesync: info => desyncs.push(info),
-        speedVoteRefillMs: scenario.speedVoteRefillMs ?? 0,
-    });
-    const logged = [...relay.inputLog];
-    archive = new RoomArchive(relay,
-        async () => makeSystem('nova:128', gameData, 'node'),
-        { autoUpdate: false, intervalTicks: scenario.intervalTicks ?? 600,
-            name: 'fuzz' });
+            fire();
+        };
+        clock.at(clock.now + ms, fired);
+        return () => { stopped = true; };
+    };
+    /** A system: its relay, its archive, and who is in it. */
+    function openRoom(system) {
+        const room = { system, server: new MockCommunicator('server'),
+            members: new Set(), desyncs: [], lastSettled: 0 };
+        room.relay = new RollbackRelay(room.server, {
+            roomSeed: 7,
+            every,
+            referenceHash: tick => room.archive.hashAt(tick),
+            baseline: () => room.archive.latest,
+            freshBaseline: () => room.archive.captureState(),
+            onDesync: info => room.desyncs.push(info),
+            speedVoteRefillMs: scenario.speedVoteRefillMs ?? 0,
+        });
+        room.logged = [...room.relay.inputLog];
+        room.archive = new RoomArchive(room.relay,
+            async () => makeSystem(system, gameData, 'node'),
+            { autoUpdate: false, intervalTicks: scenario.intervalTicks ?? 600,
+                name: 'fuzz' });
+        room.server.sendMessage = (message, destination) =>
+            roomSends(room, message, destination);
+        return room;
+    }
     let dropped = false;
-    let lastSettled = 0;
     const serverInbox = [];
     const drainServer = () => {
         if (clock.now < serverBusyUntil) {
@@ -491,12 +526,17 @@ async function runScenario(scenario, { mutate } = {}) {
     };
 
     // --trace: every message but the clock's, as it arrives.
-    const trace = (way, uuid, message) => {
+    const trace = (way, { uuid, room: { relay, archive } }, message) => {
         const rollback = unwrapRollbackMessage(message);
         if (args.trace === 'hash' && rollback?.kind === 'stateHash') {
             real.log(`${Math.round(clock.now - 1000)} ${uuid} hash ${rollback.tick} `
                 + `${rollback.hash.slice(0, 8)} (relay ${relay.tick}/${relay.settledTick}`
                 + ` archive ${archive.hashAt(rollback.tick)?.slice(0, 8)})`);
+        }
+        if (args.trace === 'all') {
+            real.log(`${as} ${(clock.now - 1000).toFixed(3)} ${way} ${uuid} ${rollback?.kind} `
+                + `${rollback?.record?.tick ?? rollback?.tick ?? ''}`);
+            return;
         }
         if (!args.trace || !rollback || rollback.kind === 'tickSync'
             || rollback.kind === 'stateHash' || rollback.kind === 'inputLog'
@@ -514,11 +554,13 @@ async function runScenario(scenario, { mutate } = {}) {
         real.log(`${Math.round(clock.now - 1000)} ${way} ${uuid} `
             + `${rollback.kind} ${what} (relay ${relay.tick}/${relay.settledTick})`);
     };
-    const publishMembers = () => {
-        const all = new Set(['server', ...members]);
-        server.peers.current.next(all);
+    const publishMembers = room => {
+        const all = new Set(['server', ...room.members]);
+        room.server.peers.current.next(all);
         for (const session of sessions.values()) {
-            session.comm.peers.current.next(all);
+            if (session.room === room && !links.get(session.uuid).down) {
+                session.comm.peers.current.next(all);
+            }
         }
     };
     function send(uuid, way, session, deliver) {
@@ -531,7 +573,10 @@ async function runScenario(scenario, { mutate } = {}) {
         if (session) {
             session.maxLatency[way] = Math.max(session.maxLatency[way], due - clock.now);
         }
-        clock.at(due, way === 'up' ? () => serverDo(deliver) : deliver);
+        const { lines } = link;
+        // (What is under way when a line goes never comes.)
+        const comes = () => { if (link.lines === lines) { deliver(); } };
+        clock.at(due, way === 'up' ? () => serverDo(comes) : comes);
         return due - clock.now;
     }
     const directRandom = rng(scenario.seed * 131 + 5);
@@ -539,18 +584,20 @@ async function runScenario(scenario, { mutate } = {}) {
     /** A session's copy for the others: unordered, unreliable. */
     function sendDirect(from, bytes) {
         const direct = scenario.direct;
-        if (!direct || from.left || clock.now - 1000 >= (direct.diesAtMs ?? Infinity)) {
+        if (!direct || from.left || links.get(from.uuid).down || clock.now - 1000 >= (direct.diesAtMs ?? Infinity)) {
             return;
         }
         directCounts.sent++;
+        const source = links.get(from.uuid).id;
         for (const to of sessions.values()) {
-            if (to === from || to.left || directRandom.chance(direct.loss)) {
+            if (to === from || to.left || to.room !== from.room
+                || links.get(to.uuid).down || directRandom.chance(direct.loss)) {
                 continue;
             }
             const copies = directRandom.chance(direct.duplicate) ? 2 : 1;
             for (let i = 0; i < copies; i++) {
                 clock.at(clock.now + direct.delayMs + directRandom() * direct.jitterMs,
-                    () => deliverDirect(to, from.uuid, bytes));
+                    () => deliverDirect(to, source, bytes));
             }
         }
     }
@@ -573,22 +620,36 @@ async function runScenario(scenario, { mutate } = {}) {
             clock.at(at, () => {
                 const queue = session.busyQueue;
                 session.busyQueue = [];
-                for (const item of queue) { item(); }
+                for (const item of queue) {
+                    // (--engines: each has a turn of its own. Which of two that
+                    // load something is ready first would go by the number of
+                    // promises that the engine's core puts between.)
+                    if (engines) { clock.at(clock.now, item); } else { item(); }
+                }
             });
         }
     }
-    function deliverDown(uuid, sentTo, message, sentAt) {
+    /** What `room` sent to the player's connection `id`. */
+    function deliverDown(uuid, sentTo, message, sentAt, room, id) {
         const session = scenario.staleToNew ? sessions.get(uuid) : sentTo;
-        if (!session || (session.left && !scenario.staleToNew)) {
+        if (!session || (session.left && !scenario.staleToNew)
+            || session.room !== room || links.get(uuid).id !== id) {
             return;
         }
         if (clock.now < session.busyUntil) {
             // Its worker is in a long step: the message waits its turn.
-            whenFree(session, () => deliverDown(uuid, sentTo, message, sentAt));
+            whenFree(session, () => deliverDown(uuid, sentTo, message, sentAt, room, id));
             return;
         }
-        trace('down', uuid, message);
+        trace('down', session, message);
         noteAnchor(session, message, sentAt);
+        const answered = engines && session.asking
+            && unwrapRollbackMessage(message)?.kind === 'catchUp';
+        if (answered) {
+            session.asking = false;
+            session.replaying = true;
+            reached(session, session.host?.resyncing ? 'resyncReplay' : 'replay');
+        }
         session.comm.messages.next({ source: 'server', message });
     }
     /**
@@ -621,22 +682,23 @@ async function runScenario(scenario, { mutate } = {}) {
             });
         }
     }
-    server.sendMessage = (message, destination) => {
+    function roomSends(room, message, destination) {
+        const { members, relay, archive } = room;
         const to = destination === undefined ? [...members]
             : typeof destination === 'string' ? [destination] : [...destination];
         const rollback = unwrapRollbackMessage(message);
         if (rollback?.kind === 'tickSync') {
-            if (rollback.settled < lastSettled) {
-                fail('settledWentBack', `${lastSettled} -> ${rollback.settled}`);
+            if (rollback.settled < room.lastSettled) {
+                fail('settledWentBack', `${room.lastSettled} -> ${rollback.settled}`);
             }
-            lastSettled = rollback.settled;
+            room.lastSettled = rollback.settled;
             if (mutate === 'earlySettled') {
                 message = wrapRollbackMessage({ ...rollback, settled: rollback.tick });
             }
         }
         if (rollback?.kind === 'inputs') {
             const record = rollback.record;
-            logged.push(structuredClone(record));
+            room.logged.push(structuredClone(record));
             if (mutate !== 'settledPast' && record.tick <= relay.settledTick) {
                 fail('loggedInSettledPast',
                     `tick ${record.tick} settled ${relay.settledTick}`);
@@ -646,8 +708,10 @@ async function runScenario(scenario, { mutate } = {}) {
                     `tick ${record.tick} archive ${archive.committedTick}`);
             }
         }
-        for (const uuid of to) {
-            if (!members.has(uuid) && !sessions.has(uuid)) {
+        for (const id of to) {
+            const uuid = id.split('~')[0];
+            if ((!members.has(id) && !sessions.has(uuid))
+                || links.get(uuid)?.id !== id || links.get(uuid).down) {
                 continue;
             }
             if (mutate === 'dropOne' && !dropped && rollback?.kind === 'inputs'
@@ -660,7 +724,7 @@ async function runScenario(scenario, { mutate } = {}) {
             const copy = structuredClone(message);
             const sentAt = clock.now;
             const took = send(uuid, 'down', sentTo,
-                () => deliverDown(uuid, sentTo, copy, sentAt));
+                () => deliverDown(uuid, sentTo, copy, sentAt, room, id));
             if (rollback?.kind === 'catchUp' && sentTo
                 && sentTo.anchorDownMs === undefined) {
                 // A session's first catch-up is all its clock has to go by
@@ -670,17 +734,115 @@ async function runScenario(scenario, { mutate } = {}) {
                 sentTo.anchorReply = copy;
             }
         }
-    };
+    }
+    const rooms = new Map((scenario.engines ? mixedRooms.SYSTEMS : ['nova:128'])
+        .map(system => [system, openRoom(system)]));
+
+    // ---- lines that go and come back (--engines)
+    /**
+     * The player's line goes, whatever it is at: nothing under way arrives, the
+     * host plays on alone, and after `awayMs` there is a new connection under a new
+     * name, as every connection of the game's has one.
+     */
+    function cut(session, { awayMs, heardMs }) {
+        const { uuid } = session;
+        const link = links.get(uuid);
+        if (link.down || session.left) { return; }
+        for (const moment of midstOf(session)) { met(`cut in ${moment}`); }
+        met('cuts');
+        link.down = true;
+        link.lines++;
+        session.comm.connected.next(false);
+        session.sent = session.sent.filter(record => !session.undelivered.has(record));
+        session.undelivered.clear();
+        const old = link.id;
+        const gone = () => {
+            for (const room of rooms.values()) {
+                if (room.members.delete(old)) { publishMembers(room); }
+            }
+        };
+        if (heardMs !== null) {
+            clock.at(clock.now + heardMs, () => serverDo(gone));
+        }
+        clock.at(clock.now + awayMs, () => {
+            link.id = `${uuid}~${link.lines}`;
+            link.lines++;
+            link.down = false;
+            link.lastDue = { up: clock.now, down: clock.now };
+            const { id } = link, here = sessions.get(uuid);
+            send(uuid, 'up', here, () => {
+                gone();
+                here.memberSince = clock.now;
+                here.room.members.add(id);
+                // (The id comes in the first frame, before anything of the room.)
+                send(uuid, 'down', here, () => {
+                    if (!here.left) { here.comm.uuid = id; }
+                });
+                publishMembers(here.room);
+            });
+            // The socket is open a round trip later.
+            send(uuid, 'down', here, () => here.comm.connected.next(true));
+        });
+    }
+    /** What `session` is in the middle of. */
+    function midstOf(session) {
+        const midst = [];
+        const { host } = session;
+        const open = entry => entry && (host.unconfirmedRecords.size > 0 || host.pendingInputs.length > 0)
+            && clock.now - entry.at < 5000;
+        if (open(session.landing)) { midst.push(session.landing.what); }
+        if (host?.resyncing) { midst.push(session.asking ? 'resync' : 'resyncReplay'); }
+        else if (!session.ready) {
+            midst.push(session.asking || !host ? 'join' : 'replay');
+            if (session.cameFrom) { midst.push('jump'); }
+        }
+        if (session.gaveUpAt !== undefined && (!host?.onStandardCore || host.recoveringSince !== undefined)) { midst.push('giveUp'); }
+        return midst.length > 0 ? midst : ['flight'];
+    }
+    /** `session` has come to `moment`: a cut that waits for it is made. */
+    function reached(session, moment) {
+        met(`reached ${moment}`);
+        const { cutsAt } = links.get(session.uuid);
+        const at = cutsAt?.findIndex(op => op.moment === moment) ?? -1;
+        if (at >= 0) {
+            const [op] = cutsAt.splice(at, 1);
+            clock.at(clock.now + op.inMs, () => cut(session, op));
+        }
+    }
+    /** Its core gives up in this very call. */
+    function givesUp(session) {
+        session.gaveUpAt = clock.now;
+        session.gaveUpIn = session.host?.resyncing ? 'resync'
+            : session.host?.joinInFlight || !session.host ? 'join' : 'flight';
+        session.gaveUpOffline = links.get(session.uuid).down;
+        session.resyncsBefore = session.host?.status().rollbackEvents.resync ?? 0;
+        session.joinsBefore = session.joins.length;
+        met(`gave up in ${session.gaveUpIn}${session.gaveUpOffline ? ', offline' : ''}`);
+        // Its worker stands still while the other engine takes over.
+        const { giveUpMs } = links.get(session.uuid).peer;
+        if (giveUpMs > 0) {
+            session.hitchMs = giveUpMs;
+            session.busyUntil = clock.now + giveUpMs;
+        }
+        reached(session, 'giveUp');
+        if (plant === 'resyncTwice' && engines.planted === session.uuid) {
+            clock.at(clock.now + 8000, () => { void session.host?.resync(true); });
+        }
+    }
 
     async function enter(op) {
         const uuid = op.peer;
         const spec = links.get(uuid).peer;
         const existing = sessions.get(uuid);
-        if (existing && !existing.left) {
+        if ((existing && !existing.left) || links.get(uuid).down) {
             return;
         }
+        const room = rooms.get(op.system ?? 'nova:128');
+        const { members, server } = room;
         const session = {
-            uuid, comm: new MockCommunicator(uuid), ready: false, left: false,
+            room, system: room.system, CommunicatorResource, joins: [], told: [],
+            cameFrom: existing && existing.room !== room ? existing.system : undefined,
+            uuid, comm: new MockCommunicator(links.get(uuid).id), ready: false, left: false,
             parked: false, debt: 0, pacing: undefined, sent: [], held: new Set(),
             maxLatency: { up: 0, down: 0 }, maxHitch: 0, busyUntil: 0, busyQueue: [],
             forcedResyncs: 0, slowDataMs: spec.slowDataMs, enteredAt: clock.now,
@@ -709,13 +871,25 @@ async function runScenario(scenario, { mutate } = {}) {
         sessions.set(uuid, session);
         allSessions.push(session);
         session.comm.sendMessage = message => {
-            if (session.left) {
+            if (session.left || !session.comm.connected.value) {
                 return;
             }
             const rollback = unwrapRollbackMessage(message);
+            if (engines && rollback?.kind === 'joinRequest') {
+                const again = session.asking;
+                session.asking = true;
+                session.joins.push(`${Math.round(clock.now)}`);
+                if (!again) { reached(session, session.host?.resyncing ? 'resync' : 'join'); }
+                if (!again && session.cameFrom && !session.host?.resyncing) { reached(session, 'jump'); }
+            }
+            if (rollback?.kind === 'stateHash') {
+                session.told.push({ tick: rollback.tick, hash: rollback.hash });
+            }
             const sent = rollback?.kind === 'inputs'
                 ? structuredClone(rollback.record) : undefined;
+            const source = links.get(uuid).id;
             if (sent) {
+                sent.sentBy = source;
                 session.sent.push(sent);
                 session.undelivered.add(sent);
             }
@@ -726,9 +900,9 @@ async function runScenario(scenario, { mutate } = {}) {
                     return;
                 }
                 session.undelivered.delete(sent);
-                if (members.has(uuid) && session.memberSince !== undefined) {
-                    trace('up  ', uuid, copy);
-                    server.messages.next({ source: uuid, message: copy });
+                if (members.has(source) && session.memberSince !== undefined) {
+                    trace('up  ', session, copy);
+                    server.messages.next({ source, message: copy });
                 }
             });
         };
@@ -736,12 +910,12 @@ async function runScenario(scenario, { mutate } = {}) {
         send(uuid, 'up', session, () => {
             if (session.goneFromServer) { return; }
             session.memberSince = clock.now;
-            members.add(uuid);
-            publishMembers();
+            members.add(links.get(uuid).id);
+            publishMembers(room);
         });
-        publishMembers();
+        publishMembers(room);
         const data = spec.slowDataMs > 0 ? slowGameData(gameData, session) : gameData;
-        const world = await makeSystem('nova:128', data, 'worker');
+        const world = await makeSystem(room.system, data, 'worker');
         if (session.left) { return; }
         session.world = world;
         world.resources.set(CommunicatorResource, session.comm);
@@ -753,7 +927,15 @@ async function runScenario(scenario, { mutate } = {}) {
         hostWorld.resources.set(CommunicatorResource, session.comm);
         const recorder = comparison && new comparison.FeedRecorder(session.comm,
             scenario.direct ? session.direct : undefined, clock.zeroTimerMs);
+        // (The engine's start takes the player's time, if that is drawn.)
+        const other = await engines?.coreFor(session, spec, world, data,
+            () => givesUp(session));
+        if (engines && spec.startMs > 0 && spec.engine !== 'ts') {
+            await vsleep(spec.startMs);
+        }
+        if (session.left) { return; }
         const made = new SimulationBridgeHost(hostWorld, data, {
+            ...other,
             ...(scenario.direct ? { directLink: {
                 send: bytes => sendDirect(session, bytes),
                 received: session.direct,
@@ -767,15 +949,29 @@ async function runScenario(scenario, { mutate } = {}) {
         if (op.vote) {
             host.setSpeedVote(true, true);
         }
-        const joined = await host.joinRoom(60_000);
+        const joined = await (engines ? host.joinRoom() : host.joinRoom(60_000));
+        session.replaying = false;
         if (session.left) { return; }
         if (!joined) {
             fail('joinFailed', `${uuid} at ${clock.now}`);
             return;
         }
+        await putShip(session);
+        if (session.left) { return; }
+        await host.catchUpToRoomClock();
+        if (session.left) { return; }
+        session.ready = true;
+        session.readyAt = clock.now;
+        clock.at(clock.now, () => onFrame(session, SIMULATION_STEP_MS));
+    }
+
+    /** The player's own ship goes in: on entry, and with each lift-off. */
+    async function putShip(session) {
+        const { uuid, world, host } = session;
         const ship = makeShip(await gameData.data.Ship.get(shipIds[0]));
-        ship.components.set(ControlledByComponent, { peerId: uuid });
-        ship.components.set(MultiplayerData, { owner: uuid });
+        const peerId = session.comm.uuid;
+        ship.components.set(ControlledByComponent, { peerId });
+        ship.components.set(MultiplayerData, { owner: peerId });
         const movement = ship.components.get(MovementStateComponent);
         const slot = Number(uuid.slice(1)) + 1;
         movement.position = new Position(80 * slot, 50);
@@ -785,12 +981,6 @@ async function runScenario(scenario, { mutate } = {}) {
         if (session.left) { return; }
         await host.addEntity(`ship ${uuid}`,
             world.resources.get(SerializerResource).encode(ship));
-        if (session.left) { return; }
-        await host.catchUpToRoomClock();
-        if (session.left) { return; }
-        session.ready = true;
-        session.readyAt = clock.now;
-        clock.at(clock.now, () => onFrame(session, SIMULATION_STEP_MS));
     }
 
     function leave(session, cut) {
@@ -808,16 +998,30 @@ async function runScenario(scenario, { mutate } = {}) {
         // As a socket closes or the player jumps out: after everything it
         // sent has come through.
         const uuid = session.uuid;
+        const { room } = session;
+        const { id } = links.get(uuid);
         send(uuid, 'up', session, () => {
             session.goneFromServer = true;
             if (sessions.get(uuid) === session || session.memberSince !== undefined) {
-                members.delete(uuid);
-                publishMembers();
+                room.members.delete(id);
+                publishMembers(room);
             }
         });
         session.ready = false;
         session.left = true;
         session.leftAt = clock.now;
+        if (engines) {
+            // As the kept worker does, whose engine the next system gets.
+            takeStock(session);
+            session.host?.close();
+        }
+    }
+    /** What is to be known of a session at its end. */
+    function takeStock(session) {
+        const { host } = session;
+        if (!host || session.stock) { return; }
+        session.stock = { status: host.status(), depth: host.perfCounters().rollbackMaxDepth,
+            standard: host.onStandardCore, recovering: host.resyncing || host.joinInFlight !== undefined };
     }
 
     function frameLength(session) {
@@ -864,12 +1068,12 @@ async function runScenario(scenario, { mutate } = {}) {
     async function insert(session, op) {
         const data = await gameData.data.Ship.get(shipIds[op.ship % shipIds.length]);
         const ship = op.npc ? makeNpc(data) : makeShip(data);
-        if (args.cores && !op.npc) {
+        if ((args.cores || engines) && !op.npc) {
             // (No client sends a ship without one that is nobody's, and the
             // Rust engine takes none.)
             ship.components.set(DeathAIComponent, undefined);
         }
-        ship.components.set(MultiplayerData, { owner: session.uuid });
+        ship.components.set(MultiplayerData, { owner: session.comm.uuid });
         const movement = ship.components.get(MovementStateComponent);
         movement.position = new Position(op.x, op.y);
         movement.rotation = new Angle(op.x / 100);
@@ -884,7 +1088,42 @@ async function runScenario(scenario, { mutate } = {}) {
     function perform(op) {
         const session = sessions.get(op.peer);
         const live = session && !session.left;
+        if (op.kind === 'leave' && links.get(op.peer).down) {
+            // (Nobody goes anywhere without a line.)
+            return;
+        }
         switch (op.kind) {
+            case 'land':
+                if (live && session.ready && !session.landed) {
+                    session.landed = true;
+                    session.landing = { at: clock.now, what: 'landing' };
+                    session.host.removeEntity(`ship ${op.peer}`);
+                    met(links.get(op.peer).down ? 'landed offline' : 'landed');
+                    reached(session, 'landing');
+                }
+                break;
+            case 'lift':
+                if (live && session.ready && session.landed) {
+                    session.landed = false;
+                    session.landing = { at: clock.now, what: 'lift' };
+                    met(links.get(op.peer).down ? 'lifted off offline' : 'lifted off');
+                    putShip(session).catch(error => fail('liftThrew', error?.stack ?? error));
+                    reached(session, 'lift');
+                }
+                break;
+            case 'target':
+                if (live && session.ready && op.other !== op.peer) {
+                    session.host.setTarget(`ship ${op.other}`);
+                }
+                break;
+            case 'cutNow':
+                if (live) { cut(session, op); }
+                break;
+            case 'cutAt': {
+                const link = links.get(op.peer);
+                link.cutsAt = [...link.cutsAt ?? [], op];
+                break;
+            }
             case 'enter':
                 enter(op).catch(error => fail('enterThrew', error?.stack ?? error));
                 break;
@@ -958,8 +1197,9 @@ async function runScenario(scenario, { mutate } = {}) {
         clock.at(clock.now + 1000, archiveTurn);
         if (archiving || clock.now < serverBusyUntil) { return; }
         archiving = true;
-        const update = archive.update().catch(error =>
-            fail('archiveThrew', error?.stack ?? error))
+        const update = Promise.all([...rooms.values()].map(({ archive }) =>
+            archive.update().catch(error =>
+                fail('archiveThrew', error?.stack ?? error))))
             .finally(() => { archiving = false; });
         if (!scenario.archiveAsync) {
             archiveWait = update;
@@ -986,9 +1226,71 @@ async function runScenario(scenario, { mutate } = {}) {
             // modelled, by slowDataMs).
             do {
                 await new Promise(resolve => real.setImmediate(resolve));
-            } while (process._getActiveRequests().length > 0);
+            } while (process._getActiveRequests().length > 0 || engines?.waiting > 0);
         }
         clock.now = Math.max(clock.now, untilMs);
+    }
+
+    /** What the sessions of a room told the server of their checkpoints, which is
+     * to be what the log plays. */
+    function checkTold(system, truths) {
+        for (const session of allSessions.filter(s => s.room.system === system)) {
+            for (const { tick, hash } of session.told) {
+                if (!truths.has(tick)) { continue; }
+                met('checkpoints compared');
+                if (truths.get(tick) !== hash) {
+                    fail('checkpointDiffers', `${session.uuid} (${links.get(session.uuid).peer.engine}) `
+                        + `in ${system} at tick ${tick}`);
+                }
+            }
+        }
+    }
+    /** What is to be known of everybody, and what each who gave up must have done
+     * (simulation_bridge_host.ts leaveCore): gone back into the room once, in a
+     * resync of its own unless it was at one or at its join already. */
+    function judgeEngines() {
+        const played = allSessions.filter(({ host }) => host).map(session => {
+            takeStock(session);
+            const { stock: { status, depth, standard, recovering }, uuid } = session;
+            const { engine } = links.get(uuid).peer;
+            const counts = status.rollbackEvents ?? {};
+            const name = `${uuid}.${session.index} (${engine}) in ${session.system}`;
+            const fired = session.gaveUpAt !== undefined;
+            if (fired && !recovering) {
+                const resyncs = (counts.resync ?? 0) - session.resyncsBefore;
+                if (status.coreRefusal === undefined) {
+                    fail('refusalSwallowed', `${name} at ${session.gaveUpAt}`);
+                } else if (!standard) {
+                    fail('notOnTypeScript', name);
+                }
+                // (Whoever's line went, who was asked to, or had inputs come too late
+                // has other reasons too.)
+                const others = session.forcedResyncs > 0 || ['identityChanged', 'rollbackTooOld',
+                    'retimeTooOld', 'lateRecord', 'stagingFailed', 'echoMissing'].some(event => counts[event] > 0);
+                const due = session.gaveUpIn === 'flight' ? 1 : 0;
+                if (!others && resyncs !== due) {
+                    fail('giveUpCost', `${name} gave up in ${session.gaveUpIn}: `
+                        + `${resyncs} resyncs, ${due} due`);
+                }
+                if (!others) { met(`give-ups whose cost was checked (${session.gaveUpIn})`); }
+            } else if (!fired && status.coreRefusal !== undefined) {
+                fail('unforcedRefusal', `${name}: ${status.coreRefusal}`);
+            }
+            if (session.neverTaken !== undefined) {
+                fail('unforcedRefusal', `${name} never taken: ${session.neverTaken}`);
+            }
+            if (session.enginesDiffer !== undefined) {
+                fail('enginesDiffer', `${name} at tick ${session.enginesDiffer}`);
+            }
+            return { peer: uuid, name, counts, refusal: status.coreRefusal,
+                engine, standard, system: session.system, depth,
+                resumed: session.onKept === true,
+                ticks: status.tick, rollbacks: status.rollbackDepth, joins: session.joins,
+                told: session.told.map(({ tick, hash }) => `${tick}:${hash}`),
+                events: Object.entries(counts).sort(([a], [b]) => a < b ? -1 : 1)
+                    .map(entry => entry.join(' ')) };
+        });
+        return { played, moments, depths: [...engines.depths].sort(([a], [b]) => a - b) };
     }
 
     let result;
@@ -996,13 +1298,15 @@ async function runScenario(scenario, { mutate } = {}) {
         const end = 1000 + scenario.durationMs;
         await run(end);
         // No more inputs; every stall ends; let everything come through.
+        // (A line that is away comes back by itself.)
         const unstalled = Math.max(clock.now, serverBusyUntil, ...[...links.values()].flatMap(link =>
             [link.stalledUntil.up, link.stalledUntil.down,
                 link.lastDue.up, link.lastDue.down]));
         await run(unstalled + 6000);
         // (And every rebuild under way: a bad link's takes a while.)
         const rebuilding = () => [...sessions.values()].some(session =>
-            !session.left && (!session.ready
+            !session.left && (!session.ready || links.get(session.uuid).down
+                || session.hitchMs > 0 || clock.now < session.busyUntil
                 || session.host.resyncing || session.host.joinInFlight));
         for (let i = 0; i < 90 && rebuilding(); i++) {
             await run(clock.now + 2000);
@@ -1013,9 +1317,15 @@ async function runScenario(scenario, { mutate } = {}) {
                 fail('neverReady', `${session.uuid} entered at ${session.enteredAt}`);
             }
         }
-        const parked = live.filter(session => session.ready);
-        if (parked.length > 0) {
-            const parkAt = Math.max(...parked.map(s => frame(s.world))) + 1;
+        for (const { system, archive, logged, ...room } of rooms.values()) {
+            const parked = live.filter(session => session.ready
+                && session.room.system === system);
+            // (Where nobody is left, what they told while they were there.)
+            const toldTo = Math.max(0, ...allSessions.filter(s => s.room.system === system)
+                .flatMap(({ told }) => told.map(({ tick }) => tick)));
+            if (parked.length === 0 && !(engines && toldTo > 0)) { continue; }
+            const parkAt = parked.length > 0
+                ? Math.max(...parked.map(tickOf)) + 1 : toldTo;
             for (const session of parked) {
                 session.parked = true;
                 const status = session.host.status();
@@ -1025,28 +1335,36 @@ async function runScenario(scenario, { mutate } = {}) {
                 if (status.resyncFailed) {
                     fail('resyncFailed', session.uuid);
                 }
-                for (let i = 0; frame(session.world) < parkAt && i < 2000; i++) {
+                for (let i = 0; tickOf(session) < parkAt && i < 2000; i++) {
                     session.host.step();
                 }
-                if (frame(session.world) !== parkAt) {
-                    fail('cannotPark', `${session.uuid} at ${frame(session.world)} `
+                if (tickOf(session) !== parkAt) {
+                    fail('cannotPark', `${session.uuid} at ${tickOf(session)} `
                         + `of ${parkAt}: ${JSON.stringify(status.rollbackEvents)}`);
                 }
             }
+            // (One that gives up in those steps comes back once more.)
             await run(clock.now + 4000);
             for (const session of parked) {
                 session.host.step(0);
             }
             await run(clock.now + 500);
-            const digests = new Map(parked.map(s => [s.uuid, digest(s.world)]));
+            const digests = new Map(parked.map(s => [s.uuid, digestOf(s)]));
             // The log itself, replayed from genesis up to the same tick.
-            const replay = await makeSystem('nova:128', gameData, 'node');
+            const replay = await makeSystem(system, gameData, 'node');
             await loadInputRecordsGameData(replay, logged);
             const byTick = new Map();
             for (const record of logged) {
                 byTick.set(record.tick, [...byTick.get(record.tick) ?? [], record]);
             }
             let archiveChecked = 0;
+            const truths = new Map();
+            const died = new Set();
+            if (engines) {
+                replay.events.get(DeathEvent).subscribe(({ entities: uuids }) => {
+                    for (const of of uuids ?? []) { died.add(typeof of === 'string' ? of : of.uuid); }
+                });
+            }
             while (frame(replay) < parkAt) {
                 const at = frame(replay) + 1;
                 const records = byTick.get(at);
@@ -1054,6 +1372,9 @@ async function runScenario(scenario, { mutate } = {}) {
                     applyInputRecords(replay, records);
                 }
                 replay.step();
+                if (engines && at % 60 === 0) {
+                    truths.set(at, hashSimulationState(replay).hash);
+                }
                 if (at % 60 === 0 && archive.hashAt(at) !== undefined) {
                     archiveChecked++;
                     if (archive.hashAt(at) !== hashSimulationState(replay).hash) {
@@ -1075,8 +1396,20 @@ async function runScenario(scenario, { mutate } = {}) {
                         + `${JSON.stringify(missing.slice(0, 6))}`);
                 }
             }
-            if (archiveChecked === 0) {
+            if (archiveChecked === 0 && parked.length > 0) {
                 fail('archiveNeverChecked', '');
+            }
+            if (engines) {
+                checkTold(system, truths);
+                for (const { uuid, landed } of parked) {
+                    const ship = `ship ${uuid}`;
+                    if (!landed && !replay.entities.has(ship) && !died.has(ship)) {
+                        fail('shipLost', `${system}: ${ship} is in no world, and never died`);
+                    }
+                    if (landed && replay.entities.has(ship)) {
+                        fail('shipLost', `${system}: ${ship} has landed, and is there`);
+                    }
+                }
             }
             for (const session of parked) {
                 if (session.host.provisional.size > 0) {
@@ -1085,14 +1418,19 @@ async function runScenario(scenario, { mutate } = {}) {
                 }
             }
         }
-        if (desyncs.length > 0) {
-            fail('relayDesync', JSON.stringify(desyncs.map(d =>
+        for (const { system, desyncs } of rooms.values()) {
+            if (desyncs.length === 0) { continue; }
+            fail('relayDesync', system + JSON.stringify(desyncs.map(d =>
                 ({ tick: d.tick, convicted: d.convicted, settled: d.settledTick,
                     archiveOutvoted: d.archiveOutvoted })).slice(0, 3)));
         }
         // Every record sent is in the log once, as sent, in order.
-        for (const { uuid } of scenario.peers) {
-            const sent = allSessions.filter(s => s.uuid === uuid).flatMap(s => s.sent);
+        const ids = new Set([...scenario.peers.map(({ uuid }) => uuid),
+            ...allSessions.flatMap(s => s.sent.map(({ sentBy }) => sentBy))]);
+        for (const [{ system, logged }, uuid] of [...rooms.values()].flatMap(room =>
+            [...ids].map(id => [room, id]))) {
+            const sent = allSessions.filter(s => s.room.system === system)
+                .flatMap(s => s.sent).filter(({ sentBy }) => sentBy === uuid);
             const own = logged.filter(record => record.peerId === uuid);
             const key = record => `${record.seq}:${JSON.stringify(record.inputs)}`;
             const a = sent.map(key), b = own.map(key);
@@ -1102,7 +1440,8 @@ async function runScenario(scenario, { mutate } = {}) {
                     + `difference at ${at}: ${a[at]?.slice(0, 80)} / ${b[at]?.slice(0, 80)}`);
             }
         }
-        for (const { uuid } of scenario.peers) {
+        for (const [{ logged }, uuid] of [...rooms.values()].flatMap(room =>
+            [...ids].map(id => [room, id]))) {
             // (Per session: a new one counts from 0 again, after a removal.)
             let last = -Infinity;
             for (const record of logged) {
@@ -1118,7 +1457,7 @@ async function runScenario(scenario, { mutate } = {}) {
         // The healthy: nothing moved, held or rebuilt.
         const stats = { sessions: [] };
         for (const session of allSessions) {
-            if (!session.host) { continue; }
+            if (!session.host || engines) { continue; }
             const spec = links.get(session.uuid).peer;
             const allCounts = session.host.status().rollbackEvents ?? {};
             // The steady way down, as the peer's clock goes by the least
@@ -1184,20 +1523,26 @@ async function runScenario(scenario, { mutate } = {}) {
                 + `c${total('directConfirmed')}m${total('directReplaced')}`
                 + `w${total('directWithdrawn')}`;
         }
+        const { relay, logged } = rooms.get('nova:128');
         stats.records = logged.length;
         stats.speeds = [...speeds].sort().join('/');
         stats.events = events;
         stats.endTick = relay.tick;
         stats.errors = errors.length;
+        if (engines) { Object.assign(stats, judgeEngines()); }
         result = { failures, stats, errors: errors.slice(0, 5), logged,
+            logs: new Map([...rooms].map(([system, room]) => [system, room.logged])),
             feeds: allSessions.filter(session => session.feed)
                 .map(({ uuid, feed }) => ({ uuid, feed })) };
     } catch (error) {
         fail('harnessThrew', error?.stack ?? error);
-        result = { failures, stats: {}, errors: errors.slice(0, 5), logged };
+        result = { failures, stats: {}, errors: errors.slice(0, 5),
+            logged: rooms.get('nova:128').logged };
     } finally {
-        archive.close();
-        relay.close();
+        for (const { archive, relay } of rooms.values()) {
+            archive.close();
+            relay.close();
+        }
         process.off('unhandledRejection', onRejection);
         Object.assign(console, savedConsole);
         // Whatever of this run still waits on a timer waits for ever.
@@ -1256,6 +1601,47 @@ async function compareCores({ failures, feeds = [] }) {
         + `${events} events compared, ${exact} as recorded`);
 }
 
+/**
+ * A scenario of --engines: on TypeScript as it is, on TypeScript with the same
+ * players giving up, and on the engines drawn (lib/mixed_rooms.mjs). The failures
+ * are those of the last that the others did not have; `standard` has what
+ * TypeScript alone fails at.
+ */
+async function runMixed(scenario, opts, measured) {
+    const quits = scenario.peers.some(({ givesUp }) => givesUp);
+    const like = measured?.like
+        ?? await runScenario(scenario, { ...opts, plant: undefined, as: 'like' });
+    const alone = measured?.alone ?? (quits ? await runScenario(scenario, { ...opts, plant: undefined, as: 'alone' }) : like);
+    const mixed = await runScenario(scenario, { ...opts, as: 'mixed' });
+    const standard = [...new Map([...alone.failures, ...like.failures].map(f => [f.kind, f])).values()];
+    const known = new Set(standard.map(({ kind }) => kind));
+    const failures = mixed.failures.filter(({ kind }) => !known.has(kind));
+    const fail = (kind, detail) => {
+        if (!failures.some(f => f.kind === kind)) { failures.push({ kind, detail: String(detail).slice(0, 600) }); }
+    };
+    if (mixed.stats.played && like.stats.played && alone.stats.played) {
+        const run = ({ logs, stats }) => ({ logs, played: stats.played });
+        mixedRooms.compareRuns(run(like), run(mixed), fail);
+        mixed.stats.others = mixedRooms.othersResyncs(run(alone), run(mixed), scenario);
+    }
+    return { ...mixed, failures, standard, measured: { like, alone } };
+}
+const runAny = (scenario, opts) => scenario.engines
+    ? runMixed(scenario, opts) : runScenario(scenario, opts);
+
+function mixedSummary(seed, { failures, standard, stats: { played = [], moments = {} } }) {
+    const sum = of => played.reduce((n, one) => n + (of(one) ?? 0), 0);
+    return `seed ${seed} ${failures.length ? 'FAIL ' + failures.map(({ kind }) =>
+        `${kind}(${mixedRooms.POINT[kind] ?? '-'})`).join(',') : 'ok'} `
+        + `${[...new Map(played.map(({ peer, engine }) => [peer, engine])).values()]} `
+        + `${played.length} stays, ${sum(one => one.ticks)} ticks, `
+        + `${sum(one => one.rollbacks?.count)} rollbacks to ${Math.max(0, ...played.map(one => one.depth))}, `
+        + `${sum(one => one.counts.resync)} resyncs, ${sum(one => one.counts.identityChanged)} back, `
+        + `${played.filter(one => one.refusal !== undefined).length} gave up, `
+        + `${moments['checkpoints compared'] ?? 0} checkpoints`
+        + `${standard.length ? ` [TypeScript alone: ${standard.map(({ kind }) => kind)}]` : ''}`;
+}
+
 function logDigest(logged) {
     let h = 0;
     for (const record of logged) {
@@ -1268,6 +1654,7 @@ function logDigest(logged) {
 }
 
 function summary(seed, result) {
+    if (result.standard) { return mixedSummary(seed, result); }
     const s = result.stats;
     const sessions = (s.sessions ?? []).map(e =>
         `${e.uuid}${e.healthy ? '+' : '-'}${e.sent}`
@@ -1282,7 +1669,7 @@ function summary(seed, result) {
 
 // ------------------------------------------------------------- the shrinker
 async function shrink(scenario, opts) {
-    const first = await runScenario(scenario, opts);
+    const first = await runAny(scenario, opts);
     if (first.failures.length === 0) {
         real.log('does not fail');
         return scenario;
@@ -1294,7 +1681,7 @@ async function shrink(scenario, opts) {
     }
     real.log(`shrinking for ${want}: ${scenario.ops.length} ops`);
     const fails = async candidate => {
-        const result = await runScenario(candidate, opts);
+        const result = await runAny(candidate, opts);
         return result.failures.some(f => f.kind === want);
     };
     let best = scenario;
@@ -1321,7 +1708,7 @@ async function shrink(scenario, opts) {
     }
     // Fewer kinds of op.
     for (const kind of ['serverStall', 'insert', 'remove', 'resync', 'vote', 'hitch', 'stall',
-        'tap', 'key', 'leave']) {
+        'cutAt', 'cutNow', 'target', 'land', 'lift', 'tap', 'key', 'leave']) {
         const candidate = { ...best, ops: best.ops.filter(op => op.kind !== kind) };
         if (candidate.ops.length < best.ops.length && await fails(candidate)) {
             best = candidate;
@@ -1338,7 +1725,9 @@ async function shrink(scenario, opts) {
         }
     }
     for (const peer of best.peers) {
-        for (const change of [{ jitterMs: 0 }, { frames: 'steady' }, { slowDataMs: 0 }]) {
+        for (const change of [{ jitterMs: 0 }, { frames: 'steady' }, { slowDataMs: 0 },
+            ...(best.engines ? [{ givesUp: undefined }, { startMs: 0 }, { giveUpMs: 0 },
+                { engine: 'ts' }, { engine: 'rust' }] : [])]) {
             const candidate = { ...best, peers: best.peers.map(p =>
                 p.uuid === peer.uuid ? { ...p, ...change } : p) };
             if (JSON.stringify(candidate) !== JSON.stringify(best)
@@ -1374,7 +1763,8 @@ async function shrink(scenario, opts) {
 
 // --------------------------------------------------------------------- main
 fs.mkdirSync(outDir, { recursive: true });
-const opts = { mutate: typeof args.mutate === 'string' ? args.mutate : undefined };
+const opts = { mutate: typeof args.mutate === 'string' ? args.mutate : undefined,
+    plant: typeof args.plant === 'string' ? args.plant : undefined };
 // Warm every cache first: a cold one loads from disk, in real time, and a
 // run would then depend on what the runs before it had loaded.
 {
@@ -1397,7 +1787,7 @@ if (args.shrink) {
     const small = await shrink(scenario, opts);
     const file = path.join(outDir, `shrunk_${scenario.seed}.json`);
     fs.writeFileSync(file, JSON.stringify(small, null, 1));
-    const result = await runScenario(small, opts);
+    const result = await runAny(small, opts);
     real.log(summary(scenario.seed, result));
     real.log(JSON.stringify(result.failures, null, 1));
     real.log(`written ${file}: ${small.ops.length} ops`);
@@ -1408,7 +1798,7 @@ if (args.shrink) {
     let failed = 0;
     for (const file of files) {
         const scenario = JSON.parse(fs.readFileSync(file, 'utf8'));
-        const result = await runScenario(scenario, opts);
+        const result = await runAny(scenario, opts);
         real.log(`${path.basename(file)}: ${summary(scenario.seed, result)}`);
         if (result.failures.length > 0) {
             failed++;
@@ -1420,6 +1810,30 @@ if (args.shrink) {
         }
     }
     process.exitCode = failed ? 1 : 0;
+} else if (opts.plant) {
+    // Each fault has to be found in one of the seeds, and not without it.
+    const names = opts.plant === 'all' ? Object.keys(mixedRooms.PLANTS) : [opts.plant];
+    let missed = 0;
+    for (const plant of names) {
+        let tried = 0, found;
+        for (let seed = Number(positional[0]); seed <= Number(positional[1]) && !found; seed++) {
+            const scenario = makeScenario(seed);
+            if (!mixedRooms.plantedIn(scenario, plant)) { continue; }
+            const { failures, measured } = await runMixed(scenario, { plant });
+            tried++;
+            if (failures.some(({ kind }) => mixedRooms.POINT[kind] === mixedRooms.PLANTS[plant].point)
+                && (await runMixed(scenario, {}, measured)).failures.length === 0) {
+                found = { seed, failures };
+            }
+            real.log(`   ${plant}: seed ${seed}${found ? ' finds it' : ' does not'}`);
+        }
+        missed += found ? 0 : 1;
+        real.log(`plant ${plant}: ${found ? `found in seed ${found.seed}, the ${tried}. that has it: `
+            + found.failures.map(({ kind, detail }) =>
+                `\n   point ${mixedRooms.POINT[kind] ?? '-'} ${kind}: ${detail.slice(0, 200)}`).join('')
+            : `NOT FOUND in ${tried} rooms that have it`}`);
+    }
+    process.exitCode = missed ? 1 : 0;
 } else {
     const from = Number(positional[0] ?? 1), to = Number(positional[1] ?? from);
     let failed = 0;
@@ -1427,14 +1841,22 @@ if (args.shrink) {
         const scenario = makeScenario(seed);
         scenario.mode = MODE;
         const started = process.hrtime.bigint();
-        const result = await runScenario(scenario, opts);
+        const result = await runAny(scenario, opts);
         if (comparison) {
             await compareCores(result);
         }
         const seconds = Number(process.hrtime.bigint() - started) / 1e9;
         real.log(`${summary(seed, result)} | ${seconds.toFixed(1)}s`);
+        if (args.report) {
+            fs.appendFileSync(args.report, JSON.stringify({ seed, mode: MODE, seconds,
+                plant: opts.plant, failures: result.failures, standard: result.standard,
+                peers: scenario.peers, errors: result.errors, ...result.stats }) + '\n');
+        }
+        for (const failure of result.standard ?? []) {
+            real.log(`   TypeScript alone: ${failure.kind}: ${failure.detail}`);
+        }
         if (args.twice) {
-            const again = await runScenario(scenario, opts);
+            const again = await runAny(scenario, opts);
             if (logDigest(again.logged) !== logDigest(result.logged)) {
                 real.log(`seed ${seed} NOT DETERMINISTIC: ${summary(seed, again)}`);
             }

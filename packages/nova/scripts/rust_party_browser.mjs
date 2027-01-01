@@ -14,6 +14,10 @@
  * that player may notice. The first room is the one that the others are held
  * against, one after another.
  *
+ * CUTS='11,15': the first's line goes in those rounds, and it comes back under
+ * another name. In round 11 whoever is to gives up: `CUTS=11` with a first that does
+ * has the line go in the middle of it.
+ *
  * Nothing is held on a grid here: the inputs come when they come, late ones too,
  * which is what the rooms are for. So two rooms are not the same session.
  */
@@ -29,6 +33,7 @@ const SEED = Number(process.env.SEED ?? 67041);
 const OUT = process.env.OUT;
 const ROOMS = (process.env.ROOMS ?? 'ts,ts,ts;ts,rust,both;both,ts,rust;rust,both,ts;ts,ts,ts,ts;rust,both,ts,rust').split(';')
     .map(room => room.split(','));
+const CUTS = (process.env.CUTS ?? '').split(',').filter(Boolean).map(Number);
 const ROUNDS = 22, LATE = 2, BREAKS = 11, LEAVES = 18;
 const work = workFolder('nova-party-');
 const { check, failures } = checks();
@@ -62,6 +67,7 @@ async function party(names, port) {
             await coming;
             await Promise.all(players.filter(p => p.how).map(p => p.page.evaluate(() => window.refuseNow())));
         }
+        if (CUTS.includes(round)) { proxy.drop(); }
         if (round === LEAVES) {
             await look(players[1]);
             here.delete(players[1]);
@@ -92,6 +98,10 @@ async function party(names, port) {
     const found = incidents(server);
     await server.stop();
     proxy.close();
+    if (CUTS.length) {
+        const changes = players[0].status.rollbackEvents.identityChanged ?? 0;
+        check(changes === CUTS.length, `${room}: the first came back under another name ${changes} times, of ${CUTS.length}`);
+    }
     checkRooms(check, players, 5);
     checkPlayers(check, players);
     check(players[0].status.rollbackEvents.rollback > 5, `${room}: late inputs took the first back ${players[0].status.rollbackEvents.rollback} times`);

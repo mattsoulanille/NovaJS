@@ -3663,7 +3663,7 @@ describe('a socket reconnect mid-game (#354)', () => {
                 await act.find(([weight]) => (x -= weight) < 0)![1]();
                 // (By hand, in the world of the one core: with both at once
                 // that would be a difference. The seed does the rest.)
-                if (r() < 0.5 && deaths && SPEC_CORE !== 'both' && !a.socket.connected.value
+                if (r() < 0.5 && deaths && SPEC_CORE !== 'both' && SPEC_CORE !== 'mixed' && !a.socket.connected.value
                     && a.world.entities.has('escort a') && !a.host['resyncing']) {
                     ops.push('offlineDeath');
                     a.world.emit(DeathEvent, a.world.resources.get(TimeResource)!, ['escort a']);

@@ -5,15 +5,17 @@
 //
 //   node scripts/reconnect_fuzz.mjs <fromSeed> <toSeed> [--jobs=<at once, 4>]
 //        [--repeat=<runs of each seed, 1>] [--dist=<another build, dist>]
-//        [--out=<dir for the logs>] [--verbose] [--core=both|replay]
+//        [--out=<dir for the logs>] [--verbose] [--core=both|mixed|replay]
 //
 // --core (after `npm run build:rust`; host_for_specs.ts): 'both' has the hosts
 // play on the Rust engine with TypeScript beside it, and any difference fails;
+// 'mixed' has one of the two in each room do so, by the seed, and the other play
+// on TypeScript alone;
 // 'replay' has them play on TypeScript, and then gives what each was given to
 // either engine alone and compares all they do.
 //
 // Half the seeds have ships die while the player is offline (not with
-// --core=both: they die by hand, in one engine's world). Prints what each
+// --core=both or mixed: they die by hand, in one engine's world). Prints what each
 // failed run did, and what was wrong at its end. A seed fixes what is done, but
 // not when the answers come: --repeat a seed that failed. Exit 1 if any failed.
 import { spawn } from 'node:child_process';
@@ -25,9 +27,9 @@ const [from, to] = process.argv.slice(2).filter(arg => !arg.startsWith('--')).ma
 const args = Object.fromEntries(process.argv.slice(2).filter(arg => arg.startsWith('--'))
     .map(arg => { const [k, v] = arg.slice(2).split('='); return [k, v ?? true]; }));
 if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from
-    || !['both', 'replay', undefined].includes(args.core)) {
+    || !['both', 'mixed', 'replay', undefined].includes(args.core)) {
     console.error('usage: node scripts/reconnect_fuzz.mjs <fromSeed> <toSeed> '
-        + '[--jobs=] [--repeat=] [--dist=] [--out=] [--verbose] [--core=both|replay]');
+        + '[--jobs=] [--repeat=] [--dist=] [--out=] [--verbose] [--core=both|mixed|replay]');
     process.exit(2);
 }
 const jobs = Number(args.jobs ?? 4), repeat = Number(args.repeat ?? 1);
@@ -66,7 +68,7 @@ async function runPart([first, last, times], index) {
     const text = fs.readFileSync(log, 'utf8');
     for (const line of args.core ? fs.readFileSync(log.replace(/log$/, 'report'), 'utf8').split('\n') : []) {
         const { what, step } = line ? JSON.parse(line) : {};
-        if (['played', 'refused', 'alike', 'differs', 'not replayed'].includes(what)) {
+        if (['played', 'refused', 'on TypeScript', 'alike', 'differs', 'not replayed'].includes(what)) {
             const of = compared[what] ??= { hosts: 0 };
             of.hosts++;
             if (step) { of.ticks = (of.ticks ?? 0) + step; }
