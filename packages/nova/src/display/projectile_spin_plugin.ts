@@ -146,6 +146,10 @@ export const ProjectileSpinSystem = new System({
                 continue;
             }
             sprite.frame = start + frame;
+            graphic.clipPosition = {
+                clip: 'loop',
+                phase: mod(elapsed / (interval * SPIN_FRAME_MS * count), 1),
+            };
             sprite.pixiSprite.rotation = 0;
         }
     },

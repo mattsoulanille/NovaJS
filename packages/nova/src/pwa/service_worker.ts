@@ -67,6 +67,10 @@ declare const self: ServiceWorkerSelf;
 /** esbuild.config.js: the shell's paths (settings files included). */
 declare const NOVA_SHELL_FILES: string[];
 
+/** Kept once the page has asked for it, not precached: most players have no
+ * 3D model, and never need the renderer (display/models/model_library.ts). */
+const SHELL_FILES_ON_USE = ['/model_renderer_bundle.js'];
+
 const SHELL_CACHE = `novajs-shell-${BUILD_VERSION}`;
 const DATA_CACHE_PREFIX = `novajs-data-${BUILD_VERSION}-`;
 const STATE_CACHE = 'novajs-byo-state';
@@ -310,7 +314,8 @@ async function serveShell(request: Request): Promise<Response> {
         if (response.ok && request.method === 'GET') {
             const url = new URL(request.url);
             const key = request.mode === 'navigate' ? '/' : url.pathname;
-            if (request.mode === 'navigate' || NOVA_SHELL_FILES.includes(url.pathname)) {
+            if (request.mode === 'navigate' || NOVA_SHELL_FILES.includes(url.pathname)
+                || SHELL_FILES_ON_USE.includes(url.pathname)) {
                 await cache.put(key, response.clone());
             }
         }
@@ -343,7 +348,8 @@ self.addEventListener('fetch', event => {
     if (request.method !== 'GET') {
         return;
     }
-    if (request.mode === 'navigate' || NOVA_SHELL_FILES.includes(url.pathname)) {
+    if (request.mode === 'navigate' || NOVA_SHELL_FILES.includes(url.pathname)
+        || SHELL_FILES_ON_USE.includes(url.pathname)) {
         event.respondWith(serveShell(request));
     }
 });

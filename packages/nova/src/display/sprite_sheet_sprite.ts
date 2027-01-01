@@ -60,6 +60,11 @@ export class SpriteSheetSprite {
      * AnimationGraphic). */
     fixedFrame = false;
     smoothLink?: SmoothRotationLink;
+    /** Shows a 3D model's picture instead of the sheet ({@link cover}). */
+    private covered = false;
+    /** What the 3D model's picture was drawn of, a new object each time it
+     * is drawn: the picture changes, but its texture stays the same one. */
+    coveredBy?: object;
 
     constructor({ displayAssets, image }: { displayAssets: DisplayAssetDataInterface, image: AnimationImage }) {
         this.displayAssets = displayAssets;
@@ -170,6 +175,10 @@ export class SpriteSheetSprite {
             console.warn('frame must be an integer');
             return;
         }
+        if (this.covered) {
+            this.wrappedFrame = frame;
+            return;
+        }
         const texture = this.textures[frame];
         if (this.wrappedFrame === frame && this.pixiSprite.texture === texture) {
             return;
@@ -190,6 +199,12 @@ export class SpriteSheetSprite {
         }
         // Divide rotation equally among the available rotation textures
         angle = mod(angle, TWO_PI);
+        if (this.covered) {
+            this.wrappedRotation = angle;
+            this.wrappedFrame = this.textureSet.start
+                + getFrameAndAngle(angle, this.textureSet.length).frame;
+            return;
+        }
         const style = this.rotationStyle === 'residual' ? 'residual'
             : enhancementEnabled('enhSmoothShipRotation') ? 'smooth' : 'snap';
         if (this.wrappedRotation === angle
@@ -229,6 +244,42 @@ export class SpriteSheetSprite {
         this.lastPixiRotation = this.pixiSprite.rotation;
         this.lastTexture = this.pixiSprite.texture;
         this.lastApplied = applied;
+    }
+
+    /**
+     * Shows a 3D model's picture (display/models) until {@link uncover}.
+     * The frame, frame set and heading go on being set meanwhile, and are
+     * what the model is posed by.
+     * @param drawn see {@link coveredBy}.
+     */
+    cover(texture: PIXI.Texture, rotation: number, drawn?: object) {
+        this.coveredBy = drawn;
+        if (!this.covered) {
+            this.covered = true;
+            if (this.layerName === 'baseImage') {
+                // A shot's sheet may be an additive glow; a model is solid.
+                this.pixiSprite.blendMode = PIXI.BLEND_MODES.NORMAL;
+            }
+        }
+        this.pixiSprite.texture = texture;
+        this.pixiSprite.rotation = rotation;
+    }
+
+    /** Puts the sheet's own frame back. */
+    uncover() {
+        if (!this.covered) {
+            return;
+        }
+        this.covered = false;
+        this.coveredBy = undefined;
+        if (this.pixiSprite.destroyed) {
+            return; // A graphic torn down while it still held a picture.
+        }
+        this.pixiSprite.blendMode = this.image.blendMode;
+        const frame = this.wrappedFrame;
+        this.frame = frame;
+        this.pixiSprite.rotation = this.wrappedRotation
+            - (frame - this.textureSet.start) * TWO_PI / this.textureSet.length;
     }
 
     /**

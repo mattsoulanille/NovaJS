@@ -90,6 +90,7 @@ import {
 import { runTitle } from "./title/title_flow.js";
 import { loadButtonLabels } from "./spaceport/button_labels.js";
 import { liveSystem } from "./client/client_state.js";
+import { installModelLibrary, sharedModelLibrary } from "./display/models/model_library.js";
 import { sharedSmoothRotationScheduler } from "./display/smooth_rotation.js";
 import "./window_hooks.js";
 import { startLocalRelay } from "./client/byo/local_relay.js";
@@ -175,6 +176,10 @@ const app = new PIXI.Application({
 if (!installMaxBlend(app.renderer)) {
     console.warn('No MAX blend equation: nebulae draw over Show Borders.');
 }
+
+// 3D models from the plug-ins, where there are any (display/models).
+installModelLibrary(app.renderer, displayAssetData).catch(e =>
+    console.warn('No 3D models:', e));
 
 window.app = app;
 document.body.appendChild(app.view as any);
@@ -269,6 +274,10 @@ window.novaSmoothRotation = {
     stats: () => sharedSmoothRotationScheduler()?.stats(),
     scheduler: () => sharedSmoothRotationScheduler(),
 };
+
+// 3D models (display/models): `novaModels()?.stats()` shows which are loaded
+// and what their pictures take up.
+window.novaModels = sharedModelLibrary;
 
 // The NovaJS Enhancements toggles (enhancements.ts) read the ACTIVE
 // pilot's settings; the registry clears their cache on every write, so a

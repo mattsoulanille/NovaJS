@@ -1,3 +1,6 @@
+import {
+    isModelsFolder, modelNumber, PluginModelFile, PluginModels,
+} from "./plugin_models.js";
 import { isNotAPluginError, readNovaFile } from "./read_nova_file.js";
 import { isNotDataName } from "./not_data_names.js";
 import {
@@ -442,6 +445,8 @@ class IDSpaceHandler {
     // together.
     private readFiles: string[] = [];
     private skippedFiles: SkippedDataFile[] = [];
+    // The plug-ins' 3D models, in load order (plugin_models.ts).
+    private modelFiles: PluginModelFile[] = [];
     private readonly source: NovaDataSource;
 
     /**
@@ -560,6 +565,13 @@ class IDSpaceHandler {
             readFiles: [...this.readFiles],
             skippedFiles: [...this.skippedFiles],
         };
+    }
+
+    /** The 3D models in the plug-ins' `models` folders. */
+    public async getPluginModels(): Promise<PluginModels> {
+        const global = await this.getIDSpace();
+        return new PluginModels(this.modelFiles, global,
+            prefix => this.getIDSpaceUnsafe(prefix), this.source);
     }
 
     /** Plug-in prefixes in load (= flag namespace allocation) order. */
@@ -794,6 +806,10 @@ class IDSpaceHandler {
             // advice that doesn't apply.
             // (Nor does a folder inside Nova Files.)
             if (await this.source.isDirectory(currentPath).catch(() => false)) {
+                if (!fatalOnError && isModelsFolder(name)) {
+                    await this.addModels(currentPath, prefix);
+                    continue;
+                }
                 console.warn(`NovaParse: skipped the folder ${currentPath}:`
                     + (fatalOnError ? " only files directly inside Nova Files load."
                         : " only files directly inside a plug-in folder load."));
@@ -815,6 +831,27 @@ class IDSpaceHandler {
             } else {
                 await this.addPluginSafe(currentPath, prefix);
             }
+        }
+    }
+
+    // Lists a plug-in's 3D models. They are only read once something asks
+    // for them, and a folder that cannot be listed costs only its models.
+    private async addModels(dirPath: string, prefix: string) {
+        try {
+            const names = (await readdir(this.source, dirPath)).sort(comparePluginNames);
+            for (const name of names) {
+                const number = modelNumber(name);
+                if (number !== undefined) {
+                    this.modelFiles.push({
+                        path: joinPath(dirPath, name), number, prefix,
+                    });
+                } else if (/\.glb$/i.test(name)) {
+                    console.warn(`NovaParse: skipped the model ${joinPath(dirPath, name)}:`
+                        + " its name must start with its rlëD's number");
+                }
+            }
+        } catch (e) {
+            console.warn(`NovaParse: skipped the models in ${dirPath}:`, e);
         }
     }
 

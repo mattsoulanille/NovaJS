@@ -43,6 +43,9 @@ export class LocalDataHost {
      * before attach (the parse may already be running by then).
      */
     fingerprint?: DataFingerprintJson;
+    /** What the service worker caches the answers under (mount.ts); the
+     * fingerprint if unset. Set with it. */
+    cacheKey?: string;
 
     constructor(readonly source: BlobDataSource,
         readonly subPaths: NovaSubPaths,
@@ -140,7 +143,7 @@ export class LocalDataHost {
                 }));
         };
         navigator.serviceWorker.addEventListener('message', this.messageListener);
-        const fingerprint = this.fingerprint?.fingerprint;
+        const fingerprint = this.cacheKey ?? this.fingerprint?.fingerprint;
         if (!fingerprint) {
             throw new Error('The data host has no fingerprint to attach with');
         }

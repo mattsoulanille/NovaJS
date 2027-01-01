@@ -15,6 +15,7 @@
  * The state lives with the display entity's AnimationGraphic and is driven
  * by the display world's clock (TimeResource), never Date.now.
  */
+import { MovementPhysics, MovementType } from 'nova_ecs/plugins/movement_plugin';
 
 /**
  * How long a ship must turn continuously in the same direction before it
@@ -153,6 +154,19 @@ export interface GlowDrive {
 export function glowDrive(own: GlowDrive, carried: boolean,
     leader: GlowDrive | undefined): GlowDrive {
     return carried && leader ? leader : own;
+}
+
+/**
+ * How hard an inertialess ship's engines work to hold its speed: its speed as
+ * a share of its top speed. They never go dark while it moves, since it would
+ * stop without them (Matthew 2026-12-29; not measured on the original). 0 for
+ * any other ship, which coasts, and for a disabled one. Pure; display-only.
+ */
+export function cruiseGlow(physics: MovementPhysics | undefined,
+    speed: number, disabled: boolean): number {
+    return physics?.movementType === MovementType.INERTIALESS && !disabled
+        && physics.maxVelocity > 0
+        ? Math.min(1, speed / physics.maxVelocity) : 0;
 }
 
 export type BankDirection = -1 | 0 | 1;

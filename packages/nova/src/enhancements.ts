@@ -57,6 +57,7 @@ export type EnhancementKey =
     | 'enhNovaStyleDialogs'
     | 'enhSmoothFades'
     | 'enhSmoothShipRotation'
+    | 'enh3dModels'
     | 'enhDirectInputs'
     | 'enhTouchGestures';
 
@@ -337,6 +338,15 @@ export const ENHANCEMENTS: readonly EnhancementSpec[] = [
             + 'degree or so, so it turns smoothly without rocking.',
         original: 'A ship shows the nearest of its 36 or 64 headings, '
             + 'stepping 10 or 5.6 degrees at a time.',
+    },
+    {
+        // display/models, docs/model_assets.md. Changes nothing without a
+        // plug-in that has models.
+        key: 'enh3dModels',
+        label: '3D models',
+        novajs: 'Ships, shots, planets and stations that an installed plug-in '
+            + 'has a 3D model for are drawn from it.',
+        original: 'Everything is drawn from its sprites.',
     },
     {
         // Sim state on the player's own ship, stamped by every insertion

@@ -94,13 +94,17 @@ class SlowBlob extends Blob {
 
 type Spec = { bytes: ArrayBuffer | string, mtime?: number, delayMs?: number };
 
-function dir(name: string, tree: { [name: string]: Spec | { [name: string]: Spec } }): DirectoryLike {
+const isSpec = (value: Spec | Tree): value is Spec => 'bytes' in value;
+
+interface Tree { [name: string]: Spec | Tree }
+
+function dir(name: string, tree: Tree): DirectoryLike {
     return {
         kind: 'directory', name,
         async *entries() {
             for (const [child, value] of Object.entries(tree)) {
-                if ('bytes' in value) {
-                    const spec = value as Spec;
+                if (isSpec(value)) {
+                    const spec = value;
                     const file: FileLike = {
                         kind: 'file', name: child,
                         getFile: async () => new SlowBlob([spec.bytes], spec.mtime ?? 1,
@@ -108,7 +112,7 @@ function dir(name: string, tree: { [name: string]: Spec | { [name: string]: Spec
                     };
                     yield [child, file];
                 } else {
-                    yield [child, dir(child, value as { [name: string]: Spec })];
+                    yield [child, dir(child, value)];
                 }
             }
         },
@@ -122,7 +126,7 @@ function plugin(first: number, count: number, fill: number): ArrayBuffer {
     })));
 }
 
-function layout(overrides: { [name: string]: Spec } = {}): FolderLayout {
+function layout(overrides: Tree = {}): FolderLayout {
     const synthetic = fs.readFileSync(SYNTHETIC);
     const bytes = synthetic.buffer.slice(synthetic.byteOffset,
         synthetic.byteOffset + synthetic.byteLength) as ArrayBuffer;
@@ -188,6 +192,43 @@ describe('mounting a scenario', () => {
         expect(mount.timings.hashedFiles).toBe(6);
         expect(mount.unsupported).toEqual(['Plug-ins/Mac Plug']);
         expect(mount.skipped).toEqual(['Nova Files/Readme.txt']);
+    });
+
+    it('lists a plug-in\'s 3D models, which do not count for the fingerprint', async () => {
+        const withModels = layout({
+            'Folder': {
+                'one.ndat': { bytes: plugin(200, 2, 9) },
+                'two.ndat': { bytes: plugin(201, 2, 70) },
+                'Models': {
+                    '1000 Shuttle.glb': { bytes: 'a model' },
+                    'notes.txt': { bytes: 'not a model' },
+                },
+            },
+        });
+        const mount = await fingerprintScenario(await listScenario('Test', withModels));
+        expect(mount.fingerprint.fingerprint).toBe(await reference(layout()));
+        expect(mount.entries.map(e => e.path))
+            .toContain('Plug-ins/Folder/Models/1000 Shuttle.glb');
+        expect(mount.skipped).toEqual(['Nova Files/Readme.txt']);
+        expect(mount.entries.some(e => /notes/.test(e.path))).toBeFalse();
+    });
+
+    it('caches under another key when the 3D models change', async () => {
+        const keyWith = async (models: Tree | undefined) => {
+            const { cacheKey, fingerprint } = await fingerprintScenario(
+                await listScenario('Test', layout(models && { 'Pack': { 'models': models } })));
+            return { cacheKey, fingerprint: fingerprint.fingerprint };
+        };
+        const none = await keyWith(undefined);
+        expect(none.cacheKey).toBe(none.fingerprint);
+        const one = await keyWith({ '1000.glb': { bytes: 'a model', mtime: 5 } });
+        const newer = await keyWith({ '1000.glb': { bytes: 'a model', mtime: 6 } });
+        const two = await keyWith({
+            '1000.glb': { bytes: 'a model', mtime: 5 }, '1001.glb': { bytes: 'a model', mtime: 5 },
+        });
+        expect(new Set([none, one, newer, two].map(k => k.cacheKey)).size).toBe(4);
+        expect(new Set([none, one, newer, two].map(k => k.fingerprint)).size).toBe(1);
+        expect(await keyWith({ '1000.glb': { bytes: 'a model', mtime: 5 } })).toEqual(one);
     });
 
     it('reads nothing for an unchanged folder, the same fingerprint', async () => {

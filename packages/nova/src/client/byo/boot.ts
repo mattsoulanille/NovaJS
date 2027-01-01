@@ -575,9 +575,10 @@ async function mountWithUi(handle: FileSystemDirectoryHandle, allowServerData: b
             const mount = await fingerprintScenario(listed);
             mark('mounted');
             host.fingerprint = mount.fingerprint;
+            host.cacheKey = mount.cacheKey;
             await host.attach(registration);
             mark('hostAttached');
-            const warm = await caches.has(DATA_CACHE_PREFIX + mount.fingerprint.fingerprint);
+            const warm = await caches.has(DATA_CACHE_PREFIX + mount.cacheKey);
             if (!warm) {
                 showPanel('Reading your EV Nova folder…', [
                     `Parsing "${mount.name}" (${mount.entries.length} files). `

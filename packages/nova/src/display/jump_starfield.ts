@@ -4,6 +4,7 @@ import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import type { World } from 'nova_ecs/world';
 import * as PIXI from 'pixi.js';
 import { AnimationGraphicComponent } from './animation_graphic_plugin.js';
+import { sharedModelLibrary } from './models/model_library.js';
 import { WorldLayer } from './stage_resource.js';
 import { Starfield, takeStarfield } from './starfield_plugin.js';
 
@@ -165,7 +166,7 @@ export class JumpStarfield extends PIXI.Container {
         this.ticker = undefined;
         this.parent?.removeChild(this);
         // Sprites and geometry only: every texture here is the shared
-        // sprite-sheet cache's.
+        // sprite-sheet cache's, or borrowed from a 3D model's pictures.
         super.destroy({ children: true });
     }
 }
@@ -196,9 +197,15 @@ export function dropJumpStarfield(app: PIXI.Application): boolean {
  * layer so every ship's glows batch together. It shares the hull
  * container's position, scale and alpha, so its sprites are copied into
  * the same stand-in after the hull's: hull then glow, as one ship.
+ *
+ * The ship is gone long before the copy, and the pictures of its 3D model go
+ * with it. `borrow` keeps one until the function it returns is called, which
+ * is when the copy's sprite is destroyed (ModelLibrary.borrow).
  */
 export function copyShip(graphic: PIXI.Container | undefined,
-    add?: PIXI.Container): PIXI.Container | undefined {
+    add?: PIXI.Container,
+    borrow?: (texture: PIXI.Texture) => (() => void) | undefined):
+    PIXI.Container | undefined {
     if (!graphic || graphic.destroyed || !graphic.parent) {
         return undefined;
     }
@@ -210,6 +217,10 @@ export function copyShip(graphic: PIXI.Container | undefined,
                 continue;
             }
             const sprite = new PIXI.Sprite(child.texture);
+            const giveBack = borrow?.(child.texture);
+            if (giveBack) {
+                sprite.once('destroyed', giveBack);
+            }
             sprite.anchor.copyFrom(child.anchor);
             sprite.position.copyFrom(child.position);
             sprite.scale.copyFrom(child.scale);
@@ -251,7 +262,8 @@ export function startJumpStarfield(app: PIXI.Application, world: World,
     const graphic = entity?.components.get(AnimationGraphicComponent);
     const haze = world.resources.get(WorldLayer)?.getChildByName('MurkHaze');
     const layer = new JumpStarfield(app, hole, takeStarfield(world),
-        copyShip(graphic?.container, graphic?.addContainer),
+        copyShip(graphic?.container, graphic?.addContainer,
+            texture => sharedModelLibrary()?.borrow(texture)),
         movement ? new Position(movement.position.x, movement.position.y)
             : new Position(0, 0),
         movement?.velocity ?? new Vector(0, 0),

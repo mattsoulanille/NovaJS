@@ -20,6 +20,7 @@ import {
 import { VIEWPORT_CULL_PADDING_PX } from "./animation_graphic_plugin.js";
 import { BeamDisplaySystem } from "./beam_display_plugin.js";
 import { GpuParticleSystem, warmUpShader } from "./gpu_particles.js";
+import { sharedModelLibrary } from "./models/model_library.js";
 import { PixiAppResource } from "./pixi_app_resource.js";
 import {
     BurstConfig, MAX_TRAIL_PARTICLES_PER_STEP, meanParticleLife,
@@ -576,16 +577,51 @@ export class PackedProjectileRenderer extends PIXI.Container {
         return entry;
     }
 
+    /** The {@link ModelLibrary.version} the weapon entries were built at. */
+    private modelVersion?: number;
+
+    /** Forgets how every weapon looks when the 3D models have changed (one
+     * has loaded, or they were switched on or off). */
+    private checkModels() {
+        const version = sharedModelLibrary()?.version;
+        if (version === this.modelVersion) {
+            return;
+        }
+        this.modelVersion = version;
+        for (const batch of this.batches) {
+            batch.destroy();
+        }
+        this.batches.length = 0;
+        this.batchByBase.clear();
+        this.weaponCache.clear();
+        this.indexedWeapons = [];
+        this.indexedWeaponIds = [];
+    }
+
+    /** The pictures of the 3D model that draws a weapon's shots, if any. */
+    private modelFrames(weaponData: ProjectileWeaponData, sheetFrames: number) {
+        const models = sharedModelLibrary();
+        const image = weaponData.animation.images.baseImage;
+        const model = models?.forSheet(image?.id);
+        return model && models!.shotFrames(model,
+            weaponData.spinFrameInterval > 0,
+            Math.min(sheetFrames, image!.frames.normal.length));
+    }
+
     private buildWeaponEntry(
         weaponData: ProjectileWeaponData,
         framesData: SpriteSheetFramesData,
     ): WeaponVisualEntry | undefined {
-        const textures = texturesFromFrames(framesData.frames);
+        const modelFrames = this.modelFrames(weaponData,
+            Object.keys(framesData.frames).length);
+        const textures = modelFrames ?? texturesFromFrames(framesData.frames);
         if (textures.length === 0) {
             return undefined;
         }
         const baseImage = weaponData.animation.images.baseImage!;
-        const normal = baseImage.frames.normal;
+        const normal = modelFrames
+            ? { start: 0, length: modelFrames.length }
+            : baseImage.frames.normal;
         const frameStart = Math.max(0, Math.min(textures.length - 1, normal.start));
         const frameCount = Math.max(1, Math.min(normal.length, textures.length - frameStart));
         const baseTexture = textures[frameStart]!.baseTexture;
@@ -615,10 +651,14 @@ export class PackedProjectileRenderer extends PIXI.Container {
             frameUvs: new Float32Array(frameCount * FRAME_UV_STRIDE),
             uvsReady: false,
             maxRadius: maxDim * 0.75 + VIEWPORT_CULL_PADDING_PX,
-            additive: baseImage.blendMode === PIXI.BLEND_MODES.ADD ? 1 : 0,
+            additive: !modelFrames
+                && baseImage.blendMode === PIXI.BLEND_MODES.ADD ? 1 : 0,
             falloff: weaponData.falloff,
             shotDuration: weaponData.shotDuration,
-            spinFrameInterval: weaponData.spinFrameInterval,
+            // A model's clip has more steps than the sheet, in the same time.
+            spinFrameInterval: weaponData.spinFrameInterval * (modelFrames
+                ? Math.min(Object.keys(framesData.frames).length,
+                    baseImage.frames.normal.length) / modelFrames.length : 1),
             trailBurst,
             trailRate: hasTrail ? trail.count * TRAIL_EMIT_HZ : 0,
             trailMeanLifeS: trailBurst ? meanParticleLife(trailBurst) : 0,
@@ -657,6 +697,7 @@ export class PackedProjectileRenderer extends PIXI.Container {
         background = 0,
         syncedLeadMs = 0,
     ): void {
+        this.checkModels();
         const batches = this.batches;
         for (let i = 0; i < batches.length; i++) {
             batches[i]!.reset();

@@ -550,6 +550,17 @@ export function advanceJumpFold(graphic: AnimationGraphic,
     return graphic.foldProgress;
 }
 
+/** How far a continuously animated ship is through its sets: the hull's, or
+ * the alt sheet's for a ship that spins that way. */
+export function loopPhase(graphic: AnimationGraphic, mode: ShipAnimationMode,
+    timeMs: number): number {
+    const setsOf = (layer: string) => graphic.sprites.get(layer)
+        ?.setCountForFramesPer(mode.framesPer) ?? 1;
+    const base = setsOf('baseImage');
+    const sets = base > 1 ? base : setsOf('altImage');
+    return timeMs / 1000 * mode.setsPerSecond / sets % 1;
+}
+
 /**
  * Drives the ship base-set animation — the third and last write to a ship
  * graphic's frames each display tick, after ObjectDrawSystem has set the
@@ -600,6 +611,10 @@ export const ShipBaseSetAnimationSystem = new System({
             const frozen = !!disabled && mode.stopWhenDisabled;
             const rawSet = frozen
                 ? 0 : continuousRawSet(time.time, mode.setsPerSecond);
+            graphic.clipPosition = {
+                clip: 'loop',
+                phase: frozen ? 0 : loopPhase(graphic, mode, time.time),
+            };
             for (const sprite of graphic.sprites.values()) {
                 const sets = sprite.setCountForFramesPer(mode.framesPer);
                 if (sets <= 1) {
@@ -614,6 +629,10 @@ export const ShipBaseSetAnimationSystem = new System({
                 : advanceJumpFold(graphic, mode, jump !== undefined,
                     time.delta_s);
             const setIndex = foldSetIndex(progress, mode.baseSetCount);
+            // The clip runs as the sets do, from open to folded.
+            graphic.clipPosition = {
+                clip: 'fold', phase: 1 - Math.min(1, Math.max(0, progress)),
+            };
             for (const sprite of graphic.sprites.values()) {
                 if (sprite.setCountForFramesPer(mode.framesPer) <= 1) {
                     continue;

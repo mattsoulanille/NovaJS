@@ -7,7 +7,7 @@ import { PlanetDataComponent } from '../nova_plugin/travel/index.js';
 import { AnimationGraphicComponent } from './animation_graphic_plugin.js';
 import {
     nextStellarFrame, StellarAnimationPlugin, StellarAnimationState,
-    stellarFrameMs, stepStellarAnimation,
+    stellarFrameMs, stellarPhase, stepStellarAnimation,
 } from './stellar_animation_plugin.js';
 
 function planet(overrides: Partial<PlanetData> = {}): PlanetData {
@@ -161,5 +161,20 @@ describe('an animated stellar', () => {
                     expect(await shown(data, frames)).toEqual(new Set([0]));
                 }
             });
+    });
+});
+
+describe('a stellar drawn from a 3D model', () => {
+    it('is between two frames that play in order, else on one of them', () => {
+        const state = { frame: 5, shownAt: 0, lastOther: 5 };
+        const data = {
+            animationDelay: 29, firstFrameBias: 1,
+            firstFrameBetween: false, randomFrameOrder: false,
+        };
+        expect(stellarPhase(state, data, 6, 0)).toBeCloseTo(5 / 6, 9);
+        expect(stellarPhase(state, data, 6, 500)).toBeCloseTo(5.5 / 6, 9);
+        expect(stellarPhase(state, data, 6, 1000)).toBe(0);
+        expect(stellarPhase(state, { ...data, randomFrameOrder: true }, 6, 500))
+            .toBeCloseTo(5 / 6, 9);
     });
 });

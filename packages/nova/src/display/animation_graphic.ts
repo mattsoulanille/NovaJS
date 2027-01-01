@@ -6,6 +6,9 @@ import { DisplayAssetDataInterface } from "../client/gamedata/display_asset_data
 import { SpriteSheetSprite } from "./sprite_sheet_sprite.js";
 import { ShipMotionDisplayState } from "./ship_motion_display.js";
 import { SmoothRotationLink } from "./smooth_rotation_link.js";
+import { ModelGraphic } from "./models/model_graphic.js";
+import type { ModelLibrary, ModelSource } from "./models/model_library.js";
+import type { ClipPosition } from "./models/model_pose.js";
 import { graphicOfContainer } from "./ship_glow_order.js";
 
 /**
@@ -178,6 +181,7 @@ export class AnimationGraphic {
                 displayAssets: this.displayAssets
             });
 
+            sprite.layerName = imageName;
             this.sprites.set(imageName, sprite);
             if (splitAdd && image.blendMode === PIXI.BLEND_MODES.ADD) {
                 this.addContainer!.addChild(sprite.pixiSprite);
@@ -256,6 +260,7 @@ export class AnimationGraphic {
         this.lastWeaponFired = undefined;
         this.weaponFireSeen = false;
         this.motionDisplay = undefined;
+        this.clipPosition = undefined;
         this.rotation = 0;
     }
 
@@ -364,6 +369,32 @@ export class AnimationGraphic {
         this.rotation = this.wrappedRotation;
     }
 
+    /** The 3D model drawn in place of the sheets, if there is one
+     * (display/models). ModelDrawSystem draws it. */
+    model?: ModelGraphic;
+
+    /** How far through its animation the entity is, for its model to move
+     * smoothly: the systems that step the sheet through its frames or sets
+     * say so here. */
+    clipPosition?: ClipPosition;
+
+    /**
+     * Draws this from a 3D model instead of its sheets, or from its sheets
+     * again if `source` is undefined. Set whenever the graphic is handed to
+     * an entity, once built.
+     * @param allLit see {@link ModelGraphic}.
+     */
+    setModel(library: ModelLibrary | undefined,
+        source: ModelSource | undefined, allLit: boolean) {
+        if (source === this.model?.source) {
+            return;
+        }
+        this.model?.hide();
+        this.model = library && source && this.sprites.has('baseImage')
+            ? new ModelGraphic(library, source, this.sprites, allLit)
+            : undefined;
+    }
+
     get rotation() {
         return this.wrappedRotation;
     }
@@ -381,6 +412,7 @@ export class AnimationGraphic {
 
     set progress(progress: number) {
         progress = Math.min(1, Math.max(0, progress));
+        this.clipPosition = { clip: 'loop', phase: progress };
         for (const sprite of this.sprites.values()) {
             sprite.rotation = 0;
             sprite.frame = Math.min(sprite.frames - 1,

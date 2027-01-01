@@ -18,6 +18,7 @@ import { OopsData } from "novadatainterface/oops_data";
 import { NebulaData } from "novadatainterface/nebula_data";
 import { DialogData } from "novadatainterface/dialog_data";
 import { TitleScreenData } from "novadatainterface/title_screen_data";
+import { ModelData, ModelFileData } from "novadatainterface/model_data";
 import { MissionData } from "novadatainterface/mission_data";
 import { PersData } from "novadatainterface/pers_data";
 import { CronData } from "novadatainterface/cron_data";
@@ -125,6 +126,8 @@ class GameDataAggregator implements GameDataInterface {
             Nebula: this.makeAggregator<NebulaData>(NovaDataType.Nebula),
             Dialog: this.makeAggregator<DialogData>(NovaDataType.Dialog),
             TitleScreen: this.makeAggregator<TitleScreenData>(NovaDataType.TitleScreen),
+            Model: this.makeAggregator<ModelData>(NovaDataType.Model),
+            ModelFile: this.makeAggregator<ModelFileData>(NovaDataType.ModelFile),
         };
 
         this.ids = this.getAllIDs();

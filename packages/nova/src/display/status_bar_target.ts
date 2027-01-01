@@ -108,6 +108,7 @@ export class TargetPane {
         name: string,
         visible: boolean,
         texture: PIXI.Texture,
+        coveredBy: object | undefined,
         rotationQ: number,
         tint: PIXI.ColorSource,
         alpha: number,
@@ -289,6 +290,7 @@ export class TargetPane {
                 if (prev.name !== layerName
                     || prev.visible !== ps.visible
                     || prev.texture !== ps.texture
+                    || prev.coveredBy !== sprite.coveredBy
                     || prev.rotationQ !== rotQ
                     || prev.tint !== ps.tint) {
                     dirty = true;
@@ -322,6 +324,7 @@ export class TargetPane {
                 name: layerName,
                 visible: ps.visible,
                 texture: ps.texture,
+                coveredBy: sprite.coveredBy,
                 rotationQ: Math.round(ps.rotation * 1000),
                 tint: ps.tint,
                 alpha: ps.alpha,

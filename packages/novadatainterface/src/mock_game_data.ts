@@ -1,3 +1,4 @@
+import { getDefaultModelData } from "./model_data.js";
 import { getDefaultAsteroidData } from "./asteroid_data.js";
 import { getDefaultCicnData } from "./cicn_data.js";
 import { getDefaultExplosionData } from "./explosion_data.js";
@@ -103,6 +104,8 @@ export class MockGameData implements GameDataInterface {
         Nebula: new MockGettable(getDefaultNebulaData()),
         Dialog: new MockGettable(getDefaultDialogData()),
         TitleScreen: new MockGettable(getDefaultTitleScreenData()),
+        Model: new MockGettable(getDefaultModelData()),
+        ModelFile: new MockGettable(new Uint8Array(0).buffer),
     };
     get ids(): Promise<NovaIDs> {
         const ids: NovaIDs = {} as NovaIDs;
