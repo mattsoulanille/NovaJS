@@ -442,7 +442,9 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   and `mine` have a plug-in of their own, written as they start (`scripts/lib/more_data.mjs`):
   the made-up data has no rock that holds something, no scoop and no cargo on a raider.
   `models` has 3D models as well (`scripts/lib/model_data.mjs`), and compares what each
-  ship is drawn from: its pose, its speed and its glow.
+  ship is drawn from, at the same tick on each engine: its place, its speed, its pose
+  and its glow. `ENGINES='ts,rust!stale@velocity,rust!stale@disabled'` shows that it
+  notices an old velocity or a forgotten disabled state, which no checkpoint does.
 * Headless: `scripts/rust_party_browser.mjs`: three and four players in one room on mixed
   engines (`ROOMS='ts,ts,ts;rust!trap,both,ts'`, the first room to compare with), every
   checkpoint of each two compared and the times that each took the room anew.

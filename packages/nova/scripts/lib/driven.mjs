@@ -305,19 +305,46 @@ const CORES = real => `
         } };
     }`;
 
+/** What the engine's frames are decoded by, with a fault that no checkpoint knows
+ * of: 'velocity' is what a ship had one message earlier, 'disabled' is left out of
+ * what is told anew. */
+const DECODER = real => `
+    export * from '${real}';
+    import { FrameDecoder as Real } from '${real}';
+    export class FrameDecoder extends Real {
+        had = new Map();
+        record(added, changed) {
+            const before = added.length;
+            super.record(added, changed);
+            const isNew = added.length > before, [uuid, told] = (isNew ? added : changed).at(-1);
+            const list = isNew ? told.components : told.changed;
+            if (self.drivenPlan.stale === 'disabled') {
+                if (isNew) { told.components = list.filter(([name]) => name !== 'DisabledComponent'); }
+                return;
+            }
+            const movement = list.find(([name]) => name === 'MovementState')?.[1];
+            if (movement) {
+                const { velocity } = movement;
+                movement.velocity = this.had.get(uuid) ?? velocity;
+                this.had.set(uuid, velocity);
+            }
+        }
+    }`;
+
 /** The build's simulation worker, driven as `plan` says: `grid` (0: as the
  * build's), `first`, `refuse` ({ how: 'no' | 'trap', on?: an input's kind, system?, nth?,
  * after?: ticks after it, tick?: or this very tick, call?: or the nth call of
- * that export of the wasm, says?: in these words }). */
+ * that export of the wasm, says?: in these words }), `stale` ('velocity' or
+ * 'disabled': see DECODER). */
 export async function drivenWorker(plan) {
-    const wrapped = new Map([['simulation_bridge_host.js', HOST], ['engine_cores.js', CORES]]);
+    const wrapped = new Map([['simulation_bridge_host.js', HOST], ['engine_cores.js', CORES], ...plan.stale ? [['frame_decoder.js', DECODER]] : []]);
     const built = await esbuild.build({
         entryPoints: [path.join(NOVA, 'dist/src/communication/simulation_bridge_browser_worker_entry.js')],
         bundle: true, minify: true, keepNames: true, write: false, logLevel: 'error', format: 'esm', platform: 'browser',
         define: { 'process.env.NODE_ENV': '"production"' },
         plugins: [{ name: 'driven', setup(build) {
-            build.onLoad({ filter: /[\\/](simulation_bridge_host|engine_cores)\.js$/ }, args => {
-                if (args.suffix === '?real') { return undefined; }
+            build.onLoad({ filter: /[\\/](simulation_bridge_host|engine_cores|frame_decoder)\.js$/ }, args => {
+                if (args.suffix === '?real' || !wrapped.has(path.basename(args.path))) { return undefined; }
                 return { contents: wrapped.get(path.basename(args.path))(`./${path.basename(args.path)}?real`),
                     resolveDir: path.dirname(args.path), loader: 'js' };
             });
@@ -496,6 +523,15 @@ function prepare(player) {
         }
         return -1;
     };
+    /** Whether the display leaves the ships where the last frame of the simulation
+     * has them, and does not move and turn them on by the page's clock. */
+    window.holdDisplay = on => {
+        const [, limit] = [...window.displayWorld.resources].find(([{ name }]) => name === 'MovementTimeLimit');
+        delete limit.enabled;
+        // (The page's pump sets it again for each picture.)
+        if (on) { Object.defineProperty(limit, 'enabled', { get: () => false, set() { }, configurable: true }); }
+        else { limit.enabled = true; }
+    };
     // A page in the background: it says so and gets no frame.
     let hidden = false;
     const held = [], frame = window.requestAnimationFrame.bind(window);
@@ -612,6 +648,29 @@ export async function drivenSession(browser, server, { engine, worker, query = '
             await wait(150);
             // (The page takes a while over a ship that has landed.)
             await page.waitForFunction(() => window.novaClientState().kind !== 'landing', { timeout: 20000, polling: 50 });
+        },
+        /** What `read` gives in the page at the last tick of the next slot, of the
+         * ships as the simulation has them on that tick. */
+        async exactly(read) {
+            await page.evaluate(() => window.holdDisplay(true));
+            // (All that move are told of once more in it.)
+            await session.slot();
+            await session.settle();
+            // (What fades by the page's clock comes to its end first. Not by a fixed
+            // wait: the server's clock goes on meanwhile.)
+            const tick = (session.at + 1) * GRID - 1;
+            const [at, what] = await page.evaluate(`(async () => {
+                let now, was, alike = 0;
+                for (const until = Date.now() + 3000; alike < 5 && Date.now() < until; was = now) {
+                    await new Promise(requestAnimationFrame);
+                    now = JSON.stringify([window.simTick(), (${read})()]);
+                    alike = now === was ? alike + 1 : 0;
+                }
+                return JSON.parse(now);
+            })()`);
+            if (at !== tick) { throw new Error(`read at tick ${at}, not at ${tick}`); }
+            await page.evaluate(() => window.holdDisplay(false));
+            return { tick, what };
         },
         /** Until the page has asked for `kind`, which it may take a while over;
          * for when the worker waits for it. */

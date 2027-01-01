@@ -18,7 +18,9 @@
  * engine's words> are those of a no; more of them between | are for one engine
  * each, in their order (rust1, rust2 and so on). both!faulty has the engine of
  * FAULTY=<file> (rust_faulty_engine.mjs) and has to find by itself that it
- * differs.
+ * differs. rust!stale@velocity and rust!stale@disabled (for `models`) have a fault
+ * in what the display is told, which no checkpoint knows of: what the ships are
+ * drawn from has to differ.
  *
  * EXPORT=<file> saves the first engine's pilot at the end as a file, by the
  * title's Open Pilot. PILOT=<such a file> has all of them import it there and
@@ -145,7 +147,7 @@ function drawnFrom() {
         const hull = graphic.model?.hull?.picture;
         return [{
             uuid, ship: c.get('Ship').id, mine: c.get('ControlledBy')?.peerId === window.communicator.uuid, disabled, free,
-            speed: round(speed), top: physics?.maxVelocity, accelerating: at.accelerating, heading: round(at.rotation.angle),
+            at: [round(at.position.x), round(at.position.y)], speed: round(speed), going: round(at.velocity.x || at.velocity.y ? Math.atan2(at.velocity.y, at.velocity.x) : 0), top: physics?.maxVelocity, accelerating: at.accelerating, heading: round(at.rotation.angle),
             glow: round(graphic.motionDisplay?.glow.level ?? 0),
             worth: round(Math.max(Math.min(1, Math.max(0, at.accelerating)), free && !disabled ? Math.min(1, speed / physics.maxVelocity) : 0)),
             model: !!hull && graphic.sprites.get('baseImage').coveredBy !== undefined, pose: hull && { ...hull.pose, heading: round(hull.pose.heading) },
@@ -153,11 +155,11 @@ function drawnFrom() {
     }).sort((a, b) => a.uuid < b.uuid ? -1 : 1);
 }
 
-/** Whether two sessions draw the same: how they turn, glow and go, but for what
- * the page's own clock makes of it between two ticks. */
-function alike(a, b, much = 0.15) {
+/** Whether two sessions draw the same: where they are and how they turn and go to
+ * a thousandth, and how they glow. */
+function alike(a, b, much = 1e-3) {
     return typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < much
-        : a && b && typeof a === 'object' ? Object.keys({ ...a, ...b }).every(key => alike(a[key], b[key], key === 'speed' ? 5 : much)) : a === b;
+        : a && b && typeof a === 'object' ? Object.keys({ ...a, ...b }).every(key => alike(a[key], b[key], much)) : a === b;
 }
 
 /** Everything of these is on slots (GRID ticks each) of the room's own clock. */
@@ -525,10 +527,9 @@ const SCENARIOS = {
     models: { seed: 71001, more: makeModelData, size: { width: 640, height: 480 }, query: '&system=nova:130&ship=nova:131', async play(s, shot) {
         const { page } = s, seen = s.seen = {};
         const look = async at => {
-            await s.settle();
-            const ships = seen[at] = await page.evaluate(drawnFrom);
-            // (A glow takes 0.4 seconds over its whole range.)
-            const wrong = ships.filter(x => x.ship !== 'nova:128' && x.ship !== 'nova:130' && !(x.free && x.model && Math.abs(x.glow - x.worth) < 0.2));
+            const { tick, what: ships } = await s.exactly(drawnFrom);
+            seen[at] = { tick, ships };
+            const wrong = ships.filter(x => x.ship !== 'nova:128' && x.ship !== 'nova:130' && !(x.free && x.model && Math.abs(x.glow - x.worth) < 1e-3));
             check(ships.length > 0 && wrong.length === 0, `${s.name}: ${at}: each of ${ships.length} ships is drawn from its model, its glow by its speed${
                 wrong.length ? `: ${JSON.stringify(wrong)}` : ''}`);
             // (A look takes long, and the drawing by software all along.)
@@ -547,7 +548,7 @@ const SCENARIOS = {
         await s.slot();
         await look('disabled');
         await shot('disabled');
-        check(seen.disabled.some(x => x.disabled && x.glow === 0 && x.worth === 0), `${s.name}: a disabled one is dark`);
+        check(seen.disabled.ships.some(x => x.disabled && x.glow === 0 && x.worth === 0), `${s.name}: a disabled one is dark`);
         // All of the room once more, as one who comes late gets it.
         await s.resync();
         await look('anew');
@@ -557,7 +558,8 @@ const SCENARIOS = {
         await s.hold(['ArrowDown'], 2);
         await s.slot();
         const stopped = await look('stopped');
-        check(still?.glow === 0 && cruise?.glow > 0.9 && !cruise.accelerating && stopped?.glow === 0,
+        // (A velocity that is late is the fault then, and is found in the comparison.)
+        check(s.stale === 'velocity' || still?.glow === 0 && cruise?.glow > 0.9 && !cruise.accelerating && stopped?.glow === 0,
             `${s.name}: its own is dark at rest, lit while it cruises and dark again`);
         await jump(s, shot, 'nova:128');
         await s.slot(3);
@@ -852,7 +854,8 @@ const SCENARIOS = {
 /** 'both!trap@nova:128/addEntity.2+1' or 'rust!trap@nova:129/load_room' as the
  * plan of the worker, and the engine's name. */
 function planned(name, says) {
-    const [, engine, how, at] = /^([a-z]+)\d?(?:!(no|trap|faulty)(?:@(.*))?)?$/.exec(name);
+    const [, engine, how, at] = /^([a-z]+)\d?(?:!(no|trap|faulty|stale)(?:@(.*))?)?$/.exec(name);
+    if (how === 'stale') { return { engine, stale: at ?? 'velocity' }; }
     if (how === 'faulty') { return { engine, faulty: true }; }
     const [, system, tick, on, nth, after] =
         /^(?:(nova:\d+|game)\/)?(?:(\d+)|([a-zA-Z_]+)(?:\.(\d+))?(?:\+(\d+))?)$/.exec(at ?? '') ?? [];
@@ -865,11 +868,11 @@ function planned(name, says) {
 
 async function play(name, port, says) {
     const scenario = SCENARIOS[NAME];
-    const { engine, refuse, mark, faulty } = planned(name, says);
+    const { engine, refuse, mark, faulty, stale } = planned(name, says);
     const server = await drivenServer(work, port, Number(process.env.SEED ?? scenario.seed), { data: scenario.more ? await moreData(scenario.more) : process.env.DATA, speedGrid: scenario.speedGrid });
     const proxy = scenario.proxy && await delayProxy({ target: port, rttMs: 60 });
     const s = await drivenSession(browser, server, { engine, query: scenario.query, port: proxy?.port,
-        answers: faulty ? engineAnswers(process.env.FAULTY) : {}, worker: await drivenWorker({ refuse, parts: !!process.env.PARTS, ...(scenario.first ? { first: scenario.first } : {}), ...(scenario.grid === 0 ? { grid: 0 } : {}) }) });
+        answers: faulty ? engineAnswers(process.env.FAULTY) : {}, worker: await drivenWorker({ refuse, stale, parts: !!process.env.PARTS, ...(scenario.first ? { first: scenario.first } : {}), ...(scenario.grid === 0 ? { grid: 0 } : {}) }) });
     // (A slot of its own: it takes long.)
     const shot = async at => {
         if (OUT) { await s.page.screenshot({ path: path.join(OUT, `${NAME}_${name.replace('/', '-')}_${at}.png`) }); }
@@ -878,6 +881,7 @@ async function play(name, port, says) {
     // (Software draws it: a small one is done in time.)
     if (scenario.size) { await s.page.setViewport(scenario.size); }
     s.name = name;
+    s.stale = stale;
     s.mark = async at => {
         if (at === mark) { await s.page.evaluate(() => window.refuseNow()); }
     };
@@ -908,7 +912,7 @@ async function play(name, port, says) {
         saved[key.replace(mine, 'novajs:save')] = saved[key];
         delete saved[key];
     }
-    const result = { name, refuse: refuse ?? faulty, error, status, saved, seen: s.seen, told: await s.told(), said: await words(s.page), workers: await s.page.evaluate(() => window.simulationWorkers),
+    const result = { name, refuse: refuse ?? faulty, stale, error, status, saved, seen: s.seen, told: await s.told(), said: await words(s.page), workers: await s.page.evaluate(() => window.simulationWorkers),
         frames: await s.page.evaluate(() => window.frames_),
         errors: s.page.errors, complaints: s.complaints, log: server.log(), incidents: incidents(server) };
     if (process.env.EXPORT && port === PORT) {
@@ -934,7 +938,7 @@ for (const r of results) {
     const gated = r.told.reduce((sum, m) => sum + (m.gated ?? 0), 0);
     check(!r.told.some(m => m.retimed), `${r.name}: the server moved no input to a later tick (else this computer was too busy)`);
     if (gated > 0) { console.log(`${r.name}: waited ${gated} ms for the script`); }
-    const plays = { ts: undefined, rust: 'Rust engine', both: 'Rust engine, compared with the standard one' }[r.name.replace(/\d$/, '')];
+    const plays = { ts: undefined, rust: 'Rust engine', both: 'Rust engine, compared with the standard one' }[r.name.replace(/\d?(!stale.*)?$/, '')];
     if (r.refuse) {
         const cost = hitch(r);
         // (Nothing has to be made again of a room that was not there yet.)
@@ -956,11 +960,16 @@ for (const r of results) {
 }
 for (const r of SCENARIOS[NAME].grid === 0 ? [] : results.slice(1)) {
     for (const [ok, what] of compare(results[0], r)) { check(ok, `${r.name}: ${what}`); }
-    for (const [at, ships] of Object.entries(results[0].seen ?? {})) {
-        const other = r.seen?.[at], unlike = ships.find((x, i) => !alike(x, other?.[i]));
-        check(!unlike && other?.length === ships.length, `${r.name}: ${at}: the ${ships.length} ships are drawn from the same${
-            unlike ? `: ${JSON.stringify(unlike)} and ${JSON.stringify(other?.find(x => x.uuid === unlike.uuid))}` : ''}`);
+    const unlike = [];
+    for (const [at, { tick, ships }] of Object.entries(results[0].seen ?? {})) {
+        const other = r.seen?.[at], one = ships.find((x, i) => !alike(x, other?.ships[i]));
+        const same = !one && other?.tick === tick && other.ships.length === ships.length;
+        const what = `${at}: the ${ships.length} ships are drawn from the same at tick ${tick}${same ? ''
+            : `: ${other?.tick}: ${JSON.stringify(one)} and ${JSON.stringify(other?.ships.find(x => x.uuid === one?.uuid))}`}`;
+        if (!same) { unlike.push(what); }
+        if (!r.stale) { check(same, `${r.name}: ${what}`); }
     }
+    if (r.stale) { check(unlike.length > 0, `${r.name}: the fault is found: ${unlike.join('; ')}`); }
 }
 console.log(failures.length ? `${failures.length} FAILED` : 'ALL PASSED');
 process.exit(failures.length ? 1 : 0);
