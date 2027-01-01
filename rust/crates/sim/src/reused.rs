@@ -49,6 +49,12 @@ impl Row for Vec<(String, f64)> {
 }
 impl Row for crate::digest::WeaponStateStatic {
     fn gone() -> Self { Self { ammo_outfits: Some(vec![GONE.into()]), ..Default::default() } }
+    /// (`outfits::bring` adds thousands at once, and all alike but for the rounds: those come first, and no number is printed in full.)
+    fn key(&self) -> String {
+        let Self { reach, sub_reach, suicide_reach, turreted, ammo_outfits, ammo, missing, fire_group } = self;
+        let bits = [reach, sub_reach, suicide_reach].map(|r| r.map(f64::to_bits));
+        format!("{ammo:?}{ammo_outfits:?}{bits:x?}{turreted:?}{missing:?}{fire_group:?}")
+    }
 }
 impl Row for crate::systems::missions::state::MissionDef {
     fn gone() -> Self { Self { accepted_at: GONE.into(), ..Default::default() } }
@@ -251,6 +257,14 @@ impl Marks {
         MET.with(|m| *m.borrow_mut() = Some(std::mem::take(self)));
         write!(Nowhere, "{:?}", what).expect("nowhere takes everything");
         *self = MET.with(|m| m.borrow_mut().take()).expect("just put there");
+    }
+    /// Adds `n`.
+    pub fn note<N: Number>(&mut self, n: N) {
+        let l = &mut self.0[N::TABLE];
+        if l.len() <= n.at() {
+            l.resize(n.at() + 1, false);
+        }
+        l[n.at()] = true;
     }
     pub fn has<N: Number>(&self, n: N) -> bool {
         self.0[N::TABLE].get(n.at()) == Some(&true)

@@ -98,10 +98,11 @@ pub struct BoardData {
 /// What a përs gives of an oütf: the game files hold it as 16 bits.
 const MAX_GRANT: f64 = 32_767.0;
 
-/// The `grant` that `whose` Booty says.
+/// The `grant` that `whose` Booty says. (It is of the data's own oütfs; what a wëap makes of itself no përs gives, and nothing here `outfits::bring`s it.)
 pub(crate) fn grant(whose: &str, g: &Value, data: &Data) -> Result<Grant, String> {
     let outfits = g["outfits"].as_array().ok_or("grant.outfits")?.iter()
         .filter_map(|v| v.as_str().ok_or("grant.outfits".to_string()).and_then(|o| data.named_outfit(whose, o)).transpose())
+        .map(|o| o.and_then(|o| if data.is_made(o) { Err(crate::tables::lacking(whose, "oütf", &data.outfits[o as usize].id)) } else { Ok(o) }))
         .collect::<Result<_, _>>()?;
     Ok(Grant { outfits, count: crate::intake::count(g["count"].as_f64().ok_or("grant.count")?, MAX_GRANT, "of an oütf in a përs' grant")?,
         chance: g["chance"].as_f64().ok_or("grant.chance")? })

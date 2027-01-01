@@ -42,8 +42,11 @@ const CASES = {
     ship: s => { s.ship = 'gone:128'; },
     system: s => { s.system = 'gone:128'; },
     outfit: s => { s.outfits.push(['gone:128', 1]); },
-    // (An oütf that a wëap makes of itself. The wëap is here, but no shïp has it built in any more: a plug-in had changed a shïp.)
+    // (An oütf that a wëap makes of itself. The wëap is here, but no shïp has it built in any more: a plug-in had changed a shïp, or the pilot came out of a file of the original.
+    // A launcher then, with such rounds alone, and some of them beside those of the data.)
     outfit_built_in: s => { s.outfits.push(['nova:128:builtInWeapon', 1]); },
+    outfit_built_in_rounds: s => { s.outfits.push(['nova:129', 1], ['nova:129:builtInAmmo', 2]); },
+    outfit_built_in_all: s => { s.outfits.push(['nova:129:builtInAmmo', 1], ['nova:129:builtInWeapon', 2], ['nova:130', 1]); },
     legal_record: s => { s.legalRecords.push(['gone:128', -50], ['nova:129', 7]); },
     // (A save from before the records were per system: the client gives each system what the old one says of its gövt.)
     govt_records: s => { s.govtRecords = [['gone:128', -50], ['nova:128', -9]]; },
@@ -64,6 +67,8 @@ const CASES = {
     escort_outfit: (s, hired) => { part(hired, 'OutfitsStateComponent')[1].push(['gone:128', { count: 1 }]); },
     escort_outfit_and_weapon: (s, hired) => { CASES.escort_outfit(s, hired); CASES.escort_weapon(s, hired); },
     escort_outfit_built_in: (s, hired) => { part(hired, 'OutfitsStateComponent')[1].push(['nova:128:builtInWeapon', { count: 1 }]); },
+    // (As every save has it from before the rounds of a wëap went to the oütf of whose rounds it fires: 4abcb0d05.)
+    escort_outfit_built_in_rounds: (s, hired) => { part(hired, 'OutfitsStateComponent')[1].push(['nova:129:builtInWeapon', { count: 1 }], ['nova:129:builtInAmmo', { count: 3 }]); },
     escort_weapon: (s, hired) => { const w = part(hired, 'WeaponsStateComponent')[1]; w.push(['gone:128', { ...structuredClone(w[0][1]), firing: true }]); },
     // (The wëap is there, but it was another then. Or the client is older, and did not write this yet.)
     escort_weapon_changed: (s, hired) => { Object.assign(part(hired, 'WeaponsStateComponent')[1][0][1], { reach: 777.5, subReach: 900, suicideReach: 40, turreted: true, fireGroup: 'secondary', ammoOutfits: ['gone:128'] }); },
@@ -86,12 +91,12 @@ const CASES = {
  * What becomes of it. `sent`: the ids that reach the room; `held`: what the client does with the rest, and `names`: what it tells the player is missing; `ships`: how many ships it sends;
  * `anew`: not a word is said, and each escort has the wëaps that its oütfs give it here (#511, withoutStaleEscortWeapons); `rust`: why the engine alone refuses the ship (elsewhere it plays as TS does).
  */
-const UNINSTALLED = 'first refused: This saved game needs content that is not installed', OUTFIT = "carries an outfit that isn't in this game's data";
+const UNINSTALLED = 'first refused: This saved game needs content that is not installed';
 const ESCORTS_OUTFIT = { held: UNINSTALLED, names: "(escort's outfit gone:128)", anew: true };
 const EXPECTED = {
     nothing: {}, ship: { held: UNINSTALLED, names: '(ship gone:128)' }, system: {}, outfit: { held: UNINSTALLED, names: '(outfit gone:128)' },
-    // (TS makes such an oütf of its wëap whenever it is asked for one, and the client lets it pass. The engine has those only that a shïp of the data names: NO_PANIC.md.)
-    outfit_built_in: { rust: OUTFIT }, escort_outfit_built_in: { rust: OUTFIT }, legal_record: { sent: ['gone:128'] }, govt_records: {}, rank: { sent: ['gone:128'] }, junk: { sent: ['junk:gone:128'] },
+    // (TS makes such an oütf of its wëap whenever it is asked for one, and so does the engine: `add_made_outfits`.)
+    outfit_built_in: {}, outfit_built_in_rounds: {}, outfit_built_in_all: {}, escort_outfit_built_in: {}, escort_outfit_built_in_rounds: {}, legal_record: { sent: ['gone:128'] }, govt_records: {}, rank: { sent: ['gone:128'] }, junk: { sent: ['junk:gone:128'] },
     mission_cargo: { sent: ['mission:gone:128'] }, mission: { sent: ['gone:128', 'gone:129', 'gone:130', 'gone:131'] }, mission_ships: { sent: ['gone:132', 'gone:133'] }, abort_ships: { sent: [] }, cron: { sent: ['gone:128'] },
     dominated: { sent: ['gone:128'] }, reinforcement_calls: { sent: ['gone:128'] }, stored_ship: { sent: ['gone:128', 'gone:129', 'gone:131', 'junk:gone:130'] }, notice: { sent: ['gone:128'] }, stellar_string: { sent: ['gone:128'] },
     hire: { sent: ['junk:gone:128'], held: UNINSTALLED, names: '(hired escort gone:128)' }, escort_ship: { held: UNINSTALLED, names: '(escort gone:128)', ships: 2 },

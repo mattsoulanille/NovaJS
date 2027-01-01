@@ -140,7 +140,7 @@ into every field of a save that can have one, opens it by the client's own code 
 | the pilot's shïp, oütfs, hired shïps | refuses to open, and says what is missing; "Load Anyway" leaves them out | never sees them |
 | an escort's shïp | the same (#511); "Load Anyway" lets the escort go, with the fighters it has out | never sees it |
 | an escort's oütf, or the oütf of its rounds (`ammoStock`) | the same (#511); "Load Anyway" takes it off the escort, whose wëaps are then made anew from what it has left | never sees it |
-| **an oütf that a wëap makes of itself** (`<wëap>:builtInWeapon`, `:builtInAmmo`), the pilot's or an escort's, whose wëap is there while no shïp of the data names the oütf | lets it pass: TS makes such an oütf whenever it is asked for one | **refused**, though TS plays it soundly: the tables that the engine gets have only those that a shïp names (`game_tables.ts`). See below |
+| an oütf that a wëap makes of itself (`<wëap>:builtInWeapon`, `:builtInAmmo`), the pilot's or an escort's, whose wëap is there while no shïp of the data names the oütf | lets it pass: TS makes such an oütf whenever it is asked for one | played as in TS: the engine makes these itself as it reads the tables (`GameTables::made_from`; scene `built_in_outfits`). See below |
 | the system; an escort's jump | puts the pilot elsewhere; ends the jump | never sees them |
 | ships of a mission whose düde is gone | sends none; the mission goes on | played as in TS |
 | junk, missions and their cargo, cröns, dominated stellars, calls for help, stored ships, notices, strings owed | sends them | played as in TS |
@@ -156,8 +156,17 @@ An id that nobody names any more is freed (`Data::lacking`).
 
 **Who can still bring an oütf that the data lack.** The refusal stands ("An escort carries an outfit that isn't in this game's data", the ids behind it in brackets; `tests/refused.rs` `what_the_data_lack`): TS flies such a ship without a shield, and it never moves. That is filed as a bug of the game and not copied.
 But since #511 no client sends one that the data really lack. Not from a save: every way into the game goes through `preparePlayerStart`. Not an older client, whose escort another pilot would then see, or a joiner get in a baseline: the server lets in only its own build (`version_handshake.ts` `shouldAdmitClient`, also none that names no build),
-and a room has one set of data (`rollback_relay.ts` `checkData`). What is left are the oütfs that a wëap makes of itself. A plug-in that had given a shïp a wëap to be built in, and is gone; or a save of an older build, whose parser gave some shïps such a magazine where they now get a real oütf: the client mends that for the pilot's own shïp and the stored ones
-(`save_built_in_ammo.ts`), and leaves the escorts' as they are. `missing_ids.mjs` has both (`outfit_built_in`, `escort_outfit_built_in`), and expects the refusal. The room is then TypeScript's, so nothing is lost but the engine.
+and a room has one set of data (`rollback_relay.ts` `checkData`). What is left are the oütfs that a wëap makes of itself, and those are played.
+
+**Who has an oütf that a wëap makes of itself, which no shïp of the data is sold with.** An escort hired or captured in a build from before the rounds of a wëap went to the oütf whose rounds it fires
+(4abcb0d05): the client mends that for the pilot's own shïp and the stored ones (`save_built_in_ammo.ts`), and leaves the escorts' as they are. A pilot imported from a file of the original that says more wëaps, or rounds, than the
+oütfs account for (`original_pilot_import.ts`). Whoever flew with a plug-in that has changed since. And who boards one of these. The tables name only what a shïp is sold with (`game_tables.ts`), and would grow by a tenth and more with all of them; so the
+engine puts the two of each wëap behind the data's own (`add_made_outfits`), without a word in the tables. What a wëap's state says of its rounds is made for every set of oütfs that feed it, before there is a room; the sets with one of these in it are made
+when somebody brings one (`outfits::bring`, `Data::mixed`), and stay until the room is gone, or go with the record if that is refused. Brought is also what a fighter of a bay says that it is (`ammoOutfit`): its carrier has it once it is back.
+What an escort was left with (`ammoStock`) is not: only a port loads by it, and sends the ship anew. A room holds `MAX_MIXED` such sets, of all its wëaps together, whoever they are of: who brings one oütf more is refused, by name; nobody else is.
+The number only grows, until the room is loaded anew: what somebody brought stays when they have left, so after many different supplies in one long room a ship can be refused though nobody there has such an oütf any more. That is accepted.
+So this refusal hangs on who was there before, and one engine may refuse what another plays that came later. Nobody has to agree on it: an engine that refuses what TypeScript plays gives the room over to TypeScript, and the server is TypeScript.
+`missing_ids.mjs` has five cases, `many_pilots.mjs --built-in` whole rooms.
 
 **Text that is no value.** Each input of a log is read by itself. One with half a surrogate pair or a number past every f64
 (`1e400`) falls alone; one nested deeper than 64 takes its record along, as the relay would. Of these only an infinite number crosses the

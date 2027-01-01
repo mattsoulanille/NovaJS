@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import v8 from 'node:v8';
+import { needsBridge } from './display.mjs';
 import { LetPass } from './plain_state.mjs';
 import { checksOf, pool, run } from './rerun.mjs';
 import { report } from './report_rooms.mjs';
@@ -34,6 +35,7 @@ if (DRAW) {
     SCENES.push(...more.splice(0, DRAW));
 }
 if (!SCENES.length) { console.error('usage: see the head of scene_baselines.mjs'); process.exit(2); }
+if (!NO_DISPLAY && !LOAD_ONLY) needsBridge(WASM, ' (--no-display leaves that out)');
 fs.mkdirSync(DIR, { recursive: true });
 const rows = [], problems = [], together = [], still = [], few = [], met = new Map();
 const letPass = new LetPass();

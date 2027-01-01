@@ -216,6 +216,150 @@ fn a_template_that_has_seen_a_rock() {
     assert!(asked.iter().all(|n| *n > 0), "{asked:?}");
 }
 
+/// A scene says of a ship that it is armed otherwise than its oütfs give (`oddCounts`): so it must be in one of its arrivals, and need not in the others.
+#[test]
+fn who_is_listed_as_oddly_armed() {
+    let g = fixture::good("drop_follower");
+    let told = |ts: &Value| {
+        let mut s = load_bundle(&g.bundle.to_string()).unwrap();
+        sim::derive_check::check(ts, &mut s.data).unwrap().differences
+    };
+    let mut ts = g.ts.clone();
+    ts["oddCounts"] = json!(["ann"]);
+    let said = told(&ts);
+    assert!(said.len() == 1 && said[0].starts_with("ann: oddCounts: "), "{said:?}");
+    // The first of her two has one more of a wëap; she comes back as she should be.
+    let first = ts["added"].as_array_mut().unwrap().iter_mut().find(|v| v["uuid"] == "ann").unwrap();
+    for half in ["derived", "provided"] {
+        first[half]["WeaponsStateComponent"][0][1]["count"] = json!(7);
+    }
+    fixture::comp(&mut first["entity"], "WeaponsStateComponent")[0][1]["count"] = json!(7);
+    assert_eq!(told(&ts), [""; 0]);
+    // (And nobody may be so without a word.)
+    ts["oddCounts"] = json!([]);
+    let said = told(&ts);
+    assert!(said.len() == 1 && said[0].contains("WeaponsStateComponent"), "{said:?}");
+}
+
+/// TypeScript says of an arrival that it is sent with other rounds than its oütfs give (`oddRounds`): so it must be, and nobody else may.
+#[test]
+fn who_is_said_to_have_other_rounds() {
+    let g = fixture::good("drop_follower");
+    let told = |said: bool, odd: bool| {
+        let mut ts = g.ts.clone();
+        let ann = ts["added"].as_array_mut().unwrap().iter_mut().find(|v| v["uuid"] == "ann").unwrap();
+        if said {
+            ann["oddRounds"] = json!(true);
+        }
+        if odd {
+            let other = |w: &mut Value| w[0][1]["ammoOutfits"] = json!(["nova:128"]);
+            for half in ["derived", "provided"] {
+                other(&mut ann[half]["WeaponsStateComponent"]);
+            }
+            other(fixture::comp(&mut ann["entity"], "WeaponsStateComponent"));
+        }
+        let mut s = load_bundle(&g.bundle.to_string()).unwrap();
+        sim::derive_check::check(&ts, &mut s.data).unwrap().differences
+    };
+    assert_eq!((told(false, false), told(true, true)), (vec![], vec![]));
+    for (said, odd, what) in [(false, true, "nova:128"), (true, false, "oddRounds")] {
+        let d = told(said, odd);
+        assert!(d.len() == 1 && d[0].contains("WeaponsStateComponent") && d[0].contains(what), "{d:?}");
+    }
+}
+
+/// Rounds that a wëap makes of itself count with those of the data for whoever fires them: where there are too many kinds who brings another is refused, by
+/// name, and everybody else comes in as ever. Those that could be made, and nobody has, are nothing to it.
+#[test]
+fn more_rounds_for_a_weapon_than_it_may_have() {
+    let g = fixture::good("drop_follower");
+    let brings = |of: usize, rounds: usize| {
+        let mut b = g.bundle.clone();
+        // (As many wëaps fire the rounds of the launcher.)
+        let all = b["gameData"]["Weapon"].as_object_mut().unwrap().iter_mut().filter(|(id, w)| *id != "nova:129" && w["type"] != "BayWeaponData");
+        let others: Vec<String> = all.take(of - 1).map(|(id, w)| { w["ammoType"] = json!(["weapon", "nova:129"]); id.clone() }).collect();
+        assert_eq!(others.len(), of - 1);
+        let mut s = load_bundle(&b.to_string()).unwrap();
+        let mut with = |some: &[String]| {
+            let mut entity = ann(&g);
+            fixture::comp(&mut entity, "OutfitsStateComponent").as_array_mut().unwrap().extend(some.iter().map(|id| json!([format!("{id}:builtInAmmo"), { "count": 1 }])));
+            arrival(&entity, &mut s.data).refused
+        };
+        let why = with(&others[..rounds]);
+        // (Whoever comes after is let in, with what is there or with nothing of the kind.)
+        assert_eq!((with(&[]), with(&others[..1])), (None, None));
+        why
+    };
+    // (One oütf of the data feeds it: twelve wëaps' sets of eight are 3072.)
+    assert_eq!(brings(12, 6), None);
+    let why = brings(12, 7).unwrap_or_default();
+    assert!(why.contains("8 outfits feed wëap nova:1") && why.contains("among 7 that weapons make"), "{why}");
+    assert_eq!(brings(8, 7), None);
+    // (No such wëap, no such oütf.)
+    let mut s = load_bundle(&g.bundle.to_string()).unwrap();
+    let mut entity = ann(&g);
+    fixture::comp(&mut entity, "OutfitsStateComponent").as_array_mut().unwrap().push(json!(["gone:129:builtInAmmo", { "count": 1 }]));
+    let why = arrival(&entity, &mut s.data).refused.unwrap_or_default();
+    assert!(why.contains("isn't in this game's data"), "{why}");
+}
+
+fn ann(g: &fixture::Good) -> Value {
+    g.ts["added"].as_array().unwrap().iter().find(|v| v["uuid"] == "ann").unwrap()["entity"].clone()
+}
+fn arrival(entity: &Value, data: &mut Data) -> sim::systems::player::arrival::Arrival {
+    sim::systems::player::arrival::Arrival::read("ann", entity, sim::systems::player::arrival::By::AddEntity, data)
+}
+
+/// What a wëap makes of itself is made ready when somebody brings it. If that one is refused, or the record, or the log, or what should take the place of a
+/// tick's records, nothing of it is left: who brings the same next finds what they would have found.
+#[test]
+fn who_is_refused_takes_along_what_they_brought() {
+    let g = fixture::good("drop_follower");
+    let with = |more: &[&str]| {
+        let mut e = ann(&g);
+        fixture::without(&mut e, "WeaponsStateComponent"); // (Its oütfs arm it, here.)
+        fixture::comp(&mut e, "OutfitsStateComponent").as_array_mut().unwrap().extend(more.iter().map(|id| json!([id, { "count": 2 }])));
+        e
+    };
+    let good = with(&["nova:129", "nova:129:builtInAmmo"]);
+    let add = |tick: u32, e: &Value| json!({"tick": tick, "peerId": "p-ann", "seq": tick, "inputs": [{"kind": "addEntity", "uuid": "ann", "entity": e}]});
+    let gift = json!({"kind": "refuseMission", "refused": {"missionId": "nova:128", "outfitsDelta": [["nova:129:builtInAmmo", 2], ["gone:128", 1]]}});
+    let new = || load_bundle(&g.bundle.to_string()).unwrap();
+    // What each of its wëaps says of its rounds.
+    let rounds = |data: &mut Data| {
+        let a = arrival(&good, data);
+        let w = a.ship.unwrap_or_else(|| panic!("{:?}", a.refused));
+        let slots = w.parts(&w.entities[0].c).unwrap().state_in(w.spill()).unwrap();
+        slots.iter().map(|s| (s.weapon, data.weapon_state_statics[s.statics].clone())).collect::<Vec<_>>()
+    };
+    let want = rounds(&mut new().data);
+    assert!(want.iter().any(|s| s.1.ammo_outfits.as_ref().is_some_and(|l| l.contains(&"nova:129:builtInAmmo".to_string()))), "{want:?}");
+    type Refused<'a> = &'a dyn Fn(&mut sim::scene::Scene);
+    let ways: [(&str, Refused); 5] = [
+        ("a ship", &|d| assert!(arrival(&with(&["nova:129", "nova:129:builtInAmmo", "gone:128"]), &mut d.data).refused.is_some())),
+        ("a ship after one that came in", &|d| {
+            assert_eq!(arrival(&with(&["nova:161:builtInAmmo"]), &mut d.data).refused, None);
+            assert!(arrival(&with(&["nova:129:builtInAmmo", "gone:128"]), &mut d.data).refused.is_some());
+        }),
+        ("a gift", &|d| {
+            let l = InputLog::from_json(&log(json!([{"tick": 1, "peerId": "p-ann", "seq": 0, "inputs": [gift]}]), 9), &mut d.data).unwrap();
+            assert_eq!(l.apply(&mut d.world, &d.data, 1).unwrap().len(), 1);
+        }),
+        ("a log", &|d| assert!(InputLog::from_json(&log(json!([add(1, &good), {"inputs": []}]), 9), &mut d.data).is_err())),
+        ("a tick", &|d| {
+            let mut l = InputLog::from_json(&log(json!([]), 9), &mut d.data).unwrap();
+            assert!(l.set_tick(&json!([add(1, &good), {"inputs": []}]).to_string(), 1, &mut d.data).is_err());
+        }),
+    ];
+    for (what, refuse) in ways {
+        let mut s = new();
+        refuse(&mut s);
+        // (Another's rows take the numbers that are free.)
+        assert_eq!(arrival(&with(&["nova:130:builtInAmmo", "nova:131:builtInAmmo"]), &mut s.data).refused, None);
+        assert_eq!(rounds(&mut s.data), want, "after {what}");
+    }
+}
+
 /// Something the engine does do, ahead of what it refuses: it must not be done.
 /// Submunitions of a wëap that no room takes: of more kinds than a shot counts (`SubCounts::MAX_SUB_KINDS`), or none.
 fn nine_kinds(bad: bool) -> Value {
@@ -615,7 +759,9 @@ fn what_nobody_flies_refuses_nothing() {
     for (ids, support, id, says) in [(&s.data.ship_ids, &s.data.hull_support, "nova:900", "turnRate"),
         (&s.data.ship_ids, &s.data.stock_support, "nova:901", "submunition chains"), (&s.data.ship_ids, &s.data.stock_support, "nova:902", "submunition chains"),
         (&s.data.ship_ids, &s.data.hull_support, "nova:903", "nova:999"), (&outfits, &s.data.outfit_support, "nova:900", "submunition chains"),
-        (&outfits, &s.data.outfit_support, "nova:901", "submunition chains"), (&outfits, &s.data.outfit_support, "nova:902", "at most 64")] {
+        (&outfits, &s.data.outfit_support, "nova:901", "submunition chains"),
+        // (What these two wëaps make of themselves. Nobody is refused who has none.)
+        (&outfits, &s.data.outfit_support, "nova:900:builtInWeapon", "submunition chains"), (&outfits, &s.data.outfit_support, "nova:901:builtInWeapon", "submunition chains"), (&outfits, &s.data.outfit_support, "nova:902", "at most 64")] {
         let w = why(ids, support, id).unwrap_or_else(|| panic!("{id}: supported"));
         assert!(w.contains(says), "{id}: {w}");
         bad += 1;

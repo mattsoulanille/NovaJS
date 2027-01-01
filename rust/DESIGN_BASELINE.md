@@ -200,7 +200,7 @@ record. (`DESIGN_DERIVE.md`, "Need / Today / Change", has it so for every bundle
 | Table of the bundle | Rows | What of a baseline asks for it |
 |---|---|---|
 | `gameData.Ship`, `.Weapon`, `.Govt`, `hulls.spriteSheets` | **all** the data have; the sheets of all shïps and wëaps | `Ship`, `ProjectileData`, `BeamData`, `SubCount`, `WeaponsState`, `Govt` by id; the target's hull; a wëap's submunitions; a bay's fighter; **a blast's or explosion's wëap or shïp by its name alone** |
-| `gameData.Outfit`, `weaponOrder`, `outfitOrder` | **all** in the list of ids, and those that a shïp's stock names and no list has (`<wëap>:builtInWeapon`, `:builtInAmmo`) | oütfs aboard; a person's gift; what a hull brings with it |
+| `gameData.Outfit`, `weaponOrder`, `outfitOrder` | **all** in the list of ids, and those that a shïp's stock names and no list has (`<wëap>:builtInWeapon`, `:builtInAmmo`; the others of these the engine makes itself) | oütfs aboard; a person's gift; what a hull brings with it |
 | `systems`, `law` (systems, ränks, jünk), `junk`, `otherIds` | **all** | routes, records of other systems, ränks, cargo of any kind |
 | `planets` | every spöb whose entity is in the baseline | `Planet`, `PlanetData`, a stellar's picture: they cross as `{id}` |
 | `encounters.asteroids` | the röids of the field, of each rock and of each box in the baseline (a box may be left of a röid that is none of the field's), and all their fragments, and theirs | `Asteroid`, `AsteroidData`, `Debris`: they cross as `{id}` or by the picture's owner |

@@ -271,6 +271,9 @@ fn effects_alone(v: &Value, what: &str, data: &mut Data) -> Result<Effects, Stri
         if let Some(why) = data.outfit_verdicts()[o as usize].as_ref().filter(|_| delta > 0.0) {
             return Err(format!("{}: {}", bad("outfitsDelta", r), why));
         }
+        if delta > 0.0 {
+            crate::systems::player::outfits::bring(data, o)?;
+        }
         e.outfits.push((o, delta));
     }
     for r in rows(v, "missionsEnded") {

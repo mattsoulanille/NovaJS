@@ -748,8 +748,8 @@ export async function makeBundle(scene, world, gameData, inputs = undefined, mis
             added, ...(alone ? { alone } : {}), missionShips: missionShips.map(({ want, ...s }) => s),
             // Parts of the reasons for which ships of the scene are rightly turned away (nova_sim derive).
             ...(scene.refusedShips ? { refusedShips: scene.refusedShips } : {}),
-            // Its records send `ammoOutfits` that their ships' oütfs do not give. (`oddCounts`: wëaps, which ships or `true`.)
-            ...(scene.oddRounds ? { oddRounds: true } : {}), ...(scene.made_with?.includes('--values') ? { oddCounts: true } : scene.oddCounts ? { oddCounts: scene.oddCounts } : {}),
+            // Its records send wëaps that their ships' oütfs do not give: which ships or `true`. (Of rounds so sent each of `added` says it: `oddRounds`.)
+            ...(scene.made_with?.includes('--values') ? { oddCounts: true } : scene.oddCounts ? { oddCounts: scene.oddCounts } : {}),
         } : undefined,
         system, instance, fixedDeltaMs,
         systemOrder: world.systemNames,

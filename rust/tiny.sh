@@ -34,7 +34,7 @@
 #               room (weapon_refusals.mjs, the normal build); the texts that the display is told of a joiner's room (display_texts.mjs, the normal build, which has the bridge; also of every
 #               joiner below), what one holds that follows a room which goes back and frees (display_follow.mjs), and each frame against TS's own encoder (bench/bridge/check.mjs); a late joiner around the tick in which a pilot moves over into a prize
 #               (small_room.mjs --moved, played by replay_rooms.mjs from its start and from each of TS's baselines, the normal build);
-#               late joiners at 3 ticks, drawn by the seed, of the six scenes of JOINED below and of four that the seed draws, each alone and all
+#               late joiners at 3 ticks, drawn by the seed, of the seven scenes of JOINED below and of four that the seed draws, each alone and all
 #               of a scene together (scene_baselines.mjs, the normal build); the same of three scenes that the seed draws, at each moment of flying.mjs that they have
 #               (a shot fired, split, about to hit, its firer gone ...); one engine and one display kept over many rooms, a display without a message for a while
 #               (kept_rooms.mjs, display_gap.mjs); rooms of several pilots, whose records also come one tick at a time, late and changed (many_check.mjs, tick_records.mjs); each wëap of the synthetic set, odd shapes, records and data files with random values (odd_data below); ships that lose their id to one that the room makes (take_ids.mjs, the scenes of TAKEN)
@@ -54,7 +54,7 @@ ALWAYS=('16241 ALL_FLAGS=1 40 900 --lists' '39401 ALL_FLAGS= 40 600 --tiny-lists
 export TAKEN='scenes/player_bays.json scenes/escort_carrier_dies.json scenes/player_exclusive.json scenes/pilot_derelicts.json'
 # (Stellars and guns, a fleet and a mission's ships, a person, a capture, a hulk, a jump in the first ticks, rocks.)
 export FRESH_ONES='mission_many_ships escort_carrier_dies person_saved capture_contest stellar_pd mission_jump_in pilot_derelicts beam_point'
-export JOINED='scenes/person_saved.json scenes/ids_come_round.json scenes/person_captured.json scenes/bay_unmounted.json scenes/least_speed.json scenes/missing_ids.json'
+export JOINED='scenes/person_saved.json scenes/ids_come_round.json scenes/person_captured.json scenes/bay_unmounted.json scenes/least_speed.json scenes/missing_ids.json scenes/built_in_outfits.json'
 JOBS=12 SEED=9400 TESTS=1 SCENES=1 SOAKS=1 HARNESS=1 DEBUG= NAMES=()
 export OUT="${TINY_OUT:-$RUST/out/tiny}" REF=
 while [ $# -gt 0 ]; do
@@ -224,7 +224,7 @@ kept_engine() { # An engine and a display kept over many rooms, against TS at ea
   local d="$OUT/kept" w="$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" s; rm -rf "$d"; mkdir -p "$d/rooms"
   { node ts_harness/crowded.mjs scenes/back_at_once.json 124 "$d/crowd.json" --seed "$SEED" && node ts_harness/random_room.mjs "$SEED" missions "$d/random.json" \
     && node ts_harness/ai_soak.mjs "$SEED" 1 60 420 "$d/soak" --only-scenes --dense --outfits --subs --beams --bays --player --missions --lists && cp "$d"/soak/*/scene.json "$d/dense.json"; } > "$d/ts" 2>&1 || { echo "kept_engine FAILED ($d/ts)"; return; }
-  for s in scenes/{back_at_once,names_again,bay_orphan,caps_rejoin}.json "$d"/{crowd,random,dense}.json; do
+  for s in scenes/{back_at_once,names_again,bay_orphan,caps_rejoin,built_in_outfits,built_in_refused_ship}.json "$d"/{crowd,random,dense}.json; do
     local r="$d/rooms/$(basename "$s" .json)"; mkdir -p "$r"
     { node ts_harness/record_inputs.mjs "$s" "$r/inputs.json" && node ts_harness/kept_ref.mjs "$s" "$r" --ticks 500; } >> "$d/ts" 2>&1 || { echo "kept_engine FAILED ($s, $d/ts)"; return; }
   done
@@ -293,7 +293,7 @@ export JOBS SEED
   [ -n "$HARNESS" ] && {
     for s in $FRESH_ONES; do echo "fresh $s"; done
     echo 'weapon_refusals'; echo moved_room; echo display_texts; echo first_run; echo kept_engine; echo odd_data
-    echo "many_pilots $((SEED + 900))"; echo "many_pilots $((SEED + 901)) --values"; echo "many_pilots $((SEED + 902)) --anything"; echo "many_pilots $((SEED + 903)) --anything --values"; echo "many_pilots $((SEED + 904)) --loops"; echo "many_pilots $((SEED + 905)) --session"
+    echo "many_pilots $((SEED + 900))"; echo "many_pilots $((SEED + 901)) --values"; echo "many_pilots $((SEED + 902)) --anything"; echo "many_pilots $((SEED + 903)) --anything --values"; echo "many_pilots $((SEED + 904)) --loops"; echo "many_pilots $((SEED + 905)) --session"; echo "many_pilots $((SEED + 906)) --built-in"
     echo 'harness session_rooms node ts_harness/session_rooms.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/session_rooms" --seed "$SEED" --ticks 200 --jobs 3'
     echo 'harness ids node ts_harness/take_ids.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/ids" --seed "$SEED" --no-baselines --jobs 2 $TAKEN'
     echo 'harness joiners node ts_harness/scene_baselines.mjs "$NORMAL/release/nova_sim" "$NORMAL/wasm32-unknown-unknown/release/sim_wasm.wasm" "$OUT/joiners" --seed "$SEED" --jobs 2 --draw 4 --joined 1 $JOINED'

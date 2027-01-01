@@ -415,6 +415,8 @@ pub struct Data {
     pub rules: crate::systems::travel::RoomRules,
     /// Distinct static WeaponState fields (`WeaponSlot::statics`): `GameTables::weapon_state_statics`, then the room's.
     pub weapon_state_statics: Table<StaticNo, crate::digest::WeaponStateStatic>,
+    /// The same of a wëap whose rounds somebody here has in an oütf of `GameTables::made_from` (`bring`).
+    pub(crate) mixed: std::sync::Arc<Vec<crate::systems::player::outfits::Mixed>>,
     /// How many rows `forget_after` cut of the two lists that are no `Table`: `freed` counts them too.
     pub(crate) cut: u64,
     /// TS entities the slice does not simulate (planets, the singleton),
@@ -575,13 +577,15 @@ pub struct UuidOrder {
 }
 
 /// `Data::interned`: how many rows each table has gained; and what else a record's ships can add to or turn on.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Interned {
     rows: [usize; TABLES],
     animations: usize,
     astral_uuids: bool,
     bombs: bool,
     legacy: bool,
+    /// (It names rows that go.)
+    mixed: std::sync::Arc<Vec<crate::systems::player::outfits::Mixed>>,
 }
 
 /// `UuidOrder::kinds`' index.
@@ -896,12 +900,12 @@ impl Data {
     /// What there is now: `forget_after` takes back what comes later. (Since `begin_log`.)
     pub(crate) fn interned(&self) -> Interned {
         Interned { rows: self.tables().map(|t| t.1.added()), animations: self.animations.len(),
-            astral_uuids: self.astral_uuids, bombs: self.player.any_bombs, legacy: self.ai2.legacy }
+            astral_uuids: self.astral_uuids, bombs: self.player.any_bombs, legacy: self.ai2.legacy, mixed: self.mixed.clone() }
     }
 
     /// (`uuid_order` is then to be made again.)
     pub(crate) fn forget_after(&mut self, n: &Interned) {
-        let Interned { rows, animations, astral_uuids, bombs, legacy } = *n;
+        let Interned { rows, animations, astral_uuids, bombs, legacy, ref mixed } = *n;
         let mut some = self.tables_mut().into_iter().zip(rows).map(|(t, n)| t.forget(n)).collect::<Vec<_>>().into_iter();
         if [some.next(), some.next()].contains(&Some(true)) {
             self.uuid_order = None;
@@ -911,6 +915,7 @@ impl Data {
         self.cut += (self.animations.len() - animations) as u64;
         self.animations.truncate(animations);
         (self.astral_uuids, self.player.any_bombs, self.ai2.legacy) = (astral_uuids, bombs, legacy);
+        self.mixed = mixed.clone();
         self.strangers.clear();
     }
 

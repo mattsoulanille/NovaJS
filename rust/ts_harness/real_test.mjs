@@ -10,6 +10,7 @@
 import './own_checkout.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { needsBridge } from './display.mjs';
 import { checksOf, pool, run } from './rerun.mjs';
 
 const args = process.argv.slice(2);
@@ -18,6 +19,7 @@ if (args[0] === '--report') { report(args.slice(1)); process.exit(0); }
 const JOBS = Number(option('--jobs', 6)), BASELINES = option('--baselines', '4'), STOP = option('--stop');
 const [NATIVE, WASM, OUT, ...FILES] = args;
 if (!FILES.length) { console.error('usage: see the head of real_test.mjs'); process.exit(2); }
+needsBridge(WASM);
 fs.mkdirSync(OUT, { recursive: true });
 const resultOf = file => path.join(OUT, `${path.basename(file, '.room')}.json`), began = Date.now();
 const stopped = () => STOP !== undefined && fs.existsSync(STOP);

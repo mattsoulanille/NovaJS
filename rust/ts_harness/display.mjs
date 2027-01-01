@@ -1,9 +1,17 @@
 // A display at the far end of the bridge (packages/nova/src/rust_engine/frame_decoder.ts), which holds what it was told, as TS's display world does.
 import './own_checkout.mjs';
+import fs from 'node:fs';
 import { FrameDecoder } from 'nova/dist/src/rust_engine/frame_decoder.js';
 import { componentNames, copyMessage } from 'nova/dist/src/rust_engine/frame_message.js';
 
 export const hasBridge = wasm => WebAssembly.Module.exports(new WebAssembly.Module(wasm)).some(e => e.name === 'bridge_encode');
+
+/** For a run that checks what the display is told of each room: with a wasm that has no bridge every one of them fails, and only once it has been played. So it stops here. */
+export function needsBridge(file, otherwise = '') {
+    if (hasBridge(fs.readFileSync(file))) return;
+    console.error(`${file} was built without \`--features bridge\`, which packages/nova/scripts/build_rust.mjs turns on: what the display is told cannot be checked with it${otherwise}`);
+    process.exit(2);
+}
 
 /** All that is free in small pieces, and more than that, written over; then given back, `some` of it in another order. */
 export function overwrite(x, pieces = 40_000, some = undefined) {
