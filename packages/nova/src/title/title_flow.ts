@@ -576,6 +576,14 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             music.play();
         }
         void refreshStatus();
+        // (Once it is on the screen: two frames.)
+        if (runtime.engine) {
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (state.state.kind === 'title') {
+                    void runtime.engine?.atTitle(true);
+                }
+            }));
+        }
     };
 
     /**
@@ -992,6 +1000,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                 });
                 break;
             case 'setPrefs':
+                void runtime.engine?.atTitle(false);
                 await withDialog('setPrefs', async () => {
                     const controlsJson =
                         await gameData.getSettings?.('controls.json');
@@ -1003,6 +1012,7 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
                     await host.applyControls();
                     return false;
                 });
+                void runtime.engine?.atTitle(true);
                 break;
             case 'about':
                 await withDialog('about', async () => {

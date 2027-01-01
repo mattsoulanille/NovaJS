@@ -25,7 +25,10 @@
  *     and says so; the file of one that it can is imported.
  *  7. AS BUILT. The build's own worker and engine play, alone and compared.
  *     (How they play: rust_driven_browser.mjs.)
- *  8. FAULTY, with FAULTY=<file> (rust_faulty_engine.mjs): compared, an engine
+ *  8. EARLY. The simulation worker is made while the title is up, goes with the
+ *     preferences, and plays the first system; on TypeScript there is none. One that
+ *     does not load is not heard of.
+ *  9. FAULTY, with FAULTY=<file> (rust_faulty_engine.mjs): compared, an engine
  *     that plays wrong is found out and told of, and the game goes on.
  *
  * Exits 0 when every check passed.
@@ -99,6 +102,55 @@ try {
         check(label === undefined && notice === undefined, 'off: nothing is shown');
         await picture(page, 'off_title');
         errorsOf(page, 'off');
+    }
+
+    async function early() {
+        const made = page => page.evaluate(() => window.simulationWorkers.map(w => w.ended ? 'ended' : 'there').join());
+        const at = async (query, answers) => {
+            const page = await openPage(await fresh(), answers);
+            await page.evaluateOnNewDocument(() => {
+                const { Worker } = window, all = window.simulationWorkers = [];
+                window.Worker = class extends Worker {
+                    constructor(url, ...rest) {
+                        super(url, ...rest);
+                        if (String(url).includes('simulation_bridge')) { all.push(this); }
+                    }
+                    terminate() { this.ended = true; super.terminate(); }
+                };
+            });
+            await openTitle(page, `${server.url}/?mute=1&nointro${query}`);
+            return page;
+        };
+        const soon = (page, wanted) => page.waitForFunction(wanted => window.simulationWorkers.map(w => w.ended ? 'ended' : 'there').join() === wanted,
+            { timeout: 20000, polling: 50 }, wanted).catch(() => { });
+        for (const kind of ['rust', 'both']) {
+            const page = await at(`&engine=${kind}`);
+            await soon(page, 'there');
+            check(await made(page) === 'there', `early, ${kind}: a worker at the title (${await made(page)})`);
+            await page.keyboard.press('p');
+            await soon(page, 'ended');
+            check(await made(page) === 'ended', `early, ${kind}: none while the preferences are open (${await made(page)})`);
+            await page.keyboard.press('Escape');
+            await soon(page, 'ended,there');
+            check(await made(page) === 'ended,there', `early, ${kind}: another after them (${await made(page)})`);
+            await newPilot(page);
+            await playsOn(page);
+            check(await made(page) === 'ended,there' && /^Rust engine/.test((await words(page)).label), `early, ${kind}: which plays the first system (${await made(page)})`);
+            await leaveToTitle(page);
+            await soon(page, 'ended,ended,there');
+            check(await made(page) === 'ended,ended,there', `early, ${kind}: it goes with the session, and the title has the next (${await made(page)})`);
+            errorsOf(page, `early, ${kind}`);
+        }
+        const standard = await at('');
+        await wait(1500);
+        check(await made(standard) === '', 'early: none on the standard engine');
+        // (Empty, it would stop all requests.)
+        const answers = { [WORKER]: { status: 404, body: '' }, '/none': { status: 404, body: '' } }, page = await at('&engine=rust', answers);
+        await soon(page, 'ended');
+        check(await made(page) === 'ended' && (await words(page)).notice === undefined, `early: one that does not load is not heard of (${await made(page)})`);
+        delete answers[WORKER];
+        await newPilot(page);
+        check(await made(page) === 'ended,there' && (await words(page)).label === 'Rust engine', `early: and the entry has another (${await made(page)})`);
     }
 
     async function back(kind) {
@@ -472,7 +524,7 @@ try {
 
     const none = await readEngine(work.dir, {});
     const scenarios = [
-        off, () => back('rust'), () => back('both'), ownFiles, wiped, asFile, cut,
+        off, early, () => back('rust'), () => back('both'), ownFiles, wiped, asFile, cut,
         () => asBuilt('rust', 'Rust engine'), () => asBuilt('both', 'Rust engine, compared with the standard one'), faulty,
         () => without('no Rust in the build', none.reason, { answers: { '/rust/engine.json': json(none) } }),
         () => without('no tables', 'the server did not give the game\'s data for the Rust engine',

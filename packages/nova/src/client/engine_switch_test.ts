@@ -64,6 +64,51 @@ describe('the switch between the engines', () => {
         expect(end).toHaveBeenCalledTimes(2);
     });
 
+    describe('at the title', () => {
+        let prepare: jasmine.Spy, end: jasmine.Spy;
+        const atTitle = (engine: EngineSwitch) => {
+            prepare = spyOn(engine.worker, 'prepare');
+            end = spyOn(engine.worker, 'end').and.callThrough();
+            return engine.atTitle(true);
+        };
+
+        it('has its worker made, and ended while the preferences are open', async () => {
+            const engine = make();
+            await atTitle(engine);
+            expect(prepare).toHaveBeenCalledOnceWith(ENGINE);
+            await engine.atTitle(false);
+            expect(end).toHaveBeenCalledTimes(1);
+            await engine.atTitle(true);
+            expect(prepare).toHaveBeenCalledTimes(2);
+        });
+
+        it('has none made for the standard engine', async () => {
+            await atTitle(make('rust', { unfit: () => 'made up' }));
+            expect(prepare).not.toHaveBeenCalled();
+            await atTitle(make('rust', { load: () => Promise.reject(new Error('made up')) }));
+            expect(prepare).not.toHaveBeenCalled();
+            let unfit: string | undefined;
+            const engine = make('rust', { unfit: () => unfit });
+            await atTitle(engine);
+            expect(prepare).toHaveBeenCalledTimes(1);
+            // (A debug setting. The entry ends it then.)
+            unfit = 'made up';
+            await engine.beginSession(KEY);
+            expect(engine.forEntry()).toBeUndefined();
+            expect(end).toHaveBeenCalledTimes(1);
+        });
+
+        it('has none made if the engine comes when the player is no longer there', async () => {
+            let load: (engine: LoadedEngine) => void = () => { };
+            const engine = make('rust', { load: () => new Promise(resolve => { load = resolve; }) });
+            const title = atTitle(engine);
+            await engine.atTitle(false);
+            load(ENGINE);
+            await title;
+            expect(prepare).not.toHaveBeenCalled();
+        });
+    });
+
     it('is asked for by two words of the address, and by nothing else', () => {
         const asked = (query: string) => askedEngine(new URLSearchParams(query));
         expect(asked('?engine=rust')).toBe('rust');

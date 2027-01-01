@@ -380,6 +380,10 @@ class SimulationWorker extends BrowserSimulationBridgeHost implements KeptSimula
     private readonly kept = new WorkerEngine();
     private system?: { readonly host: BrowserSimulationBridgeHost, readonly channel: MessagePort };
 
+    async prepare(engine: Pick<EngineRequest, 'module' | 'tables'>) {
+        await this.kept.start(engine);
+    }
+
     async openSystem(channel: MessagePort) {
         if (this.system) {
             await this.leaveSystem();

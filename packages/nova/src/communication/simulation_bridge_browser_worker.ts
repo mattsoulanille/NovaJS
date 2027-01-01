@@ -66,6 +66,8 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
 /** What a worker answers that is kept from system to system
  * (client/kept_worker.ts). */
 export interface KeptSimulationWorkerApi {
+    /** Starts the engine before there is a system for it. */
+    prepare(engine: Pick<EngineRequest, 'module' | 'tables'>): Promise<void>;
     /** The next system's BrowserSimulationBridgeWorkerApi is at the other end
      * of `channel`. Whatever was played before is left first. */
     openSystem(channel: MessagePort): Promise<void>;

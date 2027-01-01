@@ -17,11 +17,19 @@ class FakeWorker {
     ended = false;
     private readonly channel = new MessageChannel();
     readonly postMessage = this.channel.port1.postMessage.bind(this.channel.port1);
-    readonly addEventListener = this.channel.port1.addEventListener.bind(this.channel.port1);
+    /** Of a script that does not load. */
+    breaks: () => void = () => { };
+    readonly addEventListener = (type: string, listener: EventListener, options?: object) => {
+        if (type === 'error') {
+            this.breaks = () => listener(new Event('error'));
+        } else {
+            this.channel.port1.addEventListener(type, listener, options);
+        }
+    };
     readonly removeEventListener = this.channel.port1.removeEventListener.bind(this.channel.port1);
     readonly start = this.channel.port1.start.bind(this.channel.port1);
 
-    constructor(leaves: Leaves) {
+    constructor(leaves: Leaves, prepares: () => void | Promise<void>) {
         let systems = 0;
         Comlink.expose({
             openSystem: (port: MessagePort) => {
@@ -31,6 +39,10 @@ class FakeWorker {
                 Comlink.expose({
                     step: async () => { this.told.push(`a step of ${name}`); return 1; },
                 }, port as unknown as Comlink.Endpoint);
+            },
+            prepare: () => {
+                this.told.push('prepare');
+                return prepares();
             },
             leaveSystem: () => {
                 this.told.push('leave');
@@ -47,16 +59,18 @@ class FakeWorker {
 }
 
 describe('the worker that is kept from system to system', () => {
-    let workers: FakeWorker[], kept: KeptWorker, leaves: Leaves;
+    let workers: FakeWorker[], kept: KeptWorker, leaves: Leaves, prepares: () => void | Promise<void>;
+    const ENGINE = { module: {} as WebAssembly.Module, tables: new Uint8Array(1) };
 
     beforeEach(() => {
         workers = [];
         leaves = () => true;
+        prepares = () => { };
         kept = new KeptWorker(() => {
-            const worker = new FakeWorker(() => leaves());
+            const worker = new FakeWorker(() => leaves(), () => prepares());
             workers.push(worker);
             return worker as unknown as Worker;
-        }, LIMIT);
+        }, LIMIT, LIMIT);
     });
     afterEach(() => {
         kept.end();
@@ -157,5 +171,52 @@ describe('the worker that is kept from system to system', () => {
         await client.step();
         expect(workers.length).toBe(2);
         expect(workers[1]!.ended).toBeFalse();
+    });
+
+    describe('made before there is a system for it', () => {
+        it('plays the first one', async () => {
+            kept.prepare(ENGINE);
+            await (await kept.open(serializer)).client.step();
+            kept.prepare(ENGINE);
+            await wait(5);
+            expect(workers.length).toBe(1);
+            expect(workers[0]!.told).toEqual(['prepare', 'system 1', 'a step of system 1']);
+        });
+
+        it('is ended when it can not be had, and the first system has another', async () => {
+            const failures: [() => void | Promise<void>, () => void][] = [
+                [() => { throw new Error('made up'); }, () => { }],
+                [() => new Promise(() => { }), () => workers[0]!.breaks()],
+                [() => new Promise(() => { }), () => { /* never heard of again */ }],
+            ];
+            for (const [how, then] of failures) {
+                for (const waits of [true, false]) {
+                    prepares = how;
+                    kept.prepare(ENGINE);
+                    const first = waits ? kept.open(serializer) : undefined;
+                    then();
+                    await wait(LIMIT * 2);
+                    expect(workers[0]!.ended).toBeTrue();
+                    await (await (first ?? kept.open(serializer))).client.step();
+                    expect(workers.length).toBe(2);
+                    expect(workers[1]!.ended).toBeFalse();
+                    kept.end();
+                    workers = [];
+                }
+            }
+        });
+
+        it('says nothing if there are no workers at all', () => {
+            const none = new KeptWorker(() => { throw new Error('made up'); });
+            expect(() => none.prepare(ENGINE)).not.toThrow();
+        });
+
+        it('goes when it is not wanted', async () => {
+            kept.prepare(ENGINE);
+            kept.end();
+            expect(workers[0]!.ended).toBeTrue();
+            await wait(LIMIT * 2);
+            expect(workers.length).toBe(1);
+        });
     });
 });

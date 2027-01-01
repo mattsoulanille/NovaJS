@@ -306,6 +306,9 @@ worker for each system by the code that it always did, and knows nothing of this
   next system gets a new one. So it is if its engine refused or broke down, if an
   entry failed, and when the session ends. Once TypeScript has taken over, every
   system has a worker of its own again.
+- **The first worker is made while the title is up**, once that is drawn, so that the entry
+  finds its engine started. It goes while the preferences are open and if the first
+  system is TypeScript's. If it fails nobody hears of it, and the entry makes another.
 - **What the modules hold outlives a system.** `communication/worker_module_state_test.ts` has
   the list of it all, with why each does no harm, and fails when something new comes: say
   there what it is. If it is no cache of what is the same in every system, reset it in

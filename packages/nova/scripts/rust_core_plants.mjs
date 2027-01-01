@@ -131,6 +131,8 @@ const PLANTS = [
     ['the channel of a system stays open', 'keeping', KEPT, 'channel.close();\n        this.leaving', 'this.leaving'],
     ['a worker that does not answer is kept', 'keeping', KEPT, 'if (!left) {', 'if (false) {'],
     ['the page gives up though the answer is there', 'keeping', KEPT, 'const PARTS = 6;', 'const PARTS = 1;'],
+    ['one that is made early and fails is given to the first system', 'keeping', KEPT, 'if (!ready) {', 'if (false) {'],
+    ['a worker is made early for nobody', 'switch', 'client/engine_switch.js', 'if (this.titleUp && ', 'if ('],
     ['two that wait for the worker both get it', 'keeping', KEPT, 'if (this.asked !== asked) {', 'if (false) {'],
     ['an entry that failed ends the worker of the next', 'keeping', KEPT, 'if (worker !== this.running?.worker) {', 'if (false) {'],
     ['a resync that is left goes on', 'left', HOST, 'this.closed = true;\n            this.resyncFailed = true;', 'this.closed = true;'],

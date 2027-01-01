@@ -3,6 +3,7 @@ import type { Serializer } from 'nova_ecs/plugins/serializer_plugin';
 import {
     AsyncSimulationBridgeClient, SimulationBridgeClosedError,
 } from '../communication/async_simulation_bridge_client.js';
+import type { EngineRequest } from '../communication/engine_cores.js';
 import type {
     BrowserSimulationBridgeWorkerApi, KeptSimulationWorkerApi,
 } from '../communication/simulation_bridge_browser_worker.js';
@@ -12,6 +13,8 @@ import type {
  * at a long tick is not waited for: a new one takes little longer to start.
  */
 export const LEAVE_LIMIT_MS = 300;
+/** The same for one that was made before there was a system for it (prepare). */
+const PREPARE_LIMIT_MS = 5000;
 /** That time is counted in so many parts, each begun when the last is over: an
  * answer that is there already is read before a page that was busy gives up. */
 const PARTS = 6;
@@ -44,15 +47,50 @@ export class KeptWorker {
     private channel?: MessagePort;
     /** The system before, until the worker has left it or was ended. */
     private leaving?: Promise<void>;
+    /** A worker that is being made ready before there is a system for it. */
+    private preparing?: Promise<void>;
     /** The one that waits for the worker. */
     private asked?: object;
 
-    constructor(private readonly make: () => Worker, private readonly limitMs = LEAVE_LIMIT_MS) { }
+    constructor(private readonly make: () => Worker, private readonly limitMs = LEAVE_LIMIT_MS,
+        private readonly prepareLimitMs = PREPARE_LIMIT_MS) { }
+
+    /**
+     * Makes the worker, with its engine, before there is a system for it. If
+     * that fails, for whatever reason, nobody hears of it: the worker is ended,
+     * and the first system gets a new one.
+     */
+    prepare(engine: Pick<EngineRequest, 'module' | 'tables'>): void {
+        if (this.running) {
+            return;
+        }
+        let running: NonNullable<KeptWorker['running']>;
+        try {
+            running = this.start();
+        } catch {
+            return;
+        }
+        this.preparing = Promise.race([
+            new Promise<boolean>(resolve => running.worker.addEventListener('error', () => resolve(false), { once: true })),
+            running.root.prepare(engine).then(() => true, () => false),
+            this.limit(this.prepareLimitMs),
+        ]).then(ready => {
+            if (this.running === running) {
+                this.preparing = undefined;
+                if (!ready) {
+                    // (Not `end`: a system may be waiting for its worker.)
+                    running.worker.terminate();
+                    this.running = undefined;
+                }
+            }
+        });
+    }
 
     /** For the next system. Rejects if the worker is ended (`end`) before. */
     async open(serializer: Serializer): Promise<KeptSimulation> {
         const asked = this.asked = {};
         await this.leaving;
+        await this.preparing;
         if (this.asked !== asked) {
             throw new SimulationBridgeClosedError();
         }
@@ -90,7 +128,7 @@ export class KeptWorker {
         this.channel = undefined;
         channel.close();
         this.leaving = Promise.race([
-            running.root.leaveSystem().catch(() => false), this.limit(),
+            running.root.leaveSystem().catch(() => false), this.limit(this.limitMs),
         ]).then(left => {
             if (this.running === running) {
                 this.leaving = undefined;
@@ -102,9 +140,9 @@ export class KeptWorker {
         });
     }
 
-    private async limit(): Promise<false> {
+    private async limit(ms: number): Promise<false> {
         for (let part = 0; part < PARTS; part++) {
-            await new Promise(resolve => setTimeout(resolve, this.limitMs / PARTS));
+            await new Promise(resolve => setTimeout(resolve, ms / PARTS));
         }
         return false;
     }
@@ -117,6 +155,6 @@ export class KeptWorker {
         }
         this.running?.worker.terminate();
         this.channel?.close();
-        this.running = this.channel = this.leaving = this.asked = undefined;
+        this.running = this.channel = this.leaving = this.preparing = this.asked = undefined;
     }
 }

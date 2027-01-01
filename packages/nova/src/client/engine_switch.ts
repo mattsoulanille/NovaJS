@@ -182,6 +182,7 @@ export class EngineSwitch {
      * and ends in time: then the session is on the standard engine.
      */
     async beginSession(saveKey: string, pilot?: PilotRecord): Promise<void> {
+        this.titleUp = false;
         this.leaveSession();
         await this.loading;
         if (this.standard || this.isUnfit()) {
@@ -202,6 +203,25 @@ export class EngineSwitch {
                     : 'something went wrong in this page') + '.');
         }
     }
+
+    /**
+     * The title is drawn (`up`), or is not the place to enter the game from
+     * (the preferences are open): the first system's worker is made while the
+     * player reads it, if Rust is to play. Should it fail, nothing is said:
+     * the first entry makes another.
+     */
+    async atTitle(up: boolean): Promise<void> {
+        this.titleUp = up;
+        if (!up) {
+            this.worker.end();
+            return;
+        }
+        await this.loading;
+        if (this.titleUp && !this.standard && this.loaded && this.deps.unfit() === undefined) {
+            this.worker.prepare(this.loaded);
+        }
+    }
+    private titleUp = false;
 
     /** After the session's last save. */
     endSession(): void {
