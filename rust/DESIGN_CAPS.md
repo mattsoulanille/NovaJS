@@ -54,6 +54,7 @@ for sale). It prints only whether the table covers them; the figures go to the g
 | `Fuses` | bombs aboard | 8 | the bombs in the data | yes | `check` | keep |
 | `SubCounts` | kinds in a submunition chain | 8 | the longest chain | yes | `scene::check_mounted` | keep |
 | `MAX_SUPPLY` | oütfs that feed one wëap | 6 | the same, over all wëaps | yes | load | keep |
+| `MAX_MIXED` | the same with those that wëaps make of themselves, for a ship that has one of these | 13 | the same, all that could be made counted: so it is one answer for every peer | yes | the ship's record | keep |
 | `Bribes`, `StellarHaggles` | stellars of this system (they end at the jump) | 16 | the system with the most stellars | yes | `check` | keep |
 | `MAX_MISSIONS` | active missions | 16 | TS's own rule (`player_state_plugin.ts:215`) | yes | TS refuses the mission itself | keep |
 | `gate_arrivals` | ships staged at a gate | 8 | time: one ship in 4 s, out after 2 s | yes, whatever the data | `check` | keep |

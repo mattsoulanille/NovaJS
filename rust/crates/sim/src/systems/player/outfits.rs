@@ -50,6 +50,71 @@ pub struct WeaponMore {
 
 /// More outfits than this feeding one wëap are refused.
 const MAX_SUPPLY: usize = 6;
+/// And more than this, with all that its wëaps make of themselves, of a ship that has one of those.
+const MAX_MIXED: usize = 13;
+
+/// `WeaponMore::supply` and `statics` of a wëap, with the rounds from `GameTables::made_from` on that somebody has brought.
+#[derive(Debug)]
+pub struct Mixed {
+    weapon: u16,
+    supply: Vec<u16>,
+    statics: Vec<crate::reused::StaticNo>,
+}
+
+/// Somebody brings the oütf `id` into the room, or may: from now on a step finds what each wëap's state is with it, beside any others. (A step cannot
+/// add a row, and a pilot who boards its ship takes its rounds.)
+///
+/// They stay until the room is gone. What is refused depends on the data and the oütf alone, not on who was here before: so it is for every peer.
+pub(crate) fn bring(data: &mut Data, id: u16) -> Result<(), String> {
+    if !data.is_made(id) || data.mixed.iter().any(|m| m.supply.contains(&id)) {
+        return Ok(());
+    }
+    let Some(from) = data.outfits[id as usize].ammo_for.clone() else { return Ok(()) };
+    let all = data.made_from.map_or(0, |m| data.outfits[m as usize..].iter().filter(|o| o.ammo_for.as_ref() == Some(&from)).count());
+    for weapon in 0..data.weapon_mounts.len() as u16 {
+        let w = &data.weapons[weapon as usize];
+        let info = &data.weapon_mounts[weapon as usize];
+        // (A bay's state names no rounds. One that is refused nobody mounts.)
+        if w.kind == WeaponType::Bay || info.refused.is_some() || !matches!(&w.ammo, AmmoType::Weapon(by) if *by == from) {
+            continue;
+        }
+        if info.supply.len() + all > MAX_MIXED {
+            return Err(format!("unsupported: {} outfits feed wëap {}", info.supply.len() + all, w.id));
+        }
+        let at = data.mixed.iter().position(|m| m.weapon == weapon);
+        let mut supply = at.map_or(&info.supply, |k| &data.mixed[k].supply).clone();
+        supply.push(id);
+        supply.sort_by(|&a, &b| js_str_cmp(&data.outfits[a as usize].id, &data.outfits[b as usize].id));
+        let base = data.weapon_state_statics[info.statics[0]].clone();
+        let statics = (0..1usize << supply.len()).map(|mask| {
+            let st = with_supply(&base, &supply, mask, data);
+            data.weapon_state_statics.number(st)
+        }).collect();
+        let it = Mixed { weapon, supply, statics };
+        match at {
+            Some(k) => data.mixed[k] = it,
+            None => data.mixed.push(it),
+        }
+    }
+    Ok(())
+}
+
+/// A wëap's state where those of `supply` are aboard that `mask` has.
+fn with_supply(base: &WeaponStateStatic, supply: &[u16], mask: usize, data: &GameTables) -> WeaponStateStatic {
+    let has: Vec<u16> = supply.iter().enumerate().filter(|(i, _)| mask >> i & 1 == 1).map(|(_, &o)| o).collect();
+    WeaponStateStatic { ammo_outfits: Some(has.iter().map(|&o| data.outfits[o as usize].id.clone()).collect()), ammo: Some(has), ..base.clone() }
+}
+
+/// `WeaponMore::statics` of a ship with `aboard`.
+#[inline]
+pub(crate) fn static_of(weapon: u16, aboard: &[(u16, f64)], data: &GameTables, mixed: &[Mixed]) -> crate::reused::StaticNo {
+    let info = &data.weapon_mounts[weapon as usize];
+    let (supply, statics) = match mixed.iter().find(|m| m.weapon == weapon) {
+        Some(m) => (&m.supply, &m.statics),
+        None => (&info.supply, &info.statics),
+    };
+    statics[supply.iter().enumerate().fold(0, |m, (i, &o)| m | (aboard.iter().any(|s| s.0 == o) as usize) << i)]
+}
 const EFFECTIVE_REACH_MAX_DEPTH: usize = 4;
 const ROCKET_APPROACH_RATE_PER_S: f64 = 2.7;
 
@@ -176,13 +241,9 @@ pub(crate) fn load(b: &Value, data: &mut GameTables) -> Result<(), String> {
         let max_ammo = wd["maxAmmo"].as_f64().unwrap_or(0.0);
         let fighter = wd["shipID"].as_str().and_then(|s| data.ship_at(s))
             .filter(|_| w.kind == WeaponType::Bay).map(|s| s as u32);
+        let fed = supplied.is_some();
         let statics = (0..1usize << supply.len()).map(|mask| {
-            let has = || supply.iter().enumerate().filter(move |(i, _)| mask >> i & 1 == 1).map(|(_, &o)| o);
-            let st = WeaponStateStatic {
-                ammo_outfits: supplied.map(|_| has().map(|o| data.outfits[o as usize].id.clone()).collect()),
-                ammo: supplied.map(|_| has().collect()),
-                ..base.clone()
-            };
+            let st = if fed { with_supply(&base, &supply, mask, data) } else { base.clone() };
             data.weapon_state_statics.number(st)
         }).collect();
         weapons.push(WeaponMore { fire_group, max_ammo, supply, statics, fighter, refused });
@@ -245,7 +306,7 @@ pub fn outfits_changed(w: &mut World, data: &Data, target: Uuid) {
     if let Some(s) = hull {
         p.ship_physics = Some(derive_ship_physics(&data.ship_state[s as usize].physics, &o, data));
     }
-    let ws = derive_weapons_state(&o, data);
+    let ws = derive_weapons_state(&o, data, &data.mixed);
     let state = p.weapons_state.get_or_insert(WeaponsState::EMPTY);
     // WeaponsComponent keeps its entries by wëap until it is emptied (`weapons_changed`): a step
     // before that runs on the old clocks, also of a wëap that has moved in the list.

@@ -11,6 +11,7 @@ use crate::math::{Angle, Position, Vec2};
 use crate::spill::{List, Spill};
 use crate::systems::escorts::EscortState;
 use crate::systems::missions::MissionState;
+use crate::systems::player::outfits::{static_of, Mixed};
 use crate::systems::player::{self, ActiveSecondary};
 use crate::systems::{combat, point_defense, providers, ship};
 use crate::tables::GameTables;
@@ -27,10 +28,13 @@ pub struct Derived {
 }
 
 /// TS `deriveEntityComponents` of shïp `hull` with `outfits`, in Map order.
-pub fn derive(hull: u32, outfits: &[(u16, f64)], data: &GameTables) -> Derived {
+pub fn derive(hull: u32, outfits: &[(u16, f64)], data: &Data) -> Derived {
+    derive_with(hull, outfits, data, &data.mixed)
+}
+fn derive_with(hull: u32, outfits: &[(u16, f64)], data: &GameTables, mixed: &[Mixed]) -> Derived {
     Derived {
         ship_physics: derive_ship_physics(&data.ship_state[hull as usize].physics, outfits, data),
-        weapons_state: derive_weapons_state(outfits, data),
+        weapons_state: derive_weapons_state(outfits, data, mixed),
         jamming: derive_jamming(outfits, Some(hull), data),
         caps: derive_capabilities(outfits, data),
     }
@@ -47,7 +51,8 @@ pub struct Stocked {
 
 pub fn stocked(hull: u32, data: &GameTables) -> Stocked {
     let outfits = &data.ship_stock[hull as usize];
-    let d = derive(hull, outfits, data);
+    // (The data have all that a shïp is sold with.)
+    let d = derive_with(hull, outfits, data, &[]);
     let mut spill = Spill::default();
     let still = MovementState::new(Position::new(0.0, 0.0), Vec2::new(0.0, 0.0), Angle::new(0.0), 0.0, false, 0.0, TurnTo::Absent, None, None);
     let parts = ShipParts {
@@ -310,17 +315,15 @@ pub fn derive_capabilities(outfits: &[(u16, f64)], data: &GameTables) -> Capabil
 }
 
 /// outfit_plugin.ts `deriveWeaponsState`.
-pub fn derive_weapons_state(o: &[(u16, f64)], data: &GameTables) -> Vec<WeaponSlot> {
+pub fn derive_weapons_state(o: &[(u16, f64)], data: &GameTables, mixed: &[Mixed]) -> Vec<WeaponSlot> {
     let mut ws: Vec<WeaponSlot> = Vec::new();
-    let aboard = |id: u16| o.iter().any(|s| s.0 == id);
     for &(id, count) in o {
         for &(weapon, each) in &data.outfit_mounts[id as usize].weapons {
             let at = match ws.iter().position(|s| s.weapon == weapon) {
                 Some(at) => at,
                 None => {
                     let info = &data.weapon_mounts[weapon as usize];
-                    let mask = info.supply.iter().enumerate().fold(0, |m, (i, &o)| m | (aboard(o) as usize) << i);
-                    ws.push(WeaponSlot { weapon, fire_group: info.fire_group, statics: info.statics[mask],
+                    ws.push(WeaponSlot { weapon, fire_group: info.fire_group, statics: static_of(weapon, o, data, mixed),
                         ..WeaponSlot::BLANK });
                     ws.len() - 1
                 }

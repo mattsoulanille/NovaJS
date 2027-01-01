@@ -1000,6 +1000,7 @@ pub(crate) fn parse_combat_components(comps: &Value, name: &str, c: &mut Compone
             let whose = if comps.get("PlayerEscort").is_some() { "An escort" } else { "A ship" };
             let why = |why: String| format!("{whose} carries an outfit that isn't in this game's data ({})", why.trim_start_matches("unsupported: "));
             if let Some(k) = data.named_outfit(name, id).map_err(why)? {
+                crate::systems::player::outfits::bring(data, k).map_err(|e| format!("{name}: {e}"))?;
                 o.push((k, num(&e[1]["count"], "outfit count")?));
             }
         }
@@ -1247,7 +1248,7 @@ pub(crate) fn check_mounted(data: &Data, mounted: impl IntoIterator<Item = u16>)
 }
 
 /// `check_mounted`, by the verdicts `support` on the oütfs.
-fn mounted_by(data: &GameTables, support: &[Option<String>], mounted: impl IntoIterator<Item = u16>) -> Result<(), String> {
+pub(crate) fn mounted_by(data: &GameTables, support: &[Option<String>], mounted: impl IntoIterator<Item = u16>) -> Result<(), String> {
     let mut seen: Vec<u16> = mounted.into_iter().collect();
     let mut k = 0;
     while k < seen.len() {

@@ -66,10 +66,6 @@ the label changes to "Standard engine (why?)", and a box says the reason:
 The page then stays on the standard engine until it is loaded again. To go back
 yourself, open the address without `?engine=rust`: same pilots, standard engine.
 
-Known, and to be mended after this version: a ship that has an outfit which can only be
-made by the weapon of a plug-in that is gone, or an escort from an old save that carries
-its rounds built in, is played on the standard engine.
-
 ### Where your pilot's copies are
 
 You can save and play on: the browser copies a pilot before Rust plays it. The first copy,

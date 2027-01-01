@@ -241,6 +241,31 @@ fn who_is_listed_as_oddly_armed() {
     assert!(said.len() == 1 && said[0].contains("WeaponsStateComponent"), "{said:?}");
 }
 
+/// Rounds that a wëap makes of itself count with those of the data for whoever fires them, for who brings such alone: where they are too many that ship is
+/// refused, by name, and everybody else comes in as ever.
+#[test]
+fn more_rounds_for_a_weapon_than_it_may_have() {
+    let g = fixture::good("drop_follower");
+    let brings = |of: usize, rounds: &str| {
+        let mut b = g.bundle.clone();
+        // (As many wëaps fire the rounds of the launcher.)
+        let all = b["gameData"]["Weapon"].as_object_mut().unwrap().iter_mut().filter(|(id, w)| *id != "nova:129" && w["type"] != "BayWeaponData");
+        assert_eq!(all.take(of - 1).map(|(_, w)| w["ammoType"] = json!(["weapon", "nova:129"])).count(), of - 1);
+        let mut s = load_bundle(&b.to_string()).unwrap();
+        let mut entity = g.ts["added"].as_array().unwrap().iter().find(|v| v["uuid"] == "ann").unwrap()["entity"].clone();
+        fixture::comp(&mut entity, "OutfitsStateComponent").as_array_mut().unwrap().push(json!([rounds, { "count": 1 }]));
+        sim::systems::player::arrival::Arrival::read("ann", &entity, sim::systems::player::arrival::By::AddEntity, &mut s.data).refused
+    };
+    // (One oütf of the data feeds it.)
+    assert_eq!(brings(12, "nova:129:builtInAmmo"), None);
+    assert_eq!(brings(13, "nova:130"), None);
+    let why = brings(13, "nova:129:builtInAmmo").unwrap_or_default();
+    assert!(why.contains("14 outfits feed wëap nova:1"), "{why}");
+    // (No such wëap, no such oütf.)
+    let why = brings(1, "gone:129:builtInAmmo").unwrap_or_default();
+    assert!(why.contains("isn't in this game's data"), "{why}");
+}
+
 /// Something the engine does do, ahead of what it refuses: it must not be done.
 /// Submunitions of a wëap that no room takes: of more kinds than a shot counts (`SubCounts::MAX_SUB_KINDS`), or none.
 fn nine_kinds(bad: bool) -> Value {
@@ -640,7 +665,9 @@ fn what_nobody_flies_refuses_nothing() {
     for (ids, support, id, says) in [(&s.data.ship_ids, &s.data.hull_support, "nova:900", "turnRate"),
         (&s.data.ship_ids, &s.data.stock_support, "nova:901", "submunition chains"), (&s.data.ship_ids, &s.data.stock_support, "nova:902", "submunition chains"),
         (&s.data.ship_ids, &s.data.hull_support, "nova:903", "nova:999"), (&outfits, &s.data.outfit_support, "nova:900", "submunition chains"),
-        (&outfits, &s.data.outfit_support, "nova:901", "submunition chains"), (&outfits, &s.data.outfit_support, "nova:902", "at most 64")] {
+        (&outfits, &s.data.outfit_support, "nova:901", "submunition chains"),
+        // (What these two wëaps make of themselves. Nobody is refused who has none.)
+        (&outfits, &s.data.outfit_support, "nova:900:builtInWeapon", "submunition chains"), (&outfits, &s.data.outfit_support, "nova:901:builtInWeapon", "submunition chains"), (&outfits, &s.data.outfit_support, "nova:902", "at most 64")] {
         let w = why(ids, support, id).unwrap_or_else(|| panic!("{id}: supported"));
         assert!(w.contains(says), "{id}: {w}");
         bad += 1;

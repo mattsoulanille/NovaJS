@@ -9,13 +9,15 @@
 // gives again: bare, with a stamp, or the same as another ship has.
 // --session: as the game begins a room. Its world is `makeSystem`'s own, with its traffic, and nobody has stepped it; what is there else comes by the records from the first tick on: the relay's
 // opening, then each pilot with his fleet (and the others that the room begins with otherwise), most of them on that very tick. So the records alone tell the room (replay_rooms.mjs, genesis).
+// --built-in: many of the ships have oütfs that a wëap makes of itself (novaparse built_in_weapon_outfit.ts) and that no shïp of the data is sold with, as out of an old save: launchers with such rounds
+// alone, with those of the data as well, and with none, so that who boards another takes some along.
 // Neither: what a real client can send, so the engine must refuse nothing of it that TS lets in (many_check.mjs). `made_with` in the scene says which of the two it was made with.
 // Prints one JSON line: what met what, how often.
 import './own_checkout.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { draws } from './late_room.mjs';
-const args = process.argv.slice(2), VALUES = args.includes('--values'), ANYTHING = args.includes('--anything'), LOOPS = args.includes('--loops'), SESSION = args.includes('--session'), [SEED, OUT] = args.filter(a => !a.startsWith('--'));
+const args = process.argv.slice(2), VALUES = args.includes('--values'), ANYTHING = args.includes('--anything'), LOOPS = args.includes('--loops'), SESSION = args.includes('--session'), BUILT_IN = args.includes('--built-in'), [SEED, OUT] = args.filter(a => !a.startsWith('--'));
 const quiet = () => { }; const say = console.log; console.log = console.warn = console.info = console.debug = quiet;
 const { buildSceneWorld, buildNpc, sceneGameData, plainText } = await import('./scene_world.mjs');
 const { applyPlayerRecords } = await import('./player_scene.mjs');
@@ -123,7 +125,24 @@ if (odds5(0.6)) {
         if (odds5(0.4)) { armedElsewhere.push(x.uuid); x.components.WeaponsStateComponent = [[gone(), slot(150 + Math.floor(r5() * 500), odds5(0.2) ? { ammoOutfits: ['gone:128', 'nova:130'] } : {})], ...(odds5(0.7) ? [['nova:128', slot(100 + Math.floor(r5() * 400))]] : [])].sort(() => r5() - 0.5); }
     }
 }
-const scene = { ...(armedElsewhere.length ? { oddCounts: armedElsewhere } : {}), name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && !['--loops', '--session'].includes(a)) } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
+if (BUILT_IN) {
+    const r6 = draws(seed * 92821 + 19), odds6 = p => r6() < p, int6 = (a, b) => a + Math.floor(r6() * (b - a + 1)), some6 = l => l[int6(0, l.length - 1)];
+    // (Two more that fire the rounds of the launcher, as a turret does those of the rack beside it. An oütf that a wëap makes of itself is made of the data: a patch of the wëap it has to be told.)
+    const SAME = ['nova:129', 'nova:161', 'nova:162'].filter((id, k) => !k || odds6(0.7)), gun = id => `${id}:builtInWeapon`, rounds = id => `${id}:builtInAmmo`;
+    for (const id of SAME.slice(1)) { (patches.Weapon ??= {})[id] = { ...patches.Weapon[id], ammoType: ['weapon', 'nova:129'] }; patches.Outfit[rounds(id)] = { ammoFor: 'nova:129' }; }
+    const OWN = { 'nova:129': 'nova:129', 'nova:161': 'nova:176', 'nova:162': 'nova:178' };
+    for (const x of [...players, ...npcs]) {
+        if (!x.outfits || !odds6(0.6)) continue;
+        const put = (id, n) => { const o = x.outfits.find(o => o[0] === id); if (o) o[1] += n; else x.outfits.splice(int6(0, x.outfits.length), 0, [id, n]); };
+        if (odds6(0.4)) x.outfits = x.outfits.filter(([id]) => id !== 'nova:130');
+        for (const id of SAME) { if (odds6(0.6)) put(odds6(0.5) ? gun(id) : OWN[id], int6(1, 2)); if (odds6(0.5)) put(rounds(id), int6(1, 4)); }
+        if (odds6(0.3)) put(gun(some6(['nova:128', 'nova:130', 'nova:132', 'nova:134'])), 1);
+        if (odds6(0.3)) { put(gun('nova:133'), 1); put(odds6(0.5) ? rounds('nova:133') : 'nova:139', int6(1, 3)); }
+        if (odds6(0.3)) put(rounds('nova:128'), 2);
+    }
+}
+// (Who takes the last rounds of a kind from another, or the first, keeps the list that the wëap's state has of them, and may jump away with it: `oddRounds`, for derive_check.)
+const scene = { ...(armedElsewhere.length ? { oddCounts: armedElsewhere } : {}), ...(BUILT_IN ? { oddRounds: true } : {}), name: `many_pilots.${seed}`, ...(VALUES || ANYTHING ? { made_with: args.filter(a => a.startsWith('--') && !['--loops', '--session', '--built-in'].includes(a)) } : {}), system: SYSTEM, slice: 'missions', ticks: TICKS, inputSeed: seed, rngSeed: int(1, 1e6), patches, ships: [], players, npcs };
 
 /** tick -> the records that bring everybody, of a room that begins empty. */
 const COMING = new Map();

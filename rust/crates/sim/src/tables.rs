@@ -38,8 +38,10 @@ pub struct GameTables {
     pub ship_disable_fraction: Vec<f64>,
     /// Every wëap of the game data, sorted by id.
     pub weapons: Vec<WeaponInfo>,
-    /// Every oütf of the game data, sorted by id.
+    /// Every oütf of the game data, sorted by id; then those from `made_from` on.
     pub outfits: Vec<OutfitInfo>,
+    /// From here on they are in no row of the data: the two that each wëap makes of itself (`add_made_outfits`). None: no such.
+    pub made_from: Option<u16>,
     // ---- the ai stage (crate::systems::npc::load)
     /// Every gövt of the game data, sorted by id (`Components::govt`).
     pub govts: Vec<GovtInfo>,
@@ -152,7 +154,7 @@ pub struct GameTables {
     pub commodities: [CargoKey; 6],
 }
 
-fn lacking(whose: &str, kind: &str, id: &str) -> String {
+pub(crate) fn lacking(whose: &str, kind: &str, id: &str) -> String {
     format!("unsupported: {whose}: {kind} {id} is not in the data")
 }
 
@@ -187,6 +189,7 @@ pub(crate) fn read(b: &mut Value, hulls: crate::collision::HullData) -> Result<G
     }
     t.build_weapon_ammo_tables();
     crate::scene::note_support(&mut t);
+    t.add_made_outfits();
     t.add_missing_weapon();
     t.shrink();
     Ok(t)
@@ -268,6 +271,56 @@ impl GameTables {
 
     pub fn weapon_index(&self, id: &str) -> Option<u16> {
         self.weapons.iter().position(|w| w.id == id).map(|i| i as u16).filter(|&w| !self.is_missing(w))
+    }
+
+    /// `<wëap>:builtInWeapon` and `<wëap>:builtInAmmo` of every wëap for which the data have no such row (novaparse built_in_weapon_outfit.ts
+    /// `makeBuiltInWeaponOutfit`, `makeBuiltInAmmoOutfit`). The data name those that a shïp is sold with. The others nobody is sold with any
+    /// more, but an escort out of an old save has them, or an imported pilot. They stand behind all that the data have, and nothing that is made of every
+    /// oütf there is, as `weapon_ammo_outfits`, counts them: who has none goes the way they always went.
+    fn add_made_outfits(&mut self) {
+        // (Where they could not be numbered they are lacking, and refused as such.)
+        if !self.stage.is_armed() || self.outfits.len() + 2 * self.weapons.len() >= u16::MAX as usize {
+            return;
+        }
+        let there: std::collections::HashSet<String> = self.outfits.iter().filter(|o| o.id.contains(":builtIn")).map(|o| o.id.clone()).collect();
+        let n = self.outfits.len();
+        self.made_from = Some(n as u16);
+        for w in 0..self.weapons.len() as u16 {
+            let of = &self.weapons[w as usize];
+            let (gun, rounds) = (format!("{}:builtInWeapon", of.id), format!("{}:builtInAmmo", of.id));
+            // `ammoSupplyWeaponId(weapon) ?? weapon.id`
+            let supply = match &of.ammo { AmmoType::Weapon(by) => by.clone(), _ => of.id.clone() };
+            if !there.contains(&gun) {
+                self.outfits.push(OutfitInfo { id: gun, ammo_for: None });
+                self.outfit_ship.push(OutfitShipInfo { has_weapons: true, ..Default::default() });
+                self.outfit_mounts.push(player::outfits::OutfitMore { weapons: vec![(w, 1.0)], ..Default::default() });
+                self.outfit_support.push(crate::scene::mounted_by(self, &self.outfit_support, [w]).err());
+            }
+            if !there.contains(&rounds) {
+                self.outfit_mounts.push(player::outfits::OutfitMore { ammo_weapon: self.weapon_index(&supply), ..Default::default() });
+                self.outfits.push(OutfitInfo { id: rounds, ammo_for: Some(supply) });
+                self.outfit_ship.push(Default::default());
+                self.outfit_support.push(None);
+            }
+        }
+        // (These are read of some stages' data only.)
+        let now = self.outfits.len();
+        macro_rules! nothing {
+            ($($list:ident),*) => { $(if self.$list.len() == n { self.$list.resize_with(now, Default::default); })* };
+        }
+        nothing!(outfit_unread, outfit_contribute, bombs, mining_scoop, outfit_scan, outfit_scrambles);
+    }
+
+    /// Whether the oütf is one of `made_from`'s.
+    #[inline(always)]
+    pub(crate) fn is_made(&self, outfit: u16) -> bool {
+        self.made_from.is_some_and(|m| outfit >= m)
+    }
+
+    /// Whether it is, and rounds for who draws on the wëap `supply`.
+    #[inline(always)]
+    pub(crate) fn is_made_for(&self, outfit: u16, supply: &str) -> bool {
+        self.is_made(outfit) && self.outfits[outfit as usize].ammo_for.as_deref() == Some(supply)
     }
 
     /// The row `missing_weapon`. Once all else is read: it is no wëap of the data.

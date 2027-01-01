@@ -225,6 +225,7 @@ export async function makeGameTables(gameData: SimulationGameDataInterface,
     await rows.each('Outfit', sorted(ids.Outfit), false, keepOutfit);
     // The oütfs a wëap makes of itself (`<wëap>:builtInWeapon`,
     // `:builtInAmmo`) are in no list of ids: the shïps that have one name it.
+    // (Any other that a save brings the engine makes itself, of its wëap.)
     const named = new Set<string>();
     for (const [id, ship] of ships) {
         const stock = Object.keys(ship.outfits ?? {});

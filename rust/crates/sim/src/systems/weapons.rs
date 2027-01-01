@@ -84,22 +84,9 @@ fn has_ammo_for(weapon_idx: u16, ammo: &AmmoType, outfits: Option<&[(u16, f64)]>
             let Some(o) = outfits else { return false };
             if data.weapon_ammo_outfits.len() == data.weapons.len() {
                 let ids = &data.weapon_ammo_outfits[weapon_idx as usize];
-                if ids.is_empty() {
-                    return false;
-                }
-                if ids.len() == 1 {
-                    let target = ids[0];
-                    let mut count = 0.0;
-                    for &(id, n) in o {
-                        if id == target {
-                            count += n;
-                        }
-                    }
-                    return count > 0.0;
-                }
                 let mut count = 0.0;
                 for &(id, n) in o {
-                    if ids.contains(&id) {
+                    if ids.contains(&id) || data.is_made_for(id, src) {
                         count += n;
                     }
                 }
@@ -125,7 +112,12 @@ fn consume_ammo_for(weapon_idx: u16, ammo: &AmmoType, outfits: Option<&mut [(u16
             crate::systems::ship::consume_energy(fuel, *cost); // ship-track hook
             return None;
         }
-        AmmoType::Weapon(_) => {}
+        AmmoType::Weapon(src) => {
+            // (Some of an oütf that no list below has: all of them in their order.)
+            if outfits.as_deref().is_some_and(|o| o.iter().any(|s| data.is_made_for(s.0, src))) {
+                return consume_ammo(ammo, outfits, fuel, data);
+            }
+        }
     }
     let Some(outfits) = outfits else { return None };
     let ids = &data.weapon_ammo_outfits[weapon_idx as usize];

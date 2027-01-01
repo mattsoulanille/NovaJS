@@ -415,6 +415,8 @@ pub struct Data {
     pub rules: crate::systems::travel::RoomRules,
     /// Distinct static WeaponState fields (`WeaponSlot::statics`): `GameTables::weapon_state_statics`, then the room's.
     pub weapon_state_statics: Table<StaticNo, crate::digest::WeaponStateStatic>,
+    /// The same of a wëap whose rounds somebody here has in an oütf of `GameTables::made_from` (`bring`).
+    pub(crate) mixed: Vec<crate::systems::player::outfits::Mixed>,
     /// How many rows `forget_after` cut of the two lists that are no `Table`: `freed` counts them too.
     pub(crate) cut: u64,
     /// TS entities the slice does not simulate (planets, the singleton),

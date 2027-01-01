@@ -57,7 +57,7 @@ pub fn out_of_ammo(data: &Data, p: &ShipParts, spill: &crate::spill::Spill) -> b
         ammo_weapons += 1;
         if precomputed {
             let ids = &data.weapon_ammo_outfits[s.weapon as usize];
-            if outfits.iter().any(|(o, n)| *n > 0.0 && ids.contains(o)) {
+            if outfits.iter().any(|(o, n)| *n > 0.0 && (ids.contains(o) || data.is_made_for(*o, supply))) {
                 return false;
             }
         } else if outfits.iter()

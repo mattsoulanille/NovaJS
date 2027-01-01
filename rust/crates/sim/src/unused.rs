@@ -40,7 +40,7 @@ impl Debug for ForGood<'_> {
             // (Printed for themselves.)
             game: _,
             // The tables (`Data::tables`); what is made from them; and lists whose owners have come in.
-            names: _, id_kinds: _, cargo_keys: _, lacking: _, weapon_state_statics: _, for_good: _, confirmed: _, strangers: _, uuid_order: _, spill: _, loading: _, cut: _ } = self.0;
+            names: _, id_kinds: _, cargo_keys: _, lacking: _, weapon_state_statics: _, for_good: _, mixed: _, confirmed: _, strangers: _, uuid_order: _, spill: _, loading: _, cut: _ } = self.0;
         let EscortData { kind, peer_kinds: _ } = escorts; // (each with its peer, below)
         let PlayerData { system_id, here, hotkeys, initial_record, stellars, any_bombs, board, planet_spobs, room_rules, room_speed,
             room_names, avg_ships, fixtures, peers: _, calls: _, spobs: _ } = player;
@@ -61,7 +61,7 @@ impl Debug for ForGood<'_> {
 impl Debug for ForGoodOfTables<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> Printed {
         let GameTables { stage, ship_ids, ship_names, ship_turn_rates, ship_blind_spots, ship_mass, ship_death_delay, ship_disable_fraction,
-            weapons, outfits, govts, govt_allied, govt_disp, ship_ai, weapon_ammo_outfits, any_exclusive,
+            weapons, outfits, made_from, govts, govt_allied, govt_disp, ship_ai, weapon_ammo_outfits, any_exclusive,
             ship_shield_image, ship_pd_vulnerable, ship_look, outfit_ship, ship_state, ship_stock, hull_support, stock_support,
             outfit_support, outfit_unread, animations, ship_contribute, ship_fold_rate, ship_cant_be_hailed, ship_board,
             ship_frame_width, ship_runs_away, escort_types, upgrades, deal_ships, missing_weapon, weapon_mounts, bays, asteroid_miner, pass_over_asteroids,
@@ -71,7 +71,7 @@ impl Debug for ForGoodOfTables<'_> {
             data_id: _, system_order: _, game_data: _, others: _, hulls: _, cargo_keys: _, weapon_state_statics: _ } = self.0;
         let mut l = f.debug_list();
         all!(l: stage, ship_ids, ship_names, ship_turn_rates, ship_blind_spots, ship_mass, ship_death_delay, ship_disable_fraction,
-            weapons, outfits, govts, govt_allied, govt_disp, ship_ai, weapon_ammo_outfits, any_exclusive,
+            weapons, outfits, made_from, govts, govt_allied, govt_disp, ship_ai, weapon_ammo_outfits, any_exclusive,
             ship_shield_image, ship_pd_vulnerable, ship_look, outfit_ship, ship_state, ship_stock, hull_support, stock_support,
             outfit_support, outfit_unread, animations, ship_contribute, ship_fold_rate, ship_cant_be_hailed, ship_board,
             ship_frame_width, ship_runs_away, escort_types, upgrades, deal_ships, missing_weapon, weapon_mounts, bays, asteroid_miner, pass_over_asteroids,
@@ -101,6 +101,13 @@ pub(crate) fn for_good(data: &Data) -> Marks {
     m
 }
 
+/// What stays whoever comes and goes: the bundle's own, and `Data::mixed`, of which a step takes what it needs.
+fn stays(data: &Data) -> Marks {
+    let mut m = data.for_good.clone();
+    m.add(&data.mixed);
+    m
+}
+
 /// Frees every number that `oldest`, `now` and the records of `log` from tick `from` on do
 /// not name. The earlier records are gone from `log` then (`InputLog::check` says so of their ticks), and
 /// the ships they brought. `oldest` is the world before `from`'s inputs; none before it is ever
@@ -108,7 +115,7 @@ pub(crate) fn for_good(data: &Data) -> Marks {
 /// kept itself (what a display was last shown). Whether there were any.
 pub fn free(data: &mut Data, log: &mut InputLog, from: usize, oldest: &World, now: &World, others: &dyn Debug) -> bool {
     log.confirm(from);
-    let mut m = data.for_good.clone();
+    let mut m = stays(data);
     add_world(&mut m, oldest);
     add_world(&mut m, now);
     m.add(log);
@@ -120,7 +127,7 @@ pub fn free(data: &mut Data, log: &mut InputLog, from: usize, oldest: &World, no
 
 /// What a bundle's load looked for and nobody has: frees it.
 pub(crate) fn tidy(data: &mut Data, room: &World) {
-    let mut m = data.for_good.clone();
+    let mut m = stays(data);
     add_world(&mut m, room);
     keep(data, m);
 }
@@ -148,7 +155,7 @@ fn keep(data: &mut Data, mut m: Marks) -> bool {
 /// For the checks: the rows in use that neither `room` nor what `log` still has to come names, nor the bundle
 /// for good. After `free` there is none, whoever has been here.
 pub fn left_over(data: &Data, log: &InputLog, room: &World) -> Vec<String> {
-    let mut m = data.for_good.clone();
+    let mut m = stays(data);
     add_world(&mut m, room);
     m.add(log);
     for d in m.of::<DefNo>() {
