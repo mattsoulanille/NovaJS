@@ -62,6 +62,9 @@ export class SpriteSheetSprite {
     smoothLink?: SmoothRotationLink;
     /** Shows a 3D model's picture instead of the sheet ({@link cover}). */
     private covered = false;
+    /** What the 3D model's picture was drawn of, a new object each time it
+     * is drawn: the picture changes, but its texture stays the same one. */
+    coveredBy?: object;
 
     constructor({ displayAssets, image }: { displayAssets: DisplayAssetDataInterface, image: AnimationImage }) {
         this.displayAssets = displayAssets;
@@ -247,8 +250,10 @@ export class SpriteSheetSprite {
      * Shows a 3D model's picture (display/models) until {@link uncover}.
      * The frame, frame set and heading go on being set meanwhile, and are
      * what the model is posed by.
+     * @param drawn see {@link coveredBy}.
      */
-    cover(texture: PIXI.Texture, rotation: number) {
+    cover(texture: PIXI.Texture, rotation: number, drawn?: object) {
+        this.coveredBy = drawn;
         if (!this.covered) {
             this.covered = true;
             if (this.layerName === 'baseImage') {
@@ -266,6 +271,7 @@ export class SpriteSheetSprite {
             return;
         }
         this.covered = false;
+        this.coveredBy = undefined;
         if (this.pixiSprite.destroyed) {
             return; // A graphic torn down while it still held a picture.
         }

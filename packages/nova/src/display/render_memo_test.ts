@@ -174,15 +174,23 @@ describe('TargetPane live FBO memoization', () => {
         pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
         expect(harness.renderCalls).toBe(2);
 
+        // A 3D model's picture was drawn again, into the same texture.
+        const hull = graphic.sprites.get('baseImage')!;
+        hull.coveredBy = { heading: 1 };
+        for (let i = 0; i < 2; i++) {
+            pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
+        }
+        expect(harness.renderCalls).toBe(3);
+
         // Engine glow turns off: redraws.
         glowSprite.alpha = 0;
         pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
-        expect(harness.renderCalls).toBe(3);
+        expect(harness.renderCalls).toBe(4);
 
         // Clearing and re-locking target invalidates cache -> redraws.
         pane.clearTarget();
         pane.drawTarget('Pirate Viper', 100, 100, graphic, false, '', '', null, true);
-        expect(harness.renderCalls).toBe(4);
+        expect(harness.renderCalls).toBe(5);
     });
 
     /**
