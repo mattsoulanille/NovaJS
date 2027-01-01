@@ -246,7 +246,7 @@ describe('a save while escorts go in beside a flying player (#523)', () => {
             gameData as unknown as SimulationGameData);
         /** How many escorts a save taken now would hold. */
         const held = () => saves.buildSaveData()!.escorts.length;
-        const knobs = { refuse: false };
+        const knobs = { refuse: false, breakDown: false };
         const during: number[] = [];
         let uuid = '';
         const bridge = {
@@ -261,7 +261,12 @@ describe('a save while escorts go in beside a flying player (#523)', () => {
         } as unknown as AsyncSimulationBridgeClient;
         const flush = () => flushCarriedJumpEscorts({
             fleet, gameData: gameData as unknown as SimulationGameData,
-            ownerUuid: () => 'peer-1',
+            ownerUuid: () => {
+                if (knobs.breakDown) {
+                    throw new Error('broke down');
+                }
+                return 'peer-1';
+            },
         }, bridge, live.world);
         return {
             live, escort, fleet, held, during, flush, knobs, uuid: () => uuid,
@@ -307,10 +312,45 @@ describe('a save while escorts go in beside a flying player (#523)', () => {
         expect(b.held()).toBe(0);
     });
 
+    it('has them back on the roster, once, when the flush breaks down before '
+        + 'anything went in', async () => {
+            const b = bench();
+            b.knobs.breakDown = true;
+            await expectAsync(b.flush()).toBeRejectedWithError('broke down');
+            expect(b.fleet.jumping.map(row => row.uuid)).toEqual(['old']);
+            expect(b.held()).toBe(1);
+            b.fleet.jumping.length = 0;
+            expect(b.held()).toBe(0);
+        });
+
     it('forgets them with the world they were going into', async () => {
         const b = bench();
         await b.flush();
         b.fleet.resetSlotFloor();
+        expect(b.held()).toBe(0);
+    });
+
+    it('lets go of one that is carried out again before it was ever shown',
+        async () => {
+            // In with the frame that lands it: the display never holds it.
+            const b = bench();
+            await b.flush();
+            b.fleet.pushCarried(b.fleet.landed,
+                { player: PLAYER, uuid: b.uuid(), entity: b.escort });
+            expect(b.held()).toBe(1);
+            // Sold in the port (or lifted off again, and lost in a fight).
+            b.fleet.landed.length = 0;
+            expect(b.held()).toBe(0);
+        });
+
+    it('lets go of one that shows under another uuid', async () => {
+        const b = bench();
+        await b.flush();
+        const again = new Entity('escort', b.escort.components);
+        b.live.world.entities.set('another', again);
+        b.fleet.escortReturned('another', again);
+        expect(b.held()).toBe(1);
+        b.live.world.entities.delete('another');
         expect(b.held()).toBe(0);
     });
 });

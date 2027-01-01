@@ -316,10 +316,14 @@ export class FleetLedger {
         this.goingIn.add(hold);
     }
 
-    /** `uuid` is in the display world, or died on its way there. */
-    private noteShown(uuid: string): void {
+    /**
+     * The rows `known` names are accounted for elsewhere: in the display
+     * world, on a roster, or dead. A row left behind would put the ship
+     * back into every save once it is sold or dies, until the next system.
+     */
+    private letGoOfGoingIn(known: (row: CarriedEscort) => boolean): void {
         for (const hold of this.goingIn) {
-            hold.escorts = hold.escorts.filter(row => row.uuid !== uuid);
+            hold.escorts = hold.escorts.filter(row => !known(row));
             if (hold.escorts.length === 0) {
                 this.goingIn.delete(hold);
                 this.holds.delete(hold);
@@ -377,7 +381,7 @@ export class FleetLedger {
 
     /** A DeathEvent was seen for `uuid`: its removal is a destruction. */
     noteDeath(uuid: string): void {
-        this.noteShown(uuid);
+        this.letGoOfGoingIn(row => row.uuid === uuid);
         this.recentDeaths.add(uuid);
         if (this.recentDeaths.size > RECENT_DEATHS) {
             const oldest = this.recentDeaths.values().next().value;
@@ -475,7 +479,6 @@ export class FleetLedger {
      * explains must count as a loss again, not as that old destruction.
      */
     escortReturned(uuid: string, entity?: Entity): void {
-        this.noteShown(uuid);
         this.recentDeaths.delete(uuid);
         // Whatever roster row names this escort is stale now that it is in
         // the world: by uuid (the same entity back — on `lost`, or on a
@@ -497,6 +500,7 @@ export class FleetLedger {
         const stale = (row: CarriedEscort) => row.uuid === uuid
             || (identity !== undefined && row.player === player
                 && escortIdentityOf(row.entity) === identity);
+        this.letGoOfGoingIn(stale);
         for (const roster of this.rosters) {
             for (let i = roster.length - 1; i >= 0; i--) {
                 if (stale(roster[i])) {
@@ -628,6 +632,9 @@ export class FleetLedger {
     pushCarried(rows: CarriedEscort[],
         data: { player: string, uuid: string, entity: Entity }): void {
         const row = { player: data.player, uuid: data.uuid, entity: data.entity };
+        // Landed or jumped out in the very frame that put it in: the
+        // display never showed it, and the roster has it from here on.
+        this.letGoOfGoingIn(held => held.uuid === data.uuid);
         const existing = rows.findIndex(r => r.uuid === data.uuid);
         if (existing >= 0) {
             rows[existing] = row;
