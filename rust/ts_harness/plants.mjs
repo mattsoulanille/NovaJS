@@ -851,6 +851,9 @@ const PLANTS = [
     [722, `after a refused tick the host has no answer`, 'sim_wasm/src/display_bridge.rs', `super::whole(e).map(`, `super::whole(e).filter(|_| !sim::plant(722)).map(`, MODULE('a_refused_tick')],
     [723, `the engine says that TS takes a stellar away, where TS lets no peer do it`, 'sim/src/systems/player/input.rs', `"removeEntity" => why.ends_with`, `"removeEntity" => !crate::plant(723) && why.ends_with`, CLIENTS(56724, '--anything', '--values')],
     [724, `the engine says that TS drops an accept in the place of a stellar, which TS plays`, 'sim/src/systems/player/input.rs', `            let alone = !of_ts && (`, `            let alone = !of_ts && !(crate::plant(724) && h.kind == "acceptMission") && (`, CLIENTS(56724, '--anything', '--values')],
+    // Who is armed otherwise than their oütfs give.
+    [732, `a ship listed as oddly armed is judged by the last of its arrivals`, 'sim/src/derive_check.rs', `            *r.listed.entry(uuid.to_string()).or_default() |= given != has;`, `            let any = r.listed.entry(uuid.to_string()).or_default();\n            *any = given != has || *any && !crate::plant(732);`, REFUSED('who_is_listed_as')],
+    [733, `one that never is so is not told`, 'sim/src/derive_check.rs', `!**otherwise && !data.genesis_names`, `!**otherwise && !crate::plant(733) && !data.genesis_names`, REFUSED('who_is_listed_as')],
 ];
 
 // (A number that is gone, or never was, would be counted as caught.)

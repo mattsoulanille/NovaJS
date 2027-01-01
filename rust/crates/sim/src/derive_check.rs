@@ -29,6 +29,7 @@ use crate::systems::{bays, derive, ship, spawn};
 use crate::world::{IdKind, Time, Uuid, World};
 use detmath::{self as m, Random};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// How many ships were compared, and what differs.
 #[derive(Default, Debug)]
@@ -38,6 +39,8 @@ pub struct Report {
     /// Those that were not, and why: a fighter whose shïp is refused, which no ship of this room launches;
     /// an entrant that the engine or already the harness turns away.
     pub refused: Vec<String>,
+    /// Of each ship that the scene lists as armed otherwise than its oütfs give (`oddCounts`): whether it was, in any of its arrivals.
+    listed: BTreeMap<String, bool>,
 }
 
 fn empty() -> World {
@@ -174,7 +177,9 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
     }
     data.strangers.clear();
     data.begin_log();
-    let odd = |v: &Value| Odd { rounds: ts["oddRounds"] == true, counts: ts["oddCounts"] == true, listed: ts["oddCounts"].as_array().is_some_and(|l| l.contains(&v["uuid"])) };
+    fn odd<'a>(ts: &Value, v: &'a Value) -> Odd<'a> {
+        Odd { rounds: ts["oddRounds"] == true, counts: ts["oddCounts"] == true, listed: v["uuid"].as_str().filter(|_| ts["oddCounts"].as_array().is_some_and(|l| l.contains(&v["uuid"]))) }
+    }
     let added = ts["added"].as_array().map_or(&[][..], |l| l);
     if !added.is_empty() {
         let mut alone = crate::scene::load_beside(&ts["alone"], data).map_err(|e| format!("derive: the room of an arrival's first step (alone): {e}"))?;
@@ -182,13 +187,18 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
         for v in added {
             // (Under that name nobody comes in, in TypeScript either.)
             let no_step = v["uuid"] == "singleton" && v.get("provided").is_none();
-            if let Some(a) = arrival(&mut r, &mut alone.data, v, By::AddEntity, "derived", odd(v))?.filter(|_| !no_step) {
+            if let Some(a) = arrival(&mut r, &mut alone.data, v, By::AddEntity, "derived", odd(ts, v))?.filter(|_| !no_step) {
                 first_step(&mut r, &alone.world, &mut alone.data, a, v)?;
             }
         }
     }
     for v in ts["missionShips"].as_array().into_iter().flatten() {
-        arrival(&mut r, data, v, By::Mission, "components", odd(v))?;
+        arrival(&mut r, data, v, By::Mission, "components", odd(ts, v))?;
+    }
+    // (Of all its arrivals together: one that leaves may come back with what its oütfs give. And one that was in the room from the start was so armed then,
+    // which is in no list here.)
+    for (uuid, _) in r.listed.iter().filter(|(uuid, otherwise)| !**otherwise && !data.genesis_names.contains(uuid)) {
+        r.differences.push(format!("{uuid}: oddCounts: each time it comes it has what its oütfs give, TS says that it has not"));
     }
     let of = |v: &Value| v.as_object().map_or(0, |o| o.len()) + v.as_array().map_or(0, |a| a.len());
     let there = LISTS.iter().map(|l| of(&ts[*l])).sum::<usize>();
@@ -200,7 +210,7 @@ pub fn check(ts: &Value, data: &mut Data) -> Result<Report, String> {
 
 /// A ship that an input brings: `v.entity` as the engine reads it of the record against `v[comps]`, the same as TypeScript
 /// decodes and derives it, all of it. None: it does not come in.
-fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd: Odd) -> Result<Option<Arrival>, String> {
+fn arrival(r: &mut Report, data: &mut Data, v: &Value, by: By, comps: &str, odd: Odd<'_>) -> Result<Option<Arrival>, String> {
     let uuid = v["uuid"].as_str().ok_or("a ship without a uuid")?;
     let name = format!("{} {}", if by == By::Mission { "mission ship" } else { "addEntity of" }, uuid);
     let a = match crate::intake::check(&v["entity"]) {
@@ -298,13 +308,13 @@ fn only(w: &World, uuid: Uuid) -> World {
 
 /// What a scene says of its records: that they send a ship what its oütfs do not give. `arrival` compares it as it was sent.
 #[derive(Clone, Copy, Default)]
-struct Odd {
+struct Odd<'a> {
     /// Lists of rounds.
     rounds: bool,
     /// How many of each wëap (many_pilots.mjs --values), or what its wëaps are in another game (missing_ids.mjs).
     counts: bool,
-    /// The same, said of this one ship: then it must be so.
-    listed: bool,
+    /// The same, said of this one ship (its uuid): then it must be so, in one of its arrivals.
+    listed: Option<&'a str>,
 }
 
 fn hull<'a>(data: &'a Data, c: &Components) -> &'a str {
@@ -313,7 +323,7 @@ fn hull<'a>(data: &'a Data, c: &Components) -> &'a str {
 
 /// `provided`: of a template's ship, the one a step later as TS has it, and the bundle's own components of it, for what the engine
 /// makes anew and so does not read (`known::PROVIDED`); of a fighter, how fast its carrier flew in that step. `sent`: whether a record sent it that component.
-fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provided: Option<(World, &Value, Option<f64>)>, sent: &dyn Fn(&str) -> bool) {
+fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd<'_>, provided: Option<(World, &Value, Option<f64>)>, sent: &dyn Fn(&str) -> bool) {
     r.ships += 1;
     let of = hull(data, &w.entities[0].c).to_string();
     let mut differs = |what: &str, ours: &dyn std::fmt::Debug, ts: &dyn std::fmt::Debug| {
@@ -349,10 +359,8 @@ fn ship(r: &mut Report, data: &Data, name: &str, mut w: World, odd: Odd, provide
         // (A launcher that is its own round leaves its wëap when it is gone: what a record sends of such a ship is as it was.)
         let own_round = |s: &WeaponSlot| data.weapon_mounts[s.weapon as usize].supply.iter().any(|&o| data.outfit_mounts[o as usize].weapons.iter().any(|m| m.0 == s.weapon));
         let (given, has) = (Some(d.weapons_state.iter().map(slot).collect::<Vec<_>>()), p.state_in(w.spill()).map(|s| s.iter().map(slot).collect::<Vec<_>>()));
-        if sent("WeaponsStateComponent") && odd.listed {
-            if given == has {
-                differs("oddCounts", &"it has what its oütfs give", &"that it has not");
-            }
+        if let Some(uuid) = odd.listed.filter(|_| sent("WeaponsStateComponent")) {
+            *r.listed.entry(uuid.to_string()).or_default() |= given != has;
         } else if !(sent("WeaponsStateComponent") && (odd.counts || p.state_in(w.spill()).into_iter().flatten().any(own_round))) {
             same!("WeaponsStateComponent", given, has);
         }

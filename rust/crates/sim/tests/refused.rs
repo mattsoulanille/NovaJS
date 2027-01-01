@@ -216,6 +216,31 @@ fn a_template_that_has_seen_a_rock() {
     assert!(asked.iter().all(|n| *n > 0), "{asked:?}");
 }
 
+/// A scene says of a ship that it is armed otherwise than its oütfs give (`oddCounts`): so it must be in one of its arrivals, and need not in the others.
+#[test]
+fn who_is_listed_as_oddly_armed() {
+    let g = fixture::good("drop_follower");
+    let told = |ts: &Value| {
+        let mut s = load_bundle(&g.bundle.to_string()).unwrap();
+        sim::derive_check::check(ts, &mut s.data).unwrap().differences
+    };
+    let mut ts = g.ts.clone();
+    ts["oddCounts"] = json!(["ann"]);
+    let said = told(&ts);
+    assert!(said.len() == 1 && said[0].starts_with("ann: oddCounts: "), "{said:?}");
+    // The first of her two has one more of a wëap; she comes back as she should be.
+    let first = ts["added"].as_array_mut().unwrap().iter_mut().find(|v| v["uuid"] == "ann").unwrap();
+    for half in ["derived", "provided"] {
+        first[half]["WeaponsStateComponent"][0][1]["count"] = json!(7);
+    }
+    fixture::comp(&mut first["entity"], "WeaponsStateComponent")[0][1]["count"] = json!(7);
+    assert_eq!(told(&ts), [""; 0]);
+    // (And nobody may be so without a word.)
+    ts["oddCounts"] = json!([]);
+    let said = told(&ts);
+    assert!(said.len() == 1 && said[0].contains("WeaponsStateComponent"), "{said:?}");
+}
+
 /// Something the engine does do, ahead of what it refuses: it must not be done.
 /// Submunitions of a wëap that no room takes: of more kinds than a shot counts (`SubCounts::MAX_SUB_KINDS`), or none.
 fn nine_kinds(bad: bool) -> Value {
