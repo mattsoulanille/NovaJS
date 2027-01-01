@@ -158,7 +158,7 @@ export function drawMixed(scenario, r) {
 }
 
 /** How long a line is away, and when the server hears that it is: at once, later, or
- * only by the new connection (half open). */
+ * only by the new connection or its silence (half open). */
 const awayFor = r => ({ awayMs: r.pick([0, 20, 150, 600, 2000, 6000]), heardMs: r.pick([0, 0, 200, 3000, null]) });
 
 /** Who has the fault `plant`, or nobody in this scenario. */
@@ -428,8 +428,11 @@ export const withCuts = (scenario, cuts) => ({ ...scenario,
  * up; without those that the scenario asks for, which one under way swallows.
  * `steady`: only those whose own line never went. In one room either may have more:
  * with other messages on the lines each has another delay, and a line that goes as a
- * join is answered goes a moment before or after it. Over many rooms they must come
- * to the same, and each steady one that has more is to be explained (--trace=why).
+ * join is answered goes a moment before or after it. Each steady one that has more is
+ * to be explained (--trace=why). Of the others those of `mixed` have a few more, as its
+ * lines are aimed at the middle of a join and those of `alone` go by the clock: the
+ * other way round (aimed in `alone`, by the clock in the other) it was `alone` that had
+ * them, 165 to 150 in 111 rooms, where it had been 152 to 162.
  */
 export function othersResyncs(alone, mixed, cuts) {
     const gaveUp = new Set(mixed.played.filter(({ refusal }) => refusal !== undefined).map(({ peer }) => peer));

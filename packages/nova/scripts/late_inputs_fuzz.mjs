@@ -747,7 +747,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             const copy = structuredClone(message);
             const sentAt = clock.now;
             // (Not one that has something else of its tick in it: that would be missed.)
-            const late = engines && rollback?.kind === 'inputs' && rollback.record.inputs.length === 1
+            // (Nor once everything is to come through.)
+            const late = engines && clock.now < 1000 + scenario.durationMs && rollback?.kind === 'inputs' && rollback.record.inputs.length === 1
                 && links.get(uuid).late.get(rollback.record.inputs[0].uuid);
             if (late) {
                 const { lines } = links.get(uuid);
@@ -808,9 +809,10 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 if (room.members.delete(old)) { publishMembers(room); }
             }
         };
-        if (heardMs !== null) {
-            clock.at(clock.now + heardMs, () => serverDo(gone));
-        }
+        // (One that nobody hears of answers no ping: the new one may go before it is through.)
+        const foundMs = heardMs ?? 10_000;
+        lateUntil = Math.max(lateUntil, clock.now + foundMs);
+        clock.at(clock.now + foundMs, () => serverDo(gone));
         clock.at(clock.now + awayMs, () => {
             link.id = `${uuid}~${link.lines}`;
             link.lines++;
@@ -821,14 +823,13 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 gone();
                 here.memberSince = clock.now;
                 here.room.members.add(id);
-                // (The id comes in the first frame, before anything of the room.)
+                // (Open once the server has answered; its first frame, before anything of the room, is the id.)
+                send(uuid, 'down', here, () => here.comm.connected.next(true));
                 send(uuid, 'down', here, () => {
                     if (!here.left) { here.comm.uuid = id; }
                 });
                 publishMembers(here.room);
             });
-            // The socket is open a round trip later.
-            send(uuid, 'down', here, () => here.comm.connected.next(true));
         });
     }
     /** What `session` is in the middle of. */
