@@ -38,9 +38,9 @@ await import(bundle);
 parentPort.on('message', async ({ check, ms }) => {
     if (check === 'memory') {
         // (What was left is let go of in later turns.)
-        for (let i = 0; i < 3; i++) { await new Promise(resolve => setTimeout(resolve)); collect(); }
+        for (let i = 0; i < 3; i++) { await new Promise(resolve => setTimeout(resolve, 20)); collect(); }
         const live = memories.map(memory => memory.deref()).filter(Boolean);
-        parentPort.postMessage({ check: 'memory', heap: process.memoryUsage().heapUsed, started: memories.length,
+        parentPort.postMessage({ check: 'memory', heap: process.memoryUsage().heapUsed, buffers: process.memoryUsage().arrayBuffers, started: memories.length,
             wasm: live.reduce((sum, memory) => sum + memory.buffer.byteLength, 0) });
     } else if (check === 'busy') {
         const until = performance.now() + ms;

@@ -135,6 +135,17 @@ describe('the worker that is kept from system to system', () => {
         expect(workers.length).toBe(1);
     });
 
+    it('is waited for no longer than one timer takes in a tab in the background', async () => {
+        const real = setTimeout, SLOW = 200;
+        spyOn(globalThis, 'setTimeout').and.callFake(((call: () => void, ms = 0) => real(call, Math.max(ms, SLOW))) as typeof setTimeout);
+        leaves = () => new Promise(() => { });
+        await (await kept.open(serializer)).client.close();
+        const [, opening] = await timed(kept.open(serializer));
+        expect(opening).toBeGreaterThan(SLOW * 0.9);
+        expect(opening).toBeLessThan(SLOW * 2);
+        expect(workers.map(worker => worker.ended)).toEqual([true, false]);
+    });
+
     it('goes to the last of two that ask for it while it leaves', async () => {
         let left: (sound: boolean) => void = () => { };
         leaves = () => new Promise(resolve => { left = resolve; });

@@ -15,9 +15,11 @@ import type {
 export const LEAVE_LIMIT_MS = 300;
 /** The same for one that was made before there was a system for it (prepare). */
 const PREPARE_LIMIT_MS = 5000;
-/** That time is counted in so many parts, each begun when the last is over: an
- * answer that is there already is read before a page that was busy gives up. */
-const PARTS = 6;
+/** When that time is over, the page reads what has come so many times before it
+ * gives up: one that was busy for as long may have the answer there already. (By
+ * messages, not by timers: in a tab in the background each of those takes a
+ * second, and after a while a minute.) */
+const LAST_READS = 6;
 
 /** A system's simulation: its worker, and the two ends of its bridge. */
 export interface KeptSimulation {
@@ -141,8 +143,14 @@ export class KeptWorker {
     }
 
     private async limit(ms: number): Promise<false> {
-        for (let part = 0; part < PARTS; part++) {
-            await new Promise(resolve => setTimeout(resolve, ms / PARTS));
+        await new Promise(resolve => setTimeout(resolve, ms));
+        for (let read = 0; read < LAST_READS; read++) {
+            const { port1, port2 } = new MessageChannel();
+            await new Promise(resolve => {
+                port1.onmessage = resolve;
+                port2.postMessage(undefined);
+            });
+            port1.close();
         }
         return false;
     }

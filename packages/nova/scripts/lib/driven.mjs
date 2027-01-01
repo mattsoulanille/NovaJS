@@ -44,6 +44,7 @@ const SETTLE_MS = 2000;
 const HOST = real => `
     export * from ${JSON.stringify(real)};
     import { SimulationBridgeHost as Host } from ${JSON.stringify(real)};
+    import { unwrapRollbackMessage } from './rollback_protocol.js';
     const { grid, first } = self.drivenPlan;
     const HELM = 2;
     let rooms = 0;
@@ -195,6 +196,11 @@ const HOST = real => `
                 self.driven.happened(name, tick, this.core.systemId);
                 if (name === self.driven.resyncOn) {
                     self.driven.resyncOn = undefined;
+                    // (No answer of the room comes: this lasts until the system is left.)
+                    const room = this.communicator, hears = room.receiveMessage;
+                    room.receiveMessage = (source, message) => {
+                        if (unwrapRollbackMessage(message)?.kind !== 'catchUp') { hears.call(room, source, message); }
+                    };
                     void this.resync(true);
                 }
             }
@@ -401,13 +407,22 @@ function prepare(player) {
         t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
-    // The simulation workers that the page has had.
-    window.simulationWorkers = 0;
+    // The simulation workers that the page has had, and those that it has.
+    window.simulationWorkers = window.liveWorkers = 0;
     const { Worker } = window;
     window.Worker = class extends Worker {
         constructor(url, ...rest) {
             super(url, ...rest);
-            if (String(url).includes('simulation_bridge')) { window.simulationWorkers++; }
+            if (String(url).includes('simulation_bridge')) {
+                this.simulates = true;
+                window.simulationWorkers++;
+                window.liveWorkers++;
+            }
+        }
+        terminate() {
+            if (this.simulates) { window.liveWorkers--; }
+            this.simulates = false;
+            super.terminate();
         }
     };
     const told = window.told = [];
@@ -420,8 +435,31 @@ function prepare(player) {
     };
     window.refuseNow = () => channel.postMessage({ refuseNow: true });
     window.resync = () => channel.postMessage({ resync: true });
-    /** ... as soon as the worker tells of this event. */
+    /** ... as soon as the worker tells of this event, and without an end. */
     window.resyncOn = event => channel.postMessage({ resyncOn: event });
+    /** Escape, a hundred times a second from that state of the client on, until the
+     * title is up: 'jumping' is from the jump's first moment, 'arrived' a second after it. */
+    window.escapeFrom = what => new Promise(resolve => {
+        const seen = [], until = Date.now() + 70_000;
+        let pressing = false, arrived;
+        const jumping = () => [...window.displayWorld.entities.values()].some(({ components }) => {
+            const has = new Map([...components].map(([{ name }, value]) => [name, value]));
+            return has.has('JumpSequence') && has.get('ControlledBy')?.peerId === window.communicator.uuid;
+        });
+        const timer = setInterval(() => {
+            const { kind } = window.novaClientState();
+            // (It is at the exit for no more than a moment, if at all.)
+            if (seen.at(-1) !== kind && kind !== 'tearingDown') { seen.push(kind); }
+            if (kind === 'inSpace' && seen.includes('transit')) { arrived ??= Date.now(); }
+            pressing ||= kind === what || what === 'jumping' && kind === 'inSpace' && jumping() || what === 'arrived' && Date.now() - arrived > 1000;
+            if (kind === 'title' || Date.now() > until) {
+                clearInterval(timer);
+                resolve(seen);
+            } else if (pressing) {
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+            }
+        }, 10);
+    });
     window.spawn = ships => channel.postMessage({ spawn: ships });
     const ask = what => new Promise(resolve => {
         channel.addEventListener('message', function answer({ data }) {

@@ -10,6 +10,7 @@ import { makeSystem } from '../nova_plugin/make_system.js';
 import { ControlledByComponent } from '../nova_plugin/player/index.js';
 import { makeShip } from '../nova_plugin/ship/index.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
+import { requestCatchUp } from './rollback_messages.js';
 import { unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import type { SimulationCore } from './simulation_core.js';
@@ -127,6 +128,13 @@ describe('a system that was left', () => {
         expect(asked('joinRequest')).toBe(2);
         leave();
         await expectQuiet(resync);
+    });
+
+    it('is not waited for when it was left before it asked', async () => {
+        room.close();
+        const from = performance.now();
+        expect(await requestCatchUp(room, { timeoutMs: 10_000, fresh: false }, () => { })).toBeUndefined();
+        expect(performance.now() - from).toBeLessThan(2000);
     });
 
     it('takes nothing that was staged as it was left', async () => {

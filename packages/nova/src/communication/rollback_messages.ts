@@ -163,9 +163,9 @@ export function requestCatchUp(
 ): Promise<CatchUpMessage | undefined> {
     return new Promise<CatchUpMessage | undefined>(resolve => {
         const subscription = communicator.messages.subscribe({ complete: () => {
-            // (The worker left the system: worker_room_communicator.ts.)
-            stop();
-            resolve(undefined);
+            // (The worker left the system: worker_room_communicator.ts. If it had
+            // already, this is called before there is anything to stop.)
+            queueMicrotask(() => { stop(); resolve(undefined); });
         }, next: ({ source, message }) => {
             // Only the relay answers a join; a catchUp from anyone
             // else would hand us a fabricated world to reconstruct.

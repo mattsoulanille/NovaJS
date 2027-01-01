@@ -6,10 +6,11 @@
  * same. And it may not grow: at the end it says where its memory settled.
  *
  *   npx turbo run build --filter=nova && npm run build:rust     (in packages/nova)
- *   node scripts/kept_worker_check.mjs [--engine rust|both] [--changes 200] [--seed 66000] [--jobs 3] [--only <n>] [--bundle]
+ *   node scripts/kept_worker_check.mjs [--engine rust|both] [--changes 200] [--seed 66000] [--jobs 3] [--only <n> | --alone] [--bundle]
  *
  * The workers are the build's own bundle (with --bundle, one of dist/src as it
- * is now) in threads of their own, the synthetic
+ * is now; with --alone, one worker through all of it, compared with none, which
+ * is quicker and enough for the memory) in threads of their own, the synthetic
  * game data come from a server of its own, and this file is the page and the
  * room: it hands out a log that it wrote beforehand, so that both workers play
  * the same ticks whatever the clock says. Each system comes at least once after
@@ -29,7 +30,14 @@ import express from 'express';
 
 const value = (name, or) => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : or;
 const kind = value('--engine', 'rust'), changes = Number(value('--changes', 200)), SEED = Number(value('--seed', 66000)), jobs = Number(value('--jobs', 3));
-const only = value('--only') === undefined ? undefined : Number(value('--only'));
+const only = process.argv.includes('--alone') ? -1 : value('--only') === undefined ? undefined : Number(value('--only'));
+/** What the worker may keep of each system in the second half, in bytes: with
+ * 200 changes some 2.5 MB. (The engine takes its memory a MB at a time, so that
+ * one late step is no leak; and the modules' caches still fill a little.) */
+const LEFT_BY_EACH = 25_000;
+/** The draws of the visit after which it is measured: one in which shots burst
+ * and land, which is when those modules let go of the worlds before. */
+const LIKE = 3;
 // (The first: as far as a worker plays that has heard of nothing but the start.)
 const WARM = 330, TICKS = WARM + 150, OWN = 'p0';
 const NOVA = path.resolve(import.meta.dirname, '..');
@@ -112,9 +120,10 @@ async function worldOf(system) {
     return worlds.get(system);
 }
 
-/** What happens there, by the log of a room: the same each time it is asked. */
-async function visit(n, system) {
-    const { random, int, pick } = draws(SEED * 1000 + n), world = await worldOf(system), serializer = world.resources.get(SerializerResource);
+/** What happens there, by the log of a room: the same each time it is asked.
+ * With `like`, as in every visit that has it. */
+async function visit(n, system, like) {
+    const { random, int, pick } = draws(like ?? SEED * 1000 + n), odd = (like ?? n) % 2, world = await worldOf(system), serializer = world.resources.get(SerializerResource);
     const planets = [...world.entities.keys()].filter(uuid => uuid.startsWith('planet ')), home = world.entities.get(planets[0])?.components.get(MovementStateComponent)?.position;
     const ship = async (id, { owner, pilot, npc, at, more = {} } = {}) => {
         const made = (npc ? makeNpc : makeShip)(await gameData.data.Ship.get(id));
@@ -154,8 +163,8 @@ async function visit(n, system) {
     if (random() < 0.5) { put(TICKS - 40, OWN, { kind: 'abortMission', aborted: { missionId: 'nova:900', ranksGranted: [pick(ids.Rank)], creditsDelta: -5 } }); }
     // The landing just before the end: every second time at once, otherwise by the autopilot.
     if (planets.length > 0) {
-        if (n % 2) { put(begins + 1, OWN, { kind: 'setPlanetTarget', target: planets[0] }); }
-        for (let tick = TICKS - 24; tick < TICKS; tick += 8) { put(tick, OWN, n % 2 ? key('land') : { kind: 'autopilot', target: planets[0] }); }
+        if (odd) { put(begins + 1, OWN, { kind: 'setPlanetTarget', target: planets[0] }); }
+        for (let tick = TICKS - 24; tick < TICKS; tick += 8) { put(tick, OWN, odd ? key('land') : { kind: 'autopilot', target: planets[0] }); }
     }
     // Those who are heard of late. (In a hull whose data are there: how long it took to get them would count.)
     const late = [];
@@ -166,7 +175,7 @@ async function visit(n, system) {
     }
     records.sort((a, b) => a.tick - b.tick);
     let baseline;
-    if (n % 3 === 2) {
+    if (like === undefined && n % 3 === 2) {
         const world = await makeSystem(system, gameData, 'worker');
         world.resources.set(CommunicatorResource, new MockCommunicator('server'));
         const core = new TypeScriptCore(world, gameData, { capacity: 60, packProjectiles: true, listener: { wantsEvents: () => false, event() { }, died() { }, checkpoint() { } } });
@@ -178,7 +187,7 @@ async function visit(n, system) {
         baseline = { tick: at.tick, snapshot: structuredClone(at.encode()) };
         core.close();
     }
-    return { n, system, records, late, baseline, timeline: `room ${n}`, disturb: n % 4 === 3 ? ['steps', 'resync', 'replay'][(n >> 2) % 3] : undefined };
+    return { n, system, records, late, baseline, timeline: `room ${n}`, disturb: like === undefined && n % 4 === 3 ? ['steps', 'resync', 'replay'][(n >> 2) % 3] : undefined };
 }
 
 // ------------------------------------------------------------------- a worker
@@ -291,8 +300,11 @@ async function play(kept, { n, system, records, late, baseline, timeline, distur
 
 // --------------------------------------------------------------------- the run
 
-const order = systemsInTurn(), started = Date.now();
-const visits = order.map((system, n) => ({ n, system }));
+const started = Date.now(), turn = systemsInTurn();
+// The memory is measured after visits that are all the same one: the standard
+// engine's modules still have a world or two of the last systems, large or small.
+const visits = turn.flatMap((system, i) => i % 20 === 0 ? [{ system }, { system: turn[0], like: LIKE }] : [{ system }]).map((each, n) => ({ ...each, n }));
+const order = visits.map(({ system }) => system);
 const happened = new Map();
 let comparisons = 0, backs = 0;
 const freshOf = new Map(), waiting = [...visits];
@@ -301,7 +313,7 @@ async function playFresh() {
     for (let next; (next = waiting.shift());) {
         if (only !== undefined && next.n !== only) { continue; }
         const kept = new KeptWorker(() => makeWorker(errors), 5000);
-        next.fresh.resolve((await play(kept, await visit(next.n, next.system), false)).saw);
+        next.fresh.resolve((await play(kept, await visit(next.n, next.system, next.like), false)).saw);
         kept.end();
     }
 }
@@ -310,8 +322,8 @@ const fresh = Promise.all(Array.from({ length: jobs }, playFresh));
 
 let workers = 0, first, last = { quiet() { } };
 const kept = new KeptWorker(() => { workers++; return makeWorker(errors); }, 5000), memory = [];
-for (const { n, system } of visits) {
-    const what = await visit(n, system), here = await play(kept, what, true);
+for (const { n, system, like } of visits) {
+    const what = await visit(n, system, like), here = await play(kept, what, true);
     last.quiet();
     last = here;
     first ??= here.worker;
@@ -332,7 +344,7 @@ for (const { n, system } of visits) {
             }
         });
     }
-    if (n % 20 === 0 || n === visits.length - 1) {
+    if (like !== undefined) {
         await kept.leaving;
         memory.push({ n, ...await first.ask('memory') });
     }
@@ -342,10 +354,13 @@ for (const event of ['LandEvent', 'ProjectileExplodeEvent', 'DeathEvent', 'ShipD
     if (!happened.has(event)) { fail(`no ${event} in any of the systems: this looked at too little`); }
 }
 const mb = bytes => (bytes / 2 ** 20).toFixed(1);
-real.log(memory.map(({ n, wasm, heap, started }) => `  after ${n}: wasm ${mb(wasm)} MB, heap ${mb(heap)} MB, ${started} instances`).join('\n'));
-const half = memory.filter(({ n }) => n >= changes / 2);
-if (half.at(-1).wasm !== half[0].wasm || half.at(-1).started !== 1) { fail('the engine still grows in the second half'); }
-if (half.at(-1).heap > half[0].heap * 1.1) { fail('what JavaScript keeps still grows in the second half'); }
+real.log(memory.map(({ n, wasm, heap, buffers, started }) => `  after ${n}: wasm ${mb(wasm)} MB, heap ${mb(heap)} MB, buffers ${mb(buffers)} MB, ${started} instances`).join('\n'));
+const middle = memory.find(({ n }) => n >= visits.length / 2), atEnd = memory.at(-1), systems = atEnd.n - middle.n;
+const grown = of => of(atEnd) - of(middle), tooMuch = bytes => bytes > LEFT_BY_EACH * systems;
+const engineGrew = grown(({ wasm }) => wasm), scriptGrew = grown(({ heap, buffers }) => heap + buffers);
+if (atEnd.started !== 1) { fail(`${atEnd.started} instances of the engine`); }
+if (tooMuch(engineGrew)) { fail(`the engine still grows: ${mb(engineGrew)} MB in the last ${systems} systems`); }
+if (tooMuch(scriptGrew)) { fail(`what JavaScript keeps still grows: ${mb(scriptGrew)} MB in the last ${systems} systems`); }
 real.log(`ok: ${kind}, ${changes} changes of system in one worker (${workers}), ${comparisons} comparisons with new ones, back ${backs} times, in ${Math.round((Date.now() - started) / 1000)} s; `
     + [...happened].sort((a, b) => b[1] - a[1]).map(([name, n]) => `${name.replace('Event', '')} ${n}`).join(', '));
 process.exit(0);

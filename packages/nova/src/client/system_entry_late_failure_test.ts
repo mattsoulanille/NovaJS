@@ -28,6 +28,7 @@ import {
     PendingEscortsComponent, pendingHires, setPendingHireCargo,
 } from '../spaceport/pending_escorts.js';
 import { ClientStateSlot, liveSystem } from './client_state.js';
+import { DirectConnections } from './direct_connections.js';
 import { FleetLedger } from './fleet_ledger.js';
 import type { ClientRuntime } from './runtime.js';
 import { SessionTransitions } from './session_transitions.js';
@@ -389,17 +390,21 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
         expect(ended.length).toBe(1);
     });
 
-    it('on the Rust engine: the room hears nothing from a system that was left', async () => {
+    it('on the Rust engine: the room and its players hear nothing from a system that was left', async () => {
+        const direct = spyOn(DirectConnections.prototype, 'send');
         for (const kept of [true, false]) {
+            direct.calls.reset();
             const { enter, worlds, said } = await bench({ kept });
             await enter();
             const [world] = worlds;
             await world!.say!('before');
+            await world!.sayDirect!(new Uint8Array(1));
             world!.closed = true;
             await world!.say!('late');
             await world!.sayDirect!(new Uint8Array(1));
             // (The standard engine's worker is gone by then.)
             expect(said).toEqual(kept ? ['before'] : ['before', 'late']);
+            expect(direct).toHaveBeenCalledTimes(kept ? 1 : 2);
         }
     });
 

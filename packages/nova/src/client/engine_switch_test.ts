@@ -107,6 +107,16 @@ describe('the switch between the engines', () => {
             await title;
             expect(prepare).not.toHaveBeenCalled();
         });
+
+        it('has none made if the engine comes when the player has gone in', async () => {
+            let load: (engine: LoadedEngine) => void = () => { };
+            const engine = make('rust', { load: () => new Promise(resolve => { load = resolve; }) });
+            const title = atTitle(engine), session = engine.beginSession(KEY);
+            load(ENGINE);
+            await Promise.all([title, session]);
+            expect(prepare).not.toHaveBeenCalled();
+            expect(engine.forEntry()).toBeDefined();
+        });
     });
 
     it('is asked for by two words of the address, and by nothing else', () => {

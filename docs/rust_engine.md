@@ -302,8 +302,9 @@ worker for each system by the code that it always did, and knows nothing of this
   `SimulationBridgeHost.close`): the core first of all. A join, a resync or a staging
   that is still under way comes to its end and does nothing. Nothing more is sent.
 - **Leaving waits for nothing.** The page goes on with the change at once. If the worker
-  has not answered when the next system wants it, 300 ms after it was told, it is ended and the
-  next system gets a new one. So it is if its engine refused or broke down, if an
+  has not answered when the next system wants it, 300 ms after it was told (one timer: a
+  second in a tab in the background, a minute in one that was long there), it is ended and
+  the next system gets a new one. So it is if its engine refused or broke down, if an
   entry failed, and when the session ends. Once TypeScript has taken over, every
   system has a worker of its own again.
 - **The first worker is made while the title is up**, once that is drawn, so that the entry
@@ -421,7 +422,7 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * Whether these notice anything: `node scripts/rust_core_plants.mjs` puts faults
   into the wrapper, the comparison and the worker, one at a time, and names the check
   that must notice each.
-* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|rooms|company|hops`: one
+* Headless: `scripts/rust_driven_browser.mjs trade|errand|travel|fight|wreck|gates|rooms|company|hops|doors`: one
   session of the real client, played again on each engine with the player's inputs on the
   same ticks: every checkpoint, every record and the save at the end are compared. An engine
   can be made to refuse or to break down on the way (`rust!no@captureShip`), after which
@@ -432,7 +433,8 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   history; `EXPORT=<file>` saves the pilot of a session as Open Pilot's Export does, and
   `PILOT=<file>` has every engine import that one and play it. `company` is a second player
   with late inputs. `hops` has the worst changes of system: one after another, in the middle
-  of a resync, with the line cut. How it is made repeatable: `scripts/lib/driven.mjs`. `wander` finds
+  of a resync, with the line cut; `doors` goes out to the title during one and right after it,
+  and straight back in, with the same pilot and another. How it is made repeatable: `scripts/lib/driven.mjs`. `wander` finds
   its own way, so it plays any game (`DATA=<folder>`), for some minutes; its output then
   belongs outside the repository. `HIRES=1`: it hires an escort in each bar.
 * `scripts/rust_visits_browser.mjs`: many systems of any game, each in another ship, with all

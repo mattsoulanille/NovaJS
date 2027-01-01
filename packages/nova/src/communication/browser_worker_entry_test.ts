@@ -9,7 +9,7 @@ import { builtEngineForPage } from '../rust_engine/built_engine_for_specs.js';
 import type { CoreDifference } from '../rust_engine/comparing_core.js';
 import { setupRoutes } from '../server/setup_routes.js';
 import type { EngineRequest } from './engine_cores.js';
-import type { BrowserSimulationBridgeWorkerApi } from './simulation_bridge_browser_worker.js';
+import type { BrowserSimulationBridgeWorkerApi, KeptSimulationWorkerApi } from './simulation_bridge_browser_worker.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 import { TypeScriptCore } from './typescript_core.js';
 
@@ -64,6 +64,10 @@ describe('the worker that a page gives an engine', () => {
         return { differences, engineRefusal };
     }
 
+    /** A wasm without anything in it. */
+    const noEngine = async () => ({ tables: new Uint8Array(),
+        module: await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])) });
+
     it('plays both with `both`, and hands the page their difference; with `rust` that one alone', async () => {
         const engine = await builtEngineForPage(await getSyntheticGameData());
         spyOn(console, 'error');
@@ -86,8 +90,25 @@ describe('the worker that a page gives an engine', () => {
 
     it('says why the engine did not start', async () => {
         spyOn(console, 'warn');
-        const { engineRefusal } = await enter({ kind: 'rust', tables: new Uint8Array(),
-            module: await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])) });
+        const { engineRefusal } = await enter({ kind: 'rust', ...await noEngine() });
         expect(engineRefusal).toBe('The Rust engine failed to start');
+    }, 60_000);
+
+    it('as it leaves a system lets go of what the page gave it to call, and is not to be had again if the engine did not start', async () => {
+        spyOn(console, 'warn');
+        const worker = entry as unknown as Comlink.Remote<KeptSimulationWorkerApi>;
+        let released = 0;
+        const call = () => Comlink.proxy(Object.assign(() => { }, { [Comlink.finalizer]: () => { released++; } }));
+        const { port1, port2 } = new MessageChannel();
+        await worker.openSystem(Comlink.transfer(port2, [port2 as unknown as Transferable]) as unknown as MessagePort);
+        const host = Comlink.wrap<BrowserSimulationBridgeWorkerApi>(port1 as unknown as Comlink.Endpoint);
+        const { engineRefusal } = await host.init({ systemId: SYNTHETIC.systems.thessaly, engine: { kind: 'rust', ...await noEngine() },
+            roomState: { peers: new Set(), connected: true, servers: new Set() } }, call(), call(), call());
+        expect(engineRefusal).toBe('The Rust engine failed to start');
+        expect(released).toBe(0);
+        expect(await worker.leaveSystem()).toBeFalse();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(released).toBe(3);
+        port1.close();
     }, 60_000);
 });

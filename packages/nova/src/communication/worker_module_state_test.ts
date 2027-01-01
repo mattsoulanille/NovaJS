@@ -231,6 +231,10 @@ describe('what the modules of the simulation worker keep', () => {
         const { metafile } = await esbuild.build({
             entryPoints: [path.join(nova, 'src/communication/simulation_bridge_browser_worker_entry.ts')],
             absWorkingDir: nova, bundle: true, write: false, metafile: true, platform: 'browser', format: 'esm', logLevel: 'error',
+            // (Two constants that a build writes: they need not be there.)
+            plugins: [{ name: 'generated', setup(build) {
+                build.onResolve({ filter: /\/generated_build_version\.js$/ }, ({ path }) => ({ path, external: true }));
+            } }],
         });
         const inputs = Object.keys(Object.values(metafile.outputs)[0]!.inputs);
         packages = [...new Set(inputs.map(file => /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(file)?.[1]).filter(name => name !== undefined))].sort();

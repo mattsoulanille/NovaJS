@@ -239,6 +239,13 @@ async function openPilots(page) {
     await page.evaluate(() => window.novaTitle.action.next('openPilot'));
     await page.waitForSelector('[data-testid=open-pilot-open]', { visible: true, timeout: 10000 });
 }
+/** The pilot `id` is the title's from here on. */
+export async function openPilot(page, id) {
+    await openPilots(page);
+    await page.click(`[data-testid=open-pilot-entry-${id}]`);
+    await page.click('[data-testid=open-pilot-open]');
+    await page.waitForSelector('[data-testid=open-pilot-open]', { hidden: true, timeout: 10000 });
+}
 /** The first pilot of the list as a file at `file`, by that dialog's Export. */
 export async function exportPilot(page, file) {
     const dir = `${file}.download`;
