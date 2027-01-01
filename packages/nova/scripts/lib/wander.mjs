@@ -344,7 +344,7 @@ export function explorer(s, note = () => { }, seed = 0, hires = false, scoops = 
 
     /** The systems, the one that it was in last at the end. */
     const been = [];
-    async function jump() {
+    async function jump(among) {
         // (Out of the middle of the system, where no ship can jump.)
         await page.keyboard.down('ArrowUp');
         for (let i = 0; i < 40; i++) {
@@ -365,7 +365,7 @@ export function explorer(s, note = () => { }, seed = 0, hires = false, scoops = 
         if (!been.includes(here)) { been.push(here); }
         // (To a new one, which by the seed, or to where it was longest ago.)
         const lot = id => [...`${id} ${seed}`].reduce((hash, c) => Math.imul(hash ^ c.charCodeAt(0), 0x1000193) >>> 0, 0x811c9dc5);
-        const to = there.sort((a, b) => been.indexOf(a) - been.indexOf(b) || lot(a) - lot(b))[0];
+        const to = there.filter(id => among?.includes(id) ?? true).sort((a, b) => been.indexOf(a) - been.indexOf(b) || lot(a) - lot(b))[0];
         await page.evaluate(id => window.novaStarmap.systemGraph.onClickSystem(id, false), to);
         await next();
         await s.press('Escape');
@@ -399,7 +399,7 @@ export function explorer(s, note = () => { }, seed = 0, hires = false, scoops = 
         return false;
     }
 
-    return { answer, shoot, plunder, fighters, mine, scoop, land, ashore, jump, alive, mended, next };
+    return { answer, shoot, plunder, fighters, mine, scoop, land, ashore, jump, alive, mended, next, saved };
 }
 
 export async function wander(s, shot, { systems = 4, fight = 6, seed = 0, hires = false, also = [], note = () => { } } = {}) {

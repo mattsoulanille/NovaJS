@@ -6,6 +6,7 @@
  *   [PORT=17800] [ENGINE=rust|both|ts] [WALL=120] [EVERY=10] [STAY=2] [SEED=59011] [DRAWS=15] [FLEET=0] [OUT=<dir>]
  *       node scripts/rust_long_browser.mjs
  *   (from packages/nova, after `npm run build` and `npm run build:rust`)
+ *   ... node scripts/rust_long_browser.mjs fleet <dir>/fleet_ts.jsonl
  *   ... node scripts/rust_long_browser.mjs grows <dir>/long_rust.jsonl [<dir>/long_ts.jsonl ...]
  *
  * For WALL minutes, at twice the speed while the page keeps up. STAY: minutes of
@@ -25,19 +26,26 @@
  * and there is a snapshot of the page's heap from the third line and from the end.
  * FLEET: how many escorts it is given wherever it has fewer, and half as many after
  * every third jump for three systems, when it lets go of the rest; without it it has
- * those that it hires, and no more than four.
+ * those that it hires, and no more than four. What became of each of them is then in
+ * fleet_<engine>.jsonl (`fleet` tells it).
  * A page that loads again, or an engine that gives up, ends it as failed.
  */
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BIG_GAME, drivenServer, drivenSession, drivenWorker, incidents, sizesOf } from './lib/driven.mjs';
+import { tellFleet, traceFleet } from './lib/fleet_trace.mjs';
 import { makeLongData } from './lib/more_data.mjs';
 import { launch, wait, words, workFolder } from './lib/rust_switch.mjs';
 import { explorer } from './lib/wander.mjs';
 
 if (process.argv[2] === 'grows') {
     for (const file of process.argv.slice(3)) { grows(file); }
+    process.exit(0);
+}
+
+if (process.argv[2] === 'fleet') {
+    console.log(tellFleet(fs.readFileSync(process.argv[3], 'utf8').trim().split('\n').map(line => JSON.parse(line))));
     process.exit(0);
 }
 
@@ -117,6 +125,10 @@ async function look(now = minutes() >= next) {
     keep(`long_${ENGINE}.hashes`, seen.told.map(m => m.hash ? `${m.room} ${m.system} ${m.checkpoint} ${m.hash}\n`
         : m.record ? `${m.room} ${m.system} ${m.record.tick} ${m.record.inputs.map(({ kind, events }) =>
             [kind, ...(events ?? []).map(({ action, state }) => `${action}:${state}`)].join('/')).join()} #${digest(m.record.inputs)}\n` : '').join(''));
+    if (FLEET) {
+        const trace = await page.evaluate(() => window.fleetTrace.splice(0));
+        keep(`fleet_${ENGINE}.jsonl`, [...seen.told.filter(m => m.of), ...trace].map(line => `${JSON.stringify(line)}\n`).join(''));
+    }
     // (Each system begins at tick 0.)
     if (seen.system !== undefined && seen.system !== system) { system = seen.system; rooms++; last = 0; }
     const more = Math.max(0, seen.tick - last);
@@ -150,10 +162,20 @@ async function look(now = minutes() >= next) {
     if (++lines === 3) { await snapshot(`long_${ENGINE}_early.heapsnapshot`); }
 }
 
+/** Whether those that fly are in the pilot's save, as it would be written now. */
+async function savedFleet() {
+    const save = (await pilot.saved()).escorts?.map(({ uuid }) => uuid) ?? [];
+    const ships = await s.ships(), mine = ships.find(ship => ship.mine);
+    const fly = ships.filter(ship => !ship.mine && mine && ship.owner === mine.owner).map(({ uuid }) => uuid);
+    await page.evaluate(line => window.fleetTrace.push({ tick: window.simTick(), system: window.told.findLast(m => m.system)?.system,
+        kind: window.novaClientState().kind, ...line }), { save, flying: fly.length, missing: fly.filter(uuid => !save.includes(uuid)) });
+}
+
 /** Lets go of those that are too many, and with FLEET gets those that it has too few. */
 async function sizeFleet() {
     const ships = await s.ships(), mine = ships.find(ship => ship.mine);
     if (!mine) { return; }
+    if (FLEET) { await savedFleet(); }
     const most = !FLEET ? 4 : Math.floor(did.jumps / 3) % 2 ? Math.floor(FLEET / 2) : FLEET;
     const fleet = ships.filter(ship => !ship.mine && ship.owner === mine.owner);
     // (What it had, and what it is to have.)
@@ -167,6 +189,9 @@ async function sizeFleet() {
         await page.evaluate(target => window.give({ kind: 'escortAction', action: { kind: 'releaseEscort', target } }), uuid);
         did.released++;
     }
+    if (FLEET && fleet.length > most) {
+        await page.evaluate(released => window.fleetTrace.push({ tick: window.simTick(), released }), fleet.slice(most).map(({ uuid }) => uuid));
+    }
     await pilot.next();
     if (FLEET) {
         const now = (await s.ships()).filter(ship => !ship.mine && ship.owner === mine.owner).length;
@@ -179,6 +204,7 @@ try {
     await s.enter();
     await s.settle();
     await page.evaluate(() => { window.longRun = true; });
+    if (FLEET) { await page.evaluate(traceFleet); }
     await s.draws(Number(DRAWS));
     while (minutes() < Number(WALL)) {
         try {
@@ -190,7 +216,12 @@ try {
             await look();
             if (did.landings % 3 === 2) { await pilot.fighters(); }
             await sizeFleet();
-            if (await pilot.land()) { await pilot.ashore(); did.landings++; }
+            if (await pilot.land()) {
+                if (FLEET) { await savedFleet(); }
+                await pilot.ashore();
+                did.landings++;
+                if (FLEET) { await savedFleet(); }
+            }
             await look();
             if (since >= Number(STAY) * TICKS) {
                 await pilot.alive();
