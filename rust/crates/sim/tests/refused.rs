@@ -241,28 +241,38 @@ fn who_is_listed_as_oddly_armed() {
     assert!(said.len() == 1 && said[0].contains("WeaponsStateComponent"), "{said:?}");
 }
 
-/// Rounds that a wëap makes of itself count with those of the data for whoever fires them, for who brings such alone: where they are too many that ship is
-/// refused, by name, and everybody else comes in as ever.
+/// Rounds that a wëap makes of itself count with those of the data for whoever fires them: where there are too many kinds who brings another is refused, by
+/// name, and everybody else comes in as ever. Those that could be made, and nobody has, are nothing to it.
 #[test]
 fn more_rounds_for_a_weapon_than_it_may_have() {
     let g = fixture::good("drop_follower");
-    let brings = |of: usize, rounds: &str| {
+    let brings = |of: usize, rounds: usize| {
         let mut b = g.bundle.clone();
         // (As many wëaps fire the rounds of the launcher.)
         let all = b["gameData"]["Weapon"].as_object_mut().unwrap().iter_mut().filter(|(id, w)| *id != "nova:129" && w["type"] != "BayWeaponData");
-        assert_eq!(all.take(of - 1).map(|(_, w)| w["ammoType"] = json!(["weapon", "nova:129"])).count(), of - 1);
+        let others: Vec<String> = all.take(of - 1).map(|(id, w)| { w["ammoType"] = json!(["weapon", "nova:129"]); id.clone() }).collect();
+        assert_eq!(others.len(), of - 1);
         let mut s = load_bundle(&b.to_string()).unwrap();
-        let mut entity = g.ts["added"].as_array().unwrap().iter().find(|v| v["uuid"] == "ann").unwrap()["entity"].clone();
-        fixture::comp(&mut entity, "OutfitsStateComponent").as_array_mut().unwrap().push(json!([rounds, { "count": 1 }]));
-        sim::systems::player::arrival::Arrival::read("ann", &entity, sim::systems::player::arrival::By::AddEntity, &mut s.data).refused
+        let mut with = |some: &[String]| {
+            let mut entity = ann(&g);
+            fixture::comp(&mut entity, "OutfitsStateComponent").as_array_mut().unwrap().extend(some.iter().map(|id| json!([format!("{id}:builtInAmmo"), { "count": 1 }])));
+            arrival(&entity, &mut s.data).refused
+        };
+        let why = with(&others[..rounds]);
+        // (Whoever comes after is let in, with what is there or with nothing of the kind.)
+        assert_eq!((with(&[]), with(&others[..1])), (None, None));
+        why
     };
-    // (One oütf of the data feeds it.)
-    assert_eq!(brings(12, "nova:129:builtInAmmo"), None);
-    assert_eq!(brings(13, "nova:130"), None);
-    let why = brings(13, "nova:129:builtInAmmo").unwrap_or_default();
-    assert!(why.contains("14 outfits feed wëap nova:1"), "{why}");
+    // (One oütf of the data feeds it: twelve wëaps' sets of eight are 3072.)
+    assert_eq!(brings(12, 6), None);
+    let why = brings(12, 7).unwrap_or_default();
+    assert!(why.contains("8 outfits feed wëap nova:1") && why.contains("among 7 that weapons make"), "{why}");
+    assert_eq!(brings(8, 7), None);
     // (No such wëap, no such oütf.)
-    let why = brings(1, "gone:129:builtInAmmo").unwrap_or_default();
+    let mut s = load_bundle(&g.bundle.to_string()).unwrap();
+    let mut entity = ann(&g);
+    fixture::comp(&mut entity, "OutfitsStateComponent").as_array_mut().unwrap().push(json!(["gone:129:builtInAmmo", { "count": 1 }]));
+    let why = arrival(&entity, &mut s.data).refused.unwrap_or_default();
     assert!(why.contains("isn't in this game's data"), "{why}");
 }
 

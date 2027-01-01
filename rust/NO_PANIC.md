@@ -162,7 +162,8 @@ and a room has one set of data (`rollback_relay.ts` `checkData`). What is left a
 (4abcb0d05): the client mends that for the pilot's own shïp and the stored ones (`save_built_in_ammo.ts`), and leaves the escorts' as they are. A pilot imported from a file of the original that says more wëaps, or rounds, than the
 oütfs account for (`original_pilot_import.ts`). Whoever flew with a plug-in that has changed since. And who boards one of these. The tables name only what a shïp is sold with (`game_tables.ts`), and would grow by a tenth and more with all of them; so the
 engine puts the two of each wëap behind the data's own (`add_made_outfits`), without a word in the tables. What a wëap's state says of its rounds is made for every set of oütfs that feed it, before there is a room; the sets with one of these in it are made
-when somebody brings one (`outfits::bring`, `Data::mixed`), and stay until the room is gone. A wëap that is then fed by more than `MAX_MIXED` oütfs, all that could be made counted: who brings such an oütf is refused, by name; nobody else is.
+when somebody brings one (`outfits::bring`, `Data::mixed`), and stay until the room is gone, or go with the record if that is refused. A room holds `MAX_MIXED` such sets, of all its wëaps together, whoever they are of: who brings one oütf more is refused, by name; nobody else is.
+So this refusal hangs on who was there before, and one engine may refuse what another plays that came later. Nobody has to agree on it: an engine that refuses what TypeScript plays gives the room over to TypeScript, and the server is TypeScript.
 `missing_ids.mjs` has five cases, `many_pilots.mjs --built-in` whole rooms.
 
 **Text that is no value.** Each input of a log is read by itself. One with half a surrogate pair or a number past every f64

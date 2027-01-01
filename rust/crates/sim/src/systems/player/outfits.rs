@@ -50,43 +50,57 @@ pub struct WeaponMore {
 
 /// More outfits than this feeding one wëap are refused.
 const MAX_SUPPLY: usize = 6;
-/// And more than this, with all that its wëaps make of themselves, of a ship that has one of those.
-const MAX_MIXED: usize = 13;
+/// How many sets of oütfs there are in a room's `Data::mixed`, of all its wëaps: each has a row. So many are made in well under a tick, and nothing
+/// that is done to them takes longer.
+const MAX_MIXED: usize = 2048;
 
 /// `WeaponMore::supply` and `statics` of a wëap, with the rounds from `GameTables::made_from` on that somebody has brought.
 #[derive(Debug, Clone)]
 pub struct Mixed {
     weapon: u16,
     supply: Vec<u16>,
-    statics: Vec<crate::reused::StaticNo>,
+    pub(crate) statics: Vec<crate::reused::StaticNo>,
 }
 
 /// Somebody brings the oütf `id` into the room, or may: from now on a step finds what each wëap's state is with it, beside any others. (A step cannot
 /// add a row, and a pilot who boards its ship takes its rounds.)
 ///
-/// They stay until the room is gone, or with a record that is refused (`Data::forget_after`). What is refused depends on the data and the oütf alone, not on who was here before: so it is for every peer.
+/// They stay until the room is gone, or with a record that is refused (`Data::forget_after`). Whether there is room for one more hangs on who was
+/// here before, so one peer may refuse what another plays. Each that refuses goes on in TypeScript, which plays it, as the server does.
 pub(crate) fn bring(data: &mut Data, id: u16) -> Result<(), String> {
     if !data.is_made(id) || data.mixed.iter().any(|m| m.supply.contains(&id)) {
         return Ok(());
     }
     let Some(from) = data.outfits[id as usize].ammo_for.clone() else { return Ok(()) };
-    let all = data.made_from.map_or(0, |m| data.outfits[m as usize..].iter().filter(|o| o.ammo_for.as_ref() == Some(&from)).count());
-    for weapon in 0..data.weapon_mounts.len() as u16 {
-        let w = &data.weapons[weapon as usize];
+    // (A bay's state names no rounds. One that is refused nobody mounts.)
+    let fed: Vec<u16> = (0..data.weapon_mounts.len()).filter(|&w| data.weapons[w].kind != WeaponType::Bay && data.weapon_mounts[w].refused.is_none()
+        && matches!(&data.weapons[w].ammo, AmmoType::Weapon(by) if *by == from)).map(|w| w as u16).collect();
+    // (None is made before it is known that there is room for all.)
+    let mut sets: usize = data.mixed.iter().map(|m| m.statics.len()).sum();
+    for &weapon in &fed {
         let info = &data.weapon_mounts[weapon as usize];
-        // (A bay's state names no rounds. One that is refused nobody mounts.)
-        if w.kind == WeaponType::Bay || info.refused.is_some() || !matches!(&w.ammo, AmmoType::Weapon(by) if *by == from) {
-            continue;
+        let (outfits, more) = match data.mixed.iter().find(|m| m.weapon == weapon) {
+            Some(m) => (m.supply.len(), m.statics.len()),
+            None => (info.supply.len(), 2 * info.statics.len()),
+        };
+        sets += more;
+        if sets > MAX_MIXED {
+            return Err(format!("unsupported: {} outfits feed wëap {}, among {} that weapons make of themselves", outfits + 1, data.weapons[weapon as usize].id,
+                data.mixed.iter().flat_map(|m| &m.supply).chain([&id]).filter(|o| data.is_made(**o)).collect::<std::collections::BTreeSet<_>>().len()));
         }
-        if info.supply.len() + all > MAX_MIXED {
-            return Err(format!("unsupported: {} outfits feed wëap {}", info.supply.len() + all, w.id));
-        }
+    }
+    for weapon in fed {
+        let info = &data.weapon_mounts[weapon as usize];
         let at = data.mixed.iter().position(|m| m.weapon == weapon);
-        let mut supply = at.map_or(&info.supply, |k| &data.mixed[k].supply).clone();
-        supply.push(id);
-        supply.sort_by(|&a, &b| js_str_cmp(&data.outfits[a as usize].id, &data.outfits[b as usize].id));
-        let base = data.weapon_state_statics[info.statics[0]].clone();
+        let (mut supply, had) = at.map_or((info.supply.clone(), info.statics.clone()), |k| (data.mixed[k].supply.clone(), data.mixed[k].statics.clone()));
+        let name = |o: u16| data.outfits[o as usize].id.as_str();
+        let bit = supply.iter().take_while(|&&o| js_str_cmp(name(o), name(id)).is_lt()).count();
+        supply.insert(bit, id);
+        let base = data.weapon_state_statics[had[0]].clone();
         let statics = (0..1usize << supply.len()).map(|mask| {
+            if mask >> bit & 1 == 0 {
+                return had[mask & ((1 << bit) - 1) | mask >> (bit + 1) << bit]; // (Without it: as before.)
+            }
             let st = with_supply(&base, &supply, mask, data);
             data.weapon_state_statics.number(st)
         }).collect();

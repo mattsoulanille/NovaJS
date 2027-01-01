@@ -10,6 +10,7 @@
 //! it when it likes.
 
 use crate::data::Data;
+use crate::digest::WeaponStateStatic;
 use crate::groups::Whole;
 use crate::inputs::InputLog;
 use crate::reused::{CargoKey, DefNo, Marks, Number, PeerNo, StaticNo, TABLES};
@@ -104,7 +105,7 @@ pub(crate) fn for_good(data: &Data) -> Marks {
 /// What stays whoever comes and goes: the bundle's own, and `Data::mixed`, of which a step takes what it needs.
 fn stays(data: &Data) -> Marks {
     let mut m = data.for_good.clone();
-    m.add(&data.mixed);
+    data.mixed.iter().flat_map(|x| &x.statics).for_each(|&s| m.note(s)); // (Each is asked for at every call: no printing.)
     m
 }
 
@@ -132,15 +133,21 @@ pub(crate) fn tidy(data: &mut Data, room: &World) {
     keep(data, m);
 }
 
+/// What the wëaps' rows that `m` has name in turn: there may be thousands of them, and hardly one names any.
+fn add_missing(m: &mut Marks, data: &Data) {
+    for s in m.of::<StaticNo>() {
+        let WeaponStateStatic { missing, reach: _, sub_reach: _, suicide_reach: _, turreted: _, ammo_outfits: _, ammo: _, fire_group: _ } = &data.weapon_state_statics[s];
+        missing.iter().for_each(|&id| m.note(id));
+    }
+}
+
 /// Frees what `m` has not.
 fn keep(data: &mut Data, mut m: Marks) -> bool {
     // What these rows name in turn. (The other tables' are text and numbers of the data.)
     for d in m.of::<DefNo>() {
         m.add(&data.missions.defs[d]);
     }
-    for s in m.of::<StaticNo>() {
-        m.add(&data.weapon_state_statics[s]);
-    }
+    add_missing(&mut m, data);
     for p in m.of::<PeerNo>() {
         m.add(&data.escorts.peer_kinds.get(p.at()));
     }
@@ -164,9 +171,7 @@ pub fn left_over(data: &Data, log: &InputLog, room: &World) -> Vec<String> {
     for p in m.of::<PeerNo>() {
         m.add(&data.escorts.peer_kinds.get(p.at()));
     }
-    for s in m.of::<StaticNo>() {
-        m.add(&data.weapon_state_statics[s]);
-    }
+    add_missing(&mut m, data);
     let mut left = Vec::new();
     macro_rules! rows {
         ($($what:literal $t:expr),*) => {$(
