@@ -9,10 +9,35 @@
  *          a TypeScript core that then refuses (Tap), for a second one;
  *   mixed  each on the engine drawn for it. The refusals are the wasm's own.
  *
- * Time passes for the clock alone, so `mixed` has to come out as `like` did to
- * the last record, checkpoint and event of the host. What Rust may take longer
- * for (its start, giving up) is drawn and passes in both. `alone` says what a
- * give-up costs the others.
+ * Time passes for the clock alone, so `mixed` has to come out as `like` did
+ * (compareRuns): every record of both rooms' logs in its order; of each player's
+ * stay every checkpoint told, what the host counted of itself (rollbacks, holds,
+ * resyncs, retimed ..), when it asked to join, and its world at the end. Both are
+ * also held, as every room of late_inputs_fuzz.mjs, against a clean replay of the
+ * log by the TypeScript engine: each checkpoint told, the archive's, each last
+ * world. `alone` says what a give-up costs the others (othersResyncs): every line
+ * that went in `like` goes there at the same time, asked for by the clock. What a
+ * player who gives up must do is judged by itself (judgeEngines, giveUpCost).
+ *
+ * What only these rooms have, and how it comes about:
+ *   - Rust starting, giving up: what it may take longer for is drawn, and passes in
+ *     all three runs. How long it really takes is measured nowhere here.
+ *   - A record seconds after those behind it, and a rollback beyond the ring, are
+ *     forced (`late`): no line that keeps its order brings them, as the host steps
+ *     no further past what is confirmed than it can go back. For the second it
+ *     misreads once where the ring begins (misreadRing).
+ *
+ * What is left out:
+ *   - Anything that TypeScript alone fails at (`standard`) is no failure of the mixed
+ *     room, by its kind: it is told, and the comparison with `like` still holds.
+ *   - What only the display gets (frames, events, sounds): core_comparison.ts and
+ *     rust/bench/bridge compare that. Here only what the host counts of it.
+ *   - `settled` as the call to give up at; a host and a worker with messages between
+ *     them; real time; a page that is reloaded; a server that starts anew (the two
+ *     browser scripts, rust_party_browser.mjs and rust_jumps_browser.mjs, and
+ *     reconnect_fuzz.mjs --core=mixed have some of these).
+ *   - Real game data, and large fleets: a room has some forty ships.
+ *   - Two engines that are wrong in the same way, as TypeScript is the measure.
  *
  * The three points that are proved, and what breaks each, are in POINT.
  */
@@ -102,6 +127,30 @@ export function drawMixed(scenario, r) {
         // A worker that stands still for seconds.
         if (r.chance(0.2)) {
             ops.push({ at: r.int(3000, durationMs), kind: 'hitch', peer: uuid, forMs: r.pick([2500, 4000, 8000]) });
+        }
+        // A line that stays up and lets nothing by for longer than a request for the room waits.
+        if (r.chance(0.2)) {
+            const waits = ops.filter(({ at, kind, peer }) => at < durationMs && peer === uuid && (kind === 'enter' || kind === 'resync'));
+            const at = Math.max(0, r.pick(waits).at - 1), forMs = r.pick([11_000, 21_000, 24_000, 30_000]);
+            ops.push({ at, kind: 'stall', peer: uuid, way: r.pick(['up', 'down', 'both']), forMs });
+            // (And time to play on after it.)
+            scenario.durationMs = Math.max(scenario.durationMs, at + forMs + 8000);
+        }
+        // A join that loses its line, and loses the next one too.
+        if (r.chance(0.12)) {
+            const { at } = r.pick(ops.filter(({ kind, peer }) => peer === uuid && kind === 'enter'));
+            for (const moment of ['join', r.pick(['join', 'replay'])]) {
+                ops.push({ at: Math.max(0, at - 1), kind: 'cutAt', peer: uuid, moment, inMs: r.pick([0, 5, 30, 120]), ...awayFor(r) });
+            }
+        }
+        // A record of another that comes long after what was sent behind it. (No line
+        // that keeps its order does that: the host steps no further past what the
+        // room has confirmed than it can go back.)
+        if (r.chance(0.25)) {
+            for (let i = 0; i < 2; i++) {
+                ops.push({ at: r.int(6000, durationMs), kind: 'late', peer: uuid, forMs: r.pick([7000, 9000, 12_000]), deep: r.chance(0.5),
+                    from: r.pick(scenario.peers.filter(peer => peer.uuid !== uuid)).uuid });
+            }
         }
     }
     scenario.ops = ops.filter(op => op.at < durationMs).sort((a, b) => a.at - b.at);
@@ -201,13 +250,15 @@ class Tap {
 
     call(name, play, args) {
         if (this.refusal !== undefined) { return CALLS[name].refused(); }
-        if (name === 'rollbackTo') {
-            const depth = this.inner.tick - args[0];
-            this.depths.set(depth, (this.depths.get(depth) ?? 0) + 1);
-        }
         const counts = this.worker.calls;
         counts[name] = (counts[name] ?? 0) + 1;
-        if (!this.plan || this.worker.gaveUp || this.worker.over || this.plan.call !== name || counts[name] !== this.plan.nth) { return this.noting(name, play, args); }
+        if (!this.plan || this.worker.gaveUp || this.worker.over || this.plan.call !== name || counts[name] !== this.plan.nth) {
+            const from = this.inner.tick, result = this.noting(name, play, args);
+            if (name === 'rollbackTo' && result !== false) {
+                this.depths.set(from - args[0], (this.depths.get(from - args[0]) ?? 0) + 1);
+            }
+            return result;
+        }
         return this.calls ? this.armed(play, args) : this.feigned(name, play, args);
     }
 
@@ -356,23 +407,34 @@ export function compareRuns(like, mixed, fail) {
     }
     for (const [i, one] of like.played.entries()) {
         const two = mixed.played[i];
-        for (const [what, kind] of [['told', 'toldDiffers'], ['events', 'hostDiffers'], ['joins', 'hostDiffers']]) {
+        for (const [what, kind] of [['told', 'toldDiffers'], ['events', 'hostDiffers'], ['joins', 'hostDiffers'], ['world', 'worldDiffers']]) {
             const a = one[what], b = two[what], at = first(a, b);
             if (at !== undefined) { fail(kind, `${one.name} ${what} ${at} of ${a.length}/${b.length}: ${a[at]} / ${b[at]}`); }
         }
     }
 }
 
+/** The scenario for `alone`: every line goes when it went in `like`. (Those drawn to go
+ * as somebody gives up would not, and a line that goes changes the others' room: a vote
+ * on its speed goes with it.) */
+export const withCuts = (scenario, cuts) => ({ ...scenario,
+    ops: [...scenario.ops.filter(({ kind }) => kind !== 'cutAt' && kind !== 'cutNow'), ...cuts].sort((a, b) => a.at - b.at) });
+
 /**
  * How often those who did not give up took the room anew, here and if nobody gives
- * up. In one room either may have more: with other messages on the lines each has
- * another delay. Over many rooms they must come to the same.
+ * up; without those that the scenario asks for, which one under way swallows.
+ * `steady`: only those whose own line never went. In one room either may have more:
+ * with other messages on the lines each has another delay, and a line that goes as a
+ * join is answered goes a moment before or after it. Over many rooms they must come
+ * to the same, and each steady one that has more is to be explained (--trace=why).
  */
-export function othersResyncs(alone, mixed, scenario) {
+export function othersResyncs(alone, mixed, cuts) {
     const gaveUp = new Set(mixed.played.filter(({ refusal }) => refusal !== undefined).map(({ peer }) => peer));
-    const count = run => run.played.filter(({ peer }) => !gaveUp.has(peer))
-        .reduce((sum, { counts }) => sum + (counts.resync ?? 0) + (counts.joinRetry ?? 0), 0);
-    return gaveUp.size > 0 ? { here: count(mixed), alone: count(alone) } : undefined;
+    const lost = new Set(cuts.map(({ peer }) => peer));
+    const count = (run, steady) => run.played.filter(({ peer }) => !gaveUp.has(peer) && !(steady && lost.has(peer)))
+        .reduce((sum, { counts, asked }) => sum + (counts.resync ?? 0) - asked + (counts.joinRetry ?? 0), 0);
+    return gaveUp.size > 0 ? { here: count(mixed), alone: count(alone),
+        steady: { here: count(mixed, true), alone: count(alone, true) } } : undefined;
 }
 
 // ---------------------------------------------------------------- the faults

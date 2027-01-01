@@ -431,8 +431,9 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   engine they kept, lose the line in the middle of it, stand still for seconds and give up at
   a drawn call. Each room is played on TypeScript alone first, where the same players give
   up at the same call, and the mixed one must come out the same: every record of the log,
-  every checkpoint and when it was told, every event of the hosts. Why that is possible, and
-  the one exception, is in `scripts/lib/mixed_rooms.mjs`. `--plant=all` puts its faults in,
+  every checkpoint told, every event of the hosts, every world at the end. What a room is
+  held against, what is forced in it and what it leaves out is at the head of
+  `scripts/lib/mixed_rooms.mjs`. `--plant=all` puts its faults in,
   each of which must be found; `--shrink=<fail_..json>` makes a failed room small;
   `node scripts/mixed_rooms_totals.mjs <file>..` adds up what was met, and how often.
   What it has not: a page, a worker's channel, a jump that is flown. The browser

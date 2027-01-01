@@ -36,10 +36,15 @@ for (const [depth, n] of rooms.flatMap(room => room.depths ?? [])) { depths.set(
 const sorted = [...depths].sort(([a], [b]) => a - b), all = add(sorted.map(([, n]) => n));
 const at = q => { let sum = 0; return sorted.find(([, n]) => (sum += n) >= q * all)?.[0]; };
 line('ticks back, on Rust', { half: at(0.5), '90%': at(0.9), '99%': at(0.99), most: sorted.at(-1)?.[0] });
-for (const [what, name] of [['inputs the server moved to a later tick', 'retimed'], ['records that came too late', 'lateRecord'],
-    ['rollbacks that reached too far', 'rollbackTooOld'], ['waits for the room', 'holdForRelay'], ['changes of connection', 'identityChanged'],
+for (const [what, name] of [['inputs the server moved to a later tick', 'retimed'], ['waits for the room', 'holdForRelay'], ['changes of connection', 'identityChanged'],
     ['joins and joins anew', 'join'], ['resyncs', 'resync'], ['tries again', 'joinRetry'], ['tries again in a resync', 'resyncRetry']]) {
     line(what, events(name));
+}
+for (const [what, name] of [['records that came too late', 'lateRecord'], ['rollbacks that reached too far', 'rollbackTooOld']]) {
+    // (Forced: a stay in which a record was held back for it, lib/mixed_rooms.mjs `late`.)
+    for (const [how, forced] of [['forced', true], ['by themselves', false]]) {
+        line(`${what}, ${how}`, count(({ engine }) => engine, ({ counts }) => counts[name] ?? 0)(stays.filter(({ forcedLate }) => forcedLate > 0 === forced)));
+    }
 }
 line('speeds', count(({ speeds }) => speeds)(rooms));
 const moments = {};
@@ -51,10 +56,13 @@ line('give-ups drawn', count(({ givesUp: { call, how } }) => `${call}/${how}`)(q
 const quit = rooms.flatMap(({ peers, played = [] }) => played.filter(({ refusal }) => refusal !== undefined)
     .map(({ peer }) => peers.find(({ uuid }) => uuid === peer)));
 line('give-ups met', count(({ givesUp }) => givesUp ? `${givesUp.call}/${givesUp.how}` : 'UNFORCED')(quit));
-const others = rooms.map(({ others }) => others).filter(Boolean);
-line('resyncs of the others in rooms where somebody gave up', { here: add(others.map(({ here }) => here)),
-    'if nobody does': add(others.map(({ alone }) => alone)), 'rooms with more': others.filter(({ here, alone }) => here > alone).length,
-    'with fewer': others.filter(({ here, alone }) => here < alone).length, rooms: others.length });
+for (const [who, of] of [['', ({ others }) => others], [' whose own line never went', ({ others }) => others?.steady]]) {
+    const some = rooms.filter(room => of(room)).map(room => ({ ...of(room), name: `${room.seed} ${room.mode}` }));
+    const more = some.filter(({ here, alone }) => here > alone), fewer = some.filter(({ here, alone }) => here < alone);
+    line(`resyncs of the others${who} in rooms where somebody gave up`, { here: add(some.map(({ here }) => here)),
+        'if nobody does': add(some.map(({ alone }) => alone)), 'rooms with more': more.length, 'with fewer': fewer.length, rooms: some.length });
+    line('   more in', more.map(({ name }) => name).join(', ') || 'none');
+}
 const failures = of => count(({ kind }) => `${kind} (point ${POINT[kind] ?? '-'})`)(rooms.flatMap(room => room[of] ?? []));
 line('failed rooms', rooms.filter(room => room.failures.length > 0).length);
 line('failures', failures('failures'));

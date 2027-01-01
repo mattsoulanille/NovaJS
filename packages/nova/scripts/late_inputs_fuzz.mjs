@@ -11,7 +11,8 @@
 //        (every shrunk failure in late_inputs_fuzz_cases/, all fixed since)
 //   node scripts/late_inputs_fuzz.mjs --shrink=<file.json> [--kind=<failure>] [--out=<dir>]
 //   (--mode=churn|speed|resync|join|twox|server leans the seeds; --trace
-//   prints messages, and =all in one line each, the clock's too;
+//   prints messages, =all in one line each, the clock's too, =why what each host
+//   notes of itself and who asks for its resyncs;
 //   --dist=<a built dist/src> fuzzes another build)
 //   (--cores gives what each player got once more to two bridge hosts, one on
 //   each simulation core, and compares all they do (core_comparison.ts): the
@@ -34,7 +35,7 @@
 //   in the middle of it, and give up; each room is held against the same one on
 //   TypeScript alone. lib/mixed_rooms.mjs says how. --plant puts a fault into it
 //   and passes only if the fault is found; --report=<file> adds a line of JSON for
-//   each room.)
+//   each room, which mixed_rooms_totals.mjs adds up.)
 //
 // After each seed: every world against a clean replay of the whole log, the
 // archive's hashes against that replay, every record sent in the log exactly
@@ -453,7 +454,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         peer, lastDue: { up: 0, down: 0 }, stalledUntil: { up: 0, down: 0 },
         // Its connection: the name the server knows it by, which is another
         // for each (--engines).
-        id: peer.uuid, lines: 0, down: false,
+        id: peer.uuid, lines: 0, down: false, late: new Map(),
         jitter: rng(scenario.seed * 31 + peer.uuid.charCodeAt(1)),
         frames: rng(scenario.seed * 57 + peer.uuid.charCodeAt(1)),
     }]));
@@ -462,7 +463,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
     const met = (moment, n = 1) => { moments[moment] = (moments[moment] ?? 0) + n; };
     // The server's event loop, when it stalls: none of its timers fires and
     // nothing that came in is handled until it goes on.
-    let serverBusyUntil = 0, maxServerStall = 0;
+    let serverBusyUntil = 0, maxServerStall = 0, lateUntil = 0;
     const every = (ms, fire) => {
         let stopped = false;
         const fired = () => {
@@ -533,6 +534,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 + `${rollback.hash.slice(0, 8)} (relay ${relay.tick}/${relay.settledTick}`
                 + ` archive ${archive.hashAt(rollback.tick)?.slice(0, 8)})`);
         }
+        if (args.trace === 'why') { return; }
         if (args.trace === 'all') {
             real.log(`${as} ${(clock.now - 1000).toFixed(3)} ${way} ${uuid} ${rollback?.kind} `
                 + `${rollback?.record?.tick ?? rollback?.tick ?? ''}`);
@@ -682,6 +684,23 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             });
         }
     }
+    /** `host` goes back for `record` however old it is: what its core says to that. (It
+     * reads off the ring that it cannot, and never asks.) */
+    function misreadRing(host, record) {
+        const { integrateRemoteInputs } = host;
+        host.integrateRemoteInputs = function () {
+            const { core } = this;
+            const here = this.remoteInputs.some(({ peerId, seq }) => peerId === record.peerId && seq === record.seq);
+            if (!here) { return integrateRemoteInputs.call(this); }
+            delete this.integrateRemoteInputs;
+            Object.defineProperty(core, 'earliestTick', { value: -1, configurable: true });
+            try {
+                integrateRemoteInputs.call(this);
+            } finally {
+                delete core.earliestTick;
+            }
+        };
+    }
     function roomSends(room, message, destination) {
         const { members, relay, archive } = room;
         const to = destination === undefined ? [...members]
@@ -723,6 +742,20 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             const sentTo = sessions.get(uuid);
             const copy = structuredClone(message);
             const sentAt = clock.now;
+            const late = engines && rollback?.kind === 'inputs'
+                && rollback.record.inputs.map(input => links.get(uuid).late.get(input.uuid)).find(Boolean);
+            if (late) {
+                const { lines } = links.get(uuid);
+                lateUntil = Math.max(lateUntil, clock.now + late.forMs);
+                clock.at(clock.now + late.forMs, () => {
+                    if (links.get(uuid).lines !== lines || sentTo.left || !sentTo.host) { return; }
+                    met(`a record came late${late.deep ? ', and was gone back for' : ''}`);
+                    sentTo.forcedLate++;
+                    if (late.deep) { misreadRing(sentTo.host, rollback.record); }
+                    deliverDown(uuid, sentTo, copy, sentAt, room, id);
+                });
+                continue;
+            }
             const took = send(uuid, 'down', sentTo,
                 () => deliverDown(uuid, sentTo, copy, sentAt, room, id));
             if (rollback?.kind === 'catchUp' && sentTo
@@ -739,6 +772,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         .map(system => [system, openRoom(system)]));
 
     // ---- lines that go and come back (--engines)
+    /** Every one that went, by the clock. */
+    const cuts = [];
     /**
      * The player's line goes, whatever it is at: nothing under way arrives, the
      * host plays on alone, and after `awayMs` there is a new connection under a new
@@ -750,6 +785,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         if (link.down || session.left) { return; }
         for (const moment of midstOf(session)) { met(`cut in ${moment}`); }
         met('cuts');
+        // (An instant after what it went in the middle of.)
+        cuts.push({ at: clock.now - 1000 + 0.001, kind: 'cutNow', peer: uuid, awayMs, heardMs });
         link.down = true;
         link.lines++;
         session.comm.connected.next(false);
@@ -848,7 +885,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             uuid, comm: new MockCommunicator(links.get(uuid).id), ready: false, left: false,
             parked: false, debt: 0, pacing: undefined, sent: [], held: new Set(),
             maxLatency: { up: 0, down: 0 }, maxHitch: 0, busyUntil: 0, busyQueue: [],
-            forcedResyncs: 0, slowDataMs: spec.slowDataMs, enteredAt: clock.now,
+            forcedResyncs: 0, askedResyncs: 0, forcedLate: 0, slowDataMs: spec.slowDataMs, enteredAt: clock.now,
             entities: new Set(), index: allSessions.length,
             direct: new Subject(), undelivered: new Set(),
             // Back within two seconds of leaving: its first record may be
@@ -879,8 +916,10 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             }
             const rollback = unwrapRollbackMessage(message);
             if (engines && rollback?.kind === 'joinRequest') {
-                const again = session.asking;
+                // (A new line is asked anew.)
+                const { lines } = links.get(uuid), again = session.asking && session.askedOn === lines;
                 session.asking = true;
+                session.askedOn = lines;
                 session.joins.push(`${Math.round(clock.now)}`);
                 if (!again) { reached(session, session.host?.resyncing ? 'resync' : 'join'); }
                 if (!again && session.cameFrom && !session.host?.resyncing) { reached(session, 'jump'); }
@@ -947,6 +986,17 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 recorder.core(new comparison.TypeScriptCore(world, data, options)),
                 what => fail('coreContract', `${uuid} ${what}`)) } : {}),
         });
+        if (args.trace === 'why') {
+            // What each host notes of itself, and who asked for a resync.
+            const note = made.logRollbackEvent;
+            made.logRollbackEvent = function (event, detail) {
+                if (!['holdForRelay', 'retimed', 'rollback'].includes(event)) {
+                    real.log(`${as} ${Math.round(clock.now - 1000)} ${uuid} ${event} at ${this.core.tick} ${JSON.stringify(detail) ?? ''} `
+                        + (event === 'resync' ? new Error().stack.split('\n').slice(3, 5).map(line => /at (\S+)/.exec(line)?.[1]).join(' < ') : ''));
+                }
+                return note.call(this, event, detail);
+            };
+        }
         const host = session.host = recorder ? recorder.watch(made) : made;
         session.feed = recorder?.feed;
         if (op.vote) {
@@ -1119,6 +1169,15 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                     session.host.setTarget(`ship ${op.other}`);
                 }
                 break;
+            case 'late': {
+                // (What it says changes no world.)
+                const from = sessions.get(op.from);
+                if (live && session.ready && from?.ready && !from.left && from.room === session.room) {
+                    links.get(op.peer).late.set(`nobody ${op.at}`, op);
+                    from.host.removeEntity(`nobody ${op.at}`);
+                }
+                break;
+            }
             case 'cutNow':
                 if (live) { cut(session, op); }
                 break;
@@ -1175,8 +1234,11 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             case 'resync':
                 if (live && session.ready) {
                     session.forcedResyncs++;
+                    const resyncs = () => session.host.status().rollbackEvents.resync ?? 0;
+                    const before = engines ? resyncs() : 0;
                     session.host.resync(true)
                         .catch(error => fail('resyncThrew', error?.stack ?? error));
+                    if (engines && resyncs() > before) { session.askedResyncs++; }
                 }
                 break;
             case 'insert':
@@ -1286,14 +1348,15 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 fail('enginesDiffer', `${name} at tick ${session.enginesDiffer}`);
             }
             return { peer: uuid, name, counts, refusal: status.coreRefusal,
-                engine, standard, system: session.system, depth,
+                engine, standard, system: session.system, depth, asked: session.askedResyncs, forcedLate: session.forcedLate,
+                world: [session.endsAs ?? ''],
                 resumed: session.onKept === true,
                 ticks: status.tick, rollbacks: status.rollbackDepth, joins: session.joins,
                 told: session.told.map(({ tick, hash }) => `${tick}:${hash}`),
                 events: Object.entries(counts).sort(([a], [b]) => a < b ? -1 : 1)
                     .map(entry => entry.join(' ')) };
         });
-        return { played, moments, depths: [...engines.depths].sort(([a], [b]) => a - b) };
+        return { played, moments, cuts, depths: [...engines.depths].sort(([a], [b]) => a - b) };
     }
 
     let result;
@@ -1302,7 +1365,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         await run(end);
         // No more inputs; every stall ends; let everything come through.
         // (A line that is away comes back by itself.)
-        const unstalled = Math.max(clock.now, serverBusyUntil, ...[...links.values()].flatMap(link =>
+        const unstalled = Math.max(clock.now, serverBusyUntil, lateUntil, ...[...links.values()].flatMap(link =>
             [link.stalledUntil.up, link.stalledUntil.down,
                 link.lastDue.up, link.lastDue.down]));
         await run(unstalled + 6000);
@@ -1354,6 +1417,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             }
             await run(clock.now + 500);
             const digests = new Map(parked.map(s => [s.uuid, digestOf(s)]));
+            for (const session of parked) { session.endsAs = digests.get(session.uuid); }
             // The log itself, replayed from genesis up to the same tick.
             const replay = await makeSystem(system, gameData, 'node');
             await loadInputRecordsGameData(replay, logged);
@@ -1615,7 +1679,7 @@ async function runMixed(scenario, opts, measured) {
     const quits = scenario.peers.some(({ givesUp }) => givesUp);
     const like = measured?.like
         ?? await runScenario(scenario, { ...opts, plant: undefined, as: 'like' });
-    const alone = measured?.alone ?? (quits ? await runScenario(scenario, { ...opts, plant: undefined, as: 'alone' }) : like);
+    const alone = measured?.alone ?? (quits ? await runScenario(mixedRooms.withCuts(scenario, like.stats.cuts ?? []), { ...opts, plant: undefined, as: 'alone' }) : like);
     const mixed = await runScenario(scenario, { ...opts, as: 'mixed' });
     const standard = [...new Map([...alone.failures, ...like.failures].map(f => [f.kind, f])).values()];
     const known = new Set(standard.map(({ kind }) => kind));
@@ -1626,7 +1690,7 @@ async function runMixed(scenario, opts, measured) {
     if (mixed.stats.played && like.stats.played && alone.stats.played) {
         const run = ({ logs, stats }) => ({ logs, played: stats.played });
         mixedRooms.compareRuns(run(like), run(mixed), fail);
-        mixed.stats.others = mixedRooms.othersResyncs(run(alone), run(mixed), scenario);
+        mixed.stats.others = mixedRooms.othersResyncs(run(alone), run(mixed), mixed.stats.cuts);
     }
     return { ...mixed, failures, standard, measured: { like, alone } };
 }
@@ -1712,7 +1776,7 @@ async function shrink(scenario, opts) {
     }
     // Fewer kinds of op.
     for (const kind of ['serverStall', 'insert', 'remove', 'resync', 'vote', 'hitch', 'stall',
-        'cutAt', 'cutNow', 'target', 'land', 'lift', 'tap', 'key', 'leave']) {
+        'cutAt', 'cutNow', 'late', 'target', 'land', 'lift', 'tap', 'key', 'leave']) {
         const candidate = { ...best, ops: best.ops.filter(op => op.kind !== kind) };
         if (candidate.ops.length < best.ops.length && await fails(candidate)) {
             best = candidate;
@@ -1854,7 +1918,8 @@ if (args.shrink) {
         if (args.report) {
             fs.appendFileSync(args.report, JSON.stringify({ seed, mode: MODE, seconds,
                 plant: opts.plant, failures: result.failures, standard: result.standard,
-                peers: scenario.peers, errors: result.errors, ...result.stats }) + '\n');
+                peers: scenario.peers, errors: result.errors, ...result.stats },
+                (key, value) => key === 'world' ? undefined : value) + '\n');
         }
         for (const failure of result.standard ?? []) {
             real.log(`   TypeScript alone: ${failure.kind}: ${failure.detail}`);
