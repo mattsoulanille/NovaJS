@@ -1,8 +1,12 @@
 import "jasmine";
 import { createHash } from "crypto";
-import { buildResourceFork } from "resource_fork/write";
+import { promises as fs } from "fs";
+import { tmpdir } from "os";
+import { dirname, join } from "path";
+import { buildResourceFork, buildRez } from "resource_fork/write";
 import { computeDataFingerprint } from "../src/data_fingerprint.js";
-import { BlobDataEntry, BlobDataSource } from "../src/data_source.js";
+import { BlobDataEntry, BlobDataSource, NodeDataSource } from "../src/data_source.js";
+import { IDSpaceHandler } from "../src/id_space_handler.js";
 import { NovaParse } from "../src/nova_parse.js";
 import { modelNumber } from "../src/plugin_models.js";
 
@@ -39,6 +43,20 @@ function model(path: string, madeFor: Uint8Array | undefined,
     [0x46546c67, 2, 20 + chunk.length, chunk.length, 0x4e4f534a]
         .forEach((v, i) => head.writeUInt32LE(v, 4 * i));
     return { path, data: new Uint8Array(Buffer.concat([head, chunk])) };
+}
+
+/** A plug-in file with these models inside it, and perhaps sheets. */
+function packed(path: string, models: BlobDataEntry[],
+    ...rleds: Array<[number, Uint8Array]>): BlobDataEntry {
+    const build = path.endsWith(".rez") ? buildRez : buildResourceFork;
+    return {
+        path, data: new Uint8Array(build([
+            ...rleds.map(([id, data]) => ({ type: "rlëD", id, name: `sheet ${id}`, data })),
+            ...models.map(({ path, data }) => ({
+                type: "glTF", id: Number(path), name: "", data: data as Uint8Array,
+            })),
+        ])),
+    };
 }
 
 const STOCK = file("Nova Files/Stock.rez", [1000, sheet(1)], [1001, sheet(2)]);
@@ -109,12 +127,92 @@ describe("3D models in plug-ins", () => {
         }
     });
 
+    it("can be resources in the plug-in's files", async () => {
+        const shuttle = model("1000", sheet(1));
+        const np = parse(
+            packed("Plug-ins/Solo.rez", [shuttle, model("7000", sheet(7), 3)],
+                [7000, sheet(7)]),
+            packed("Plug-ins/Split/one.ndat", [model("7000", sheet(7), 4)]),
+            packed("Plug-ins/Split/two.rez", [model("1001", sheet(2), 5)], [7000, sheet(7)]));
+        expect([...(await np.ids).Model].sort())
+            .toEqual(["Solo:7000", "Split:7000", "nova:1000", "nova:1001"]);
+        expect(await scaleOf(np, "Solo:7000")).toBe(3);
+        expect(await scaleOf(np, "Split:7000")).toBe(4);
+        expect(await scaleOf(np, "nova:1001")).toBe(5);
+        expect(new Uint8Array(await np.data.ModelFile.get("nova:1000") as ArrayBuffer))
+            .toEqual(shuttle.data as Uint8Array);
+        // A file of nothing but models has not lost its resources.
+        expect(warnings).toEqual([]);
+    });
+
+    it("are read from a file on disk, a model at a time", async () => {
+        const folder = await fs.mkdtemp(join(tmpdir(), "nova-models-"));
+        try {
+            const shuttle = model("1000", sheet(1));
+            for (const { path, data } of [STOCK, packed("Plug-ins/Solo.rez", [shuttle])]) {
+                await fs.mkdir(dirname(join(folder, path)), { recursive: true });
+                await fs.writeFile(join(folder, path), data as Uint8Array);
+            }
+            const source = new NodeDataSource();
+            const np = new NovaParse(folder, false, undefined, source);
+            await np.ids;
+            const whole = spyOn(source, "readFile").and.callThrough();
+            expect(new Uint8Array(await np.data.ModelFile.get("nova:1000") as ArrayBuffer))
+                .toEqual(shuttle.data as Uint8Array);
+            expect(whole).not.toHaveBeenCalled();
+            await fs.truncate(join(folder, "Plug-ins/Solo.rez"), 200);
+            await expectAsync(np.data.ModelFile.get("nova:1000"))
+                .toBeRejectedWithError(/shorter than/);
+        } finally {
+            await fs.rm(folder, { recursive: true });
+        }
+    });
+
+    it("cost only themselves when the file holds no data for them", async () => {
+        const damaged = packed("Plug-ins/Solo.rez",
+            [model("1000", sheet(1)), model("7000", sheet(7), 3)], [7000, sheet(7)]);
+        // The second resource, glTF 1000, names an entry that is not there.
+        const view = new DataView((damaged.data as Uint8Array).buffer as ArrayBuffer);
+        const mapStart = view.getUint32(24 + 12 * 3, true);
+        view.setUint32(mapStart + 8 + 12 * 2 + 266, 99);
+        const errors = spyOn(console, "error");
+        const np = parse(damaged);
+        expect((await np.ids).SpriteSheet).toContain("Solo:7000");
+        expect((await np.ids).Model).toEqual(["Solo:7000"]);
+        expect(errors.calls.allArgs()).toEqual([[jasmine.stringMatching(
+            /SKIPPED malformed glTF id 1000 in .*Solo\.rez/)]]);
+    });
+
+    it("do not keep the rest of their file in memory", async () => {
+        const space = await new IDSpaceHandler("", undefined, new BlobDataSource([STOCK,
+            packed("Plug-ins/Solo.rez", [model("7000", sheet(7))], [7000, sheet(7)])]))
+            .getIDSpace();
+        expect(space.rlëD["Solo:7000"].data.buffer.byteLength).toBe(64);
+    });
+
+    it("in the plug-in's folder win over packed ones, whatever the file's name", async () => {
+        const np = parse(
+            packed("Plug-ins/Pack/zed.rez", [model("1000", sheet(1), 3)]),
+            model("Plug-ins/Pack/models/1000.glb", sheet(1), 4));
+        expect(await scaleOf(np, "nova:1000")).toBe(4);
+        expect(warnings).toEqual([jasmine.stringMatching(
+            /glTF 1000 in .*zed\.rez and .*1000\.glb have the same number/)]);
+    });
+
+    it("in the Nova Files are not read", async () => {
+        const np = parse(packed("Nova Files/Zed.rez", [model("1000", sheet(1))]),
+            file("Plug-ins/Pack.rez", [7000, sheet(7)]));
+        expect((await np.ids).Model).toEqual([]);
+    });
+
     it("do not change the data fingerprint", async () => {
         const plugin = file("Plug-ins/Pack/pack.rez", [7000, sheet(7)]);
         const fingerprint = async (...more: BlobDataEntry[]) =>
             (await computeDataFingerprint(
                 new BlobDataSource([STOCK, plugin, ...more]), "")).fingerprint;
         expect(await fingerprint(model("Plug-ins/Pack/models/7000.glb", sheet(7))))
+            .toBe(await fingerprint());
+        expect(await fingerprint(packed("Plug-ins/Solo.rez", [model("1000", sheet(1))])))
             .toBe(await fingerprint());
     });
 

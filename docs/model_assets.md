@@ -15,6 +15,9 @@ Plug-ins/My Ships/
     models/1010 Starbridge.glb  the 3D version of rlëD 1010
 ```
 
+The model can also be inside the `.rez`, as a resource (2.3), so that a plug-in
+can still be a single file.
+
 Three things follow from "every model has a sheet":
 
 - The rules of the game never read a model. Hitboxes, muzzles, fold timing
@@ -455,6 +458,17 @@ which ship, weapon or stellar each one is for. For every model it:
 `refit` does steps 3 and 4 alone, for a finished file whose source is not at
 hand. Everything in the file but those tags stays byte for byte the same.
 
+`pack` puts finished models into one `.rez` as `glTF` resources (2.3):
+
+```
+node scripts/model_tool.mjs pack --out "My Ships.rez" --plugin "My Ships.rez" models
+```
+
+It takes files and folders of them. `--plugin` names a plug-in file whose other
+resources go in too, and may be the file that is written; a model replaces the
+one of its number there. Without it, `pack` refuses to write over a file that
+holds anything but models. A model that is not finished is refused.
+
 It must give the same output for the same input, so a plug-in can be rebuilt.
 
 **Preview.** `preview` writes a picture of the model above its sprites at
@@ -560,17 +574,34 @@ Nova tools.
 
 ## 2.3 Finding models
 
-- `models` is a folder inside a plug-in's folder, matched ignoring case. A
-  plug-in that is a single file has no models. To give it models, put it in a
-  folder of the same name with a `models` folder beside it. Its namespace stays
-  the same.
-- A file is `<number>.glb` or `<number> <anything>.glb`. Two files with one
-  number: the later by name wins, with a warning.
+A plug-in's models are in either place, or both:
+
+- **A `models` folder** inside the plug-in's folder, matched ignoring case. A
+  file there is `<number>.glb` or `<number> <anything>.glb`. A plug-in that is a
+  single file can be put in a folder of the same name to have one; its namespace
+  stays the same.
+- **`glTF` resources** in any of the plug-in's files. The type is those four
+  letters, the id is the number, the name is free, and the data is the `.glb`,
+  byte for byte. `model_tool.mjs pack` makes them (2.1). A `.rez` is best: a
+  classic resource fork holds 16 MB at most. A plug-in may spread its models
+  over several files.
+
+For both:
+
+- Two models with one number in a plug-in: the later file by name wins, and the
+  folder wins over any resource, so that a model can be worked on beside its
+  packed copy. There is a warning.
 - **The number is resolved like the plug-in's own `rlëD`s.** If the stock data
   has that `rlëD`, it means the stock one. Otherwise it is the plug-in's own.
   A model cannot name another plug-in's sheet.
 - This happens in the parser (`IDSpaceHandler`), through its data source, so
   that it also works in bring-your-own-files mode.
+- Loading notes where each model is and does not keep it. A model is read when
+  something has to be drawn from it, and then only its own part of the file.
+- Models in the Nova Files themselves are ignored.
+
+The original game has no `glTF` type. That it ignores such a resource is
+expected but **not tested yet**.
 
 ## 2.4 Choosing a model
 
@@ -589,9 +620,10 @@ ship smaller, and a plug-in's own model goes with its own sheet.
 | an `rlëD`, with or without a model | from its `rlëD` | yes, as today |
 | only a model | unchanged | no |
 
-No tag is needed. Models are left out of the data fingerprint, as is anything
-that is not a Nova resource. (A sprite-only repaint counts as a change to the
-game, as it does today. A tag for that can come later.)
+No tag is needed. Models are left out of the data fingerprint, `glTF`
+resources included, as is anything else the rules do not read. (A sprite-only
+repaint counts as a change to the game, as it does today. A tag for that can come
+later.)
 
 ## 2.6 Drawing
 

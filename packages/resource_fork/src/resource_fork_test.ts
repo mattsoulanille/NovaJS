@@ -1,5 +1,5 @@
 import { encode_macroman, isRez, parseResourceFork, readResourceFork, readRez, ResourceMap } from "./index.js";
-import { buildResourceFork } from "./write.js";
+import { buildResourceFork, buildRez } from "./write.js";
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -188,6 +188,40 @@ describe("resourceFork", () => {
             expect(() => buildResourceFork([{ type: "abc", id: 1, data: [] }]))
                 .toThrowError(/must be 4 bytes/);
         });
+    });
+});
+
+describe("buildRez", () => {
+    it("reads back types, signed ids, names and data", () => {
+        const specs = [
+            { type: "wëap", id: 128, name: "blaster", data: [1, 2, 3] },
+            { type: "glTF", id: 1000, name: "Shüttle", data: new Uint8Array(70000).fill(7) },
+            { type: "wëap", id: -5, data: [] },
+            { type: "shïp", id: 32767, name: "a".repeat(255), data: [9] },
+        ];
+        const bytes = buildRez(specs);
+        expect(isRez(new DataView(bytes))).toBeTrue();
+        const map = parseResourceFork(bytes);
+        expect(Object.keys(map)).toEqual(["wëap", "glTF", "shïp"]);
+        for (const { type, id, name, data } of specs) {
+            expect(map[type][id].name).toBe(name ?? "");
+            expect(map[type][id].shortArray).toEqual([...data]);
+        }
+    });
+
+    it("writes the same bytes as the tool that made the test .rez", async () => {
+        const original = new Uint8Array(await fs.promises.readFile(rezPath));
+        const map = parseResourceFork(original.slice().buffer);
+        const written = buildRez(Object.values(map).flatMap(byId => Object.values(byId))
+            .map(({ type, id, name, shortArray }) => ({ type, id, name, data: shortArray })));
+        expect(new Uint8Array(written)).toEqual(original);
+    });
+
+    it("refuses what the format cannot hold", () => {
+        const one = { type: "glTF", id: 1, name: "", data: [] };
+        expect(() => buildRez([{ ...one, type: "glb" }])).toThrowError(/resource type/);
+        expect(() => buildRez([{ ...one, id: 40000 }])).toThrowError(/16-bit/);
+        expect(() => buildRez([{ ...one, name: "a".repeat(256) }])).toThrowError(/name/);
     });
 });
 

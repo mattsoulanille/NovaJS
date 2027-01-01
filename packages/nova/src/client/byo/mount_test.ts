@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { BlobDataSource } from 'novaparse/data_source';
 import { computeDataFingerprint } from 'novaparse/data_fingerprint';
-import { buildResourceFork } from 'resource_fork/write';
+import { buildResourceFork, buildRez } from 'resource_fork/write';
 import type { DirectoryLike, FileLike, FolderLayout } from './folder_layout.js';
 import { fingerprintScenario, listScenario } from './mount.js';
 
@@ -229,6 +229,29 @@ describe('mounting a scenario', () => {
         expect(new Set([none, one, newer, two].map(k => k.cacheKey)).size).toBe(4);
         expect(new Set([none, one, newer, two].map(k => k.fingerprint)).size).toBe(1);
         expect(await keyWith({ '1000.glb': { bytes: 'a model', mtime: 5 } })).toEqual(one);
+    });
+
+    it('caches under another key when a packed 3D model changes', async () => {
+        const keyWith = async (data: number[], mtime: number) =>
+            (await fingerprintScenario(await listScenario('Test', layout({
+                'Packed.rez': {
+                    bytes: buildRez([{ type: 'glTF', id: 1000, name: '', data }]), mtime,
+                },
+            })))).cacheKey;
+        const one = await keyWith([1, 2, 3], 5);
+        expect(await keyWith([1, 2, 4], 6)).not.toBe(one);
+        // From the stored digests too.
+        expect(await keyWith([1, 2, 3], 5)).toBe(one);
+    });
+
+    it('takes a plug-in of nothing but packed 3D models, which does not count', async () => {
+        const packed = buildRez([
+            { type: 'glTF', id: 1000, name: 'Shuttle', data: [1, 2, 3] }]);
+        const mount = await fingerprintScenario(await listScenario('Test',
+            layout({ 'Packed.rez': { bytes: packed } })));
+        expect(mount.fingerprint.fingerprint).toBe(await reference(layout({})));
+        expect(mount.entries.map(e => e.path)).toContain('Plug-ins/Packed.rez');
+        expect(mount.skipped).toEqual(['Nova Files/Readme.txt']);
     });
 
     it('reads nothing for an unchanged folder, the same fingerprint', async () => {

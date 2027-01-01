@@ -6,6 +6,8 @@
  *   node scripts/model_tool.mjs preview [options] <model.glb>
  *   node scripts/model_tool.mjs build   [options] <model.glb>
  *   node scripts/model_tool.mjs refit   [options] <finished.glb>
+ *   node scripts/model_tool.mjs pack    --out <plug-in.rez> [--plugin <file>]
+ *                                       <finished.glb or folder of them> ...
  *   (from packages/nova, after `npm run build`)
  *
  *   check    says what is wrong with the file, and stops.
@@ -18,6 +20,9 @@
  *            the file has a mistake.
  *   refit    does the same for a file that is finished already, and changes
  *            nothing in it but how it is held and lit.
+ *   pack     puts finished models in one .rez, as glTF resources. With
+ *            --plugin, all that is in that plug-in file goes in too; it may be
+ *            the same file as --out. The game reads models from either place.
  *
  *   --ship N, --weapon N, --stellar N   the stock ship, weapon or stellar
  *            whose sprites the model replaces. None: it is something new.
@@ -51,11 +56,12 @@ import {
     shrink, turnedTo, withSceneTags, writeModel,
 } from './lib/model_files.mjs';
 import { openPreviews } from './lib/model_preview.mjs';
+import { packModels } from './lib/model_pack.mjs';
 import { readStock, stockData } from './lib/model_sprites.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOVA_DATA = process.env.NOVA_DATA_PATH ?? path.join(here, '../Nova_Data');
-const COMMANDS = ['check', 'preview', 'build', 'refit'];
+const COMMANDS = ['check', 'preview', 'build', 'refit', 'pack'];
 
 /** A hull that needs less or more light than this to be as bright as its
  * sprites has the wrong paint. */
@@ -74,7 +80,8 @@ function readArguments() {
     const usage = message => {
         console.error(`${message}\nusage: node scripts/model_tool.mjs `
             + 'check|preview|build|refit [--ship N | --weapon N | --stellar N] [--out DIR] '
-            + '[--keep LAYER] [--exposure N] <model.glb>\n       ... <list.json> [id ...]');
+            + '[--keep LAYER] [--exposure N] <model.glb>\n       ... <list.json> [id ...]\n       '
+            + '... pack --out <plug-in.rez> [--plugin <file>] <finished.glb or folder> ...');
         process.exit(2);
     };
     let parsed;
@@ -82,8 +89,9 @@ function readArguments() {
         parsed = parseArgs({
             allowPositionals: true, options: {
                 ship: { type: 'string' }, weapon: { type: 'string' },
-                stellar: { type: 'string' }, out: { type: 'string', default: '.' },
+                stellar: { type: 'string' }, out: { type: 'string' },
                 keep: { type: 'string', multiple: true, default: [] },
+                plugin: { type: 'string' },
                 exposure: { type: 'string' },
             },
         });
@@ -94,6 +102,10 @@ function readArguments() {
     if (!COMMANDS.includes(command) || !file) {
         usage('say what to do, and with which file');
     }
+    if (command === 'pack' ? !values.out : values.plugin !== undefined) {
+        usage(command === 'pack' ? 'say which .rez to write, with --out'
+            : '--plugin is for pack');
+    }
     const kinds = ['ship', 'weapon', 'stellar'].filter(k => values[k] !== undefined);
     if (kinds.length > 1 || kinds.some(k => !/^\d+$/.test(values[k]))) {
         usage('give one ship, weapon or stellar, by its number');
@@ -103,10 +115,27 @@ function readArguments() {
         && exposure <= MODEL_EXPOSURE[1])) {
         usage(`the exposure is from ${MODEL_EXPOSURE.join(' to ')}`);
     }
-    return { command, file, ids, exposure, out: values.out, keep: values.keep, kinds, values, usage };
+    return { command, file, ids, exposure, out: values.out ?? '.', keep: values.keep, kinds, values, usage };
 }
 
 const { command, file, ids, exposure: givenExposure, out, keep, kinds, values, usage } = readArguments();
+
+if (command === 'pack') {
+    if (kinds.length || keep.length || givenExposure !== undefined) {
+        usage('pack takes finished models as they are');
+    }
+    try {
+        const { models, kept, bytes } = await packModels([file, ...ids],
+            { out, plugin: values.plugin });
+        console.log(`ok   ${path.resolve(out)}: ${models} models`
+            + (values.plugin ? ` and ${kept} other resources` : '')
+            + `, ${(bytes / 1e6).toFixed(1)} MB`);
+        process.exit(0);
+    } catch (e) {
+        console.log(`FAIL pack\n     mistake: ${e.message}`);
+        process.exit(1);
+    }
+}
 
 async function readEntries() {
     if (!file.toLowerCase().endsWith('.json')) {

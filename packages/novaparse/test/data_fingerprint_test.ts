@@ -56,6 +56,9 @@ class MacForkSource implements NovaDataSource {
         }
         return bytes.slice().buffer;
     }
+    async readRange(p: string, fork: Fork, offset: number, length: number) {
+        return (await this.readFile(p, fork)).slice(offset, offset + length);
+    }
 }
 
 const novaFiles = () => blobSourceFromDirectory(FIXTURE, { only: "Nova Files" }).entries();

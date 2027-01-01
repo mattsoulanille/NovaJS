@@ -140,6 +140,81 @@ export function buildResourceFork(resources: ResourceSpec[],
     return out.buffer;
 }
 
+/**
+ * Encodes resources into the Windows .rez container that readRez reads. Its
+ * offsets have 32 bits, so unlike a resource fork (16 MB of data) it has room
+ * for large resources.
+ */
+export function buildRez(resources: readonly ResourceSpec[]): ArrayBuffer {
+    const encode = (text: string, what: string, fits: (n: number) => boolean) => {
+        const bytes = encode_macroman(text);
+        if (!fits(bytes.length) || bytes.includes(0)) {
+            throw new Error(`"${text}" cannot be ${what}`);
+        }
+        return bytes;
+    };
+    // The map lists the resources type by type; the data goes in that order.
+    const byType = new Map<string, ResourceSpec[]>();
+    for (const resource of resources) {
+        const list = byType.get(resource.type);
+        if (list) {
+            list.push(resource);
+        } else {
+            byType.set(resource.type, [resource]);
+        }
+    }
+    const sorted = [...byType.values()].flat();
+    const mapName = [...encode_macroman("resource.map"), 0];
+    const entries = sorted.length + 1; // The last is the map.
+    const dataStart = 24 + 12 * entries + mapName.length;
+    const mapStart = sorted.reduce((sum, r) => sum + r.data.length, dataStart);
+    const mapLength = 8 + 12 * byType.size + 266 * sorted.length;
+    const out = new Uint8Array(mapStart + mapLength);
+    const view = new DataView(out.buffer);
+
+    out.set(encode_macroman("BRGR"), 0);
+    [1, dataStart - 12, 1, 1 /* the first entry's index */, entries]
+        .forEach((value, i) => view.setUint32(4 + 4 * i, value, true));
+    let offset = dataStart;
+    sorted.forEach(({ data }, i) => {
+        view.setUint32(24 + 12 * i, offset, true);
+        view.setUint32(28 + 12 * i, data.length, true);
+        out.set(data, offset);
+        offset += data.length;
+    });
+    const mapEntry = 24 + 12 * sorted.length;
+    view.setUint32(mapEntry, mapStart, true);
+    view.setUint32(mapEntry + 4, mapLength, true);
+    view.setUint32(mapEntry + 8, 24 + 12 * sorted.length, true);
+    out.set(mapName, mapEntry + 12);
+
+    // The map is big-endian: types (type, where its list starts, how many),
+    // then resources (entry index, type, id, 256 bytes of name).
+    view.setUint32(mapStart, 8);
+    view.setUint32(mapStart + 4, byType.size);
+    let typeAt = mapStart + 8;
+    let infoAt = typeAt + 12 * byType.size;
+    let index = 1;
+    for (const [type, list] of byType) {
+        const typeBytes = encode(type, "a resource type", n => n === 4);
+        out.set(typeBytes, typeAt);
+        view.setUint32(typeAt + 4, infoAt - mapStart);
+        view.setUint32(typeAt + 8, list.length);
+        typeAt += 12;
+        for (const { id, name } of list) {
+            if (!Number.isInteger(id) || id < -0x8000 || id > 0x7fff) {
+                throw new Error(`Resource id ${id} is not a signed 16-bit number`);
+            }
+            view.setUint32(infoAt, index++);
+            out.set(typeBytes, infoAt + 4);
+            view.setInt16(infoAt + 8, id);
+            out.set(encode(name ?? "", "a resource name", n => n <= 255), infoAt + 10);
+            infoAt += 266;
+        }
+    }
+    return out.buffer;
+}
+
 function pushUint16(out: number[], value: number) {
     out.push((value >> 8) & 0xff, value & 0xff);
 }
