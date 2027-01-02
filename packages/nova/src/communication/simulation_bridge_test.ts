@@ -33,6 +33,8 @@ import { SimulationTimeResource } from '../display/simulation_time.js';
 import {
     stageSimulationFrameGameData,
 } from './apply_simulation_frame.js';
+import { AsyncSimulationBridgeClient } from './async_simulation_bridge_client.js';
+import { PackedFrames } from './packed_frames.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
 import { SimulationBridgeHost } from './simulation_bridge_host.js';
 import { emitSimulationBridgeEvent } from './simulation_bridge_events.js';
@@ -230,6 +232,52 @@ describe('SimulationBridge', () => {
         expect(whole.complete).toBeTrue();
         expect(whole.added.map(([uuid]) => uuid)).toEqual(['stays']);
         expect(client.snapshot().complete).toBeUndefined();
+    });
+
+    it('gives a page that lacks a frame one complete frame, and the next ones follow on that', async () => {
+        const said = spyOn(console, 'error');
+        const frames = new PackedFrames(host), calls: string[] = [];
+        // As across the worker's border, each frame a copy.
+        const give = (name: 'snapshot' | 'completeSnapshot') => async () => {
+            calls.push(name);
+            return structuredClone(frames[name]());
+        };
+        const page = new AsyncSimulationBridgeClient({
+            snapshot: give('snapshot'), completeSnapshot: give('completeSnapshot'),
+            stepAndSnapshot: async (count: number) => {
+                calls.push('stepAndSnapshot');
+                return structuredClone(frames.stepAndSnapshot(count));
+            },
+        } as never, world.resources.get(SerializerResource)!);
+        const named = (uuid: string) => new Entity(uuid).addComponent(FooComponent, { x: 0 });
+        const change = (...uuids: string[]) => {
+            for (const uuid of uuids) {
+                world.entities.get(uuid)!.components.get(FooComponent)!.x++;
+                world.entities.get(uuid)!.name = `${uuid} ${world.entities.get(uuid)!.components.get(FooComponent)!.x}`;
+            }
+        };
+        for (const uuid of ['a', 'b', 'c']) { world.entities.set(uuid, named(uuid)); }
+        await page.snapshot();
+        change('a');
+        expect((await page.snapshot()).packedChanges!.strings).toEqual(['a', 'a 1']);
+        change('b');
+        frames.snapshot(); // Lost on the way.
+        world.entities.delete('c');
+        change('a');
+        const whole = await page.snapshot();
+        expect(said).toHaveBeenCalledTimes(1);
+        expect(whole.complete).toBeTrue();
+        expect(whole.added.map(([uuid, { name }]) => [uuid, name])).toEqual([['a', 'a 2'], ['b', 'b 1']]);
+        calls.length = 0;
+        for (const turn of [3, 4, 5]) {
+            change('a', 'b');
+            const { frame } = await page.stepAndSnapshot(1);
+            expect(frame.complete).toBeUndefined();
+            expect(frame.added).toEqual([]);
+            expect(frame.packedChanges!.strings.slice(-1)).toEqual([`b ${turn - 1}`]);
+        }
+        expect(calls).toEqual(['stepAndSnapshot', 'stepAndSnapshot', 'stepAndSnapshot']);
+        expect(said).toHaveBeenCalledTimes(1);
     });
 
     it('sends the same deltas the JSON string comparison did', async () => {

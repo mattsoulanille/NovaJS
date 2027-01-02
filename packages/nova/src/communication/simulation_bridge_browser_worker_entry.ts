@@ -32,7 +32,7 @@ import { makeSystem } from "../nova_plugin/make_system.js";
 import { SimulationBridgeHost } from "./simulation_bridge_host.js";
 import { StepResult } from "./simulation_bridge_api.js";
 import { SimulationFrame } from "./simulation_frame.js";
-import { ChangesPacker } from "./packed_changes.js";
+import { PackedFrames } from "./packed_frames.js";
 import { BrowserSimulationBridgeWorkerApi, BrowserWorkerRoomState } from "./simulation_bridge_browser_worker.js";
 import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
 import { joinOrPlayAlone, WorkerRoomCommunicator } from "./worker_room_communicator.js";
@@ -57,7 +57,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     /** What the other players sent directly (client/direct_connections.ts). */
     private readonly direct = new Subject<{ source: string, bytes: Uint8Array }>();
     private directOpen = false;
-    private readonly changes = new ChangesPacker();
+    private frames?: PackedFrames;
 
     async init(args: {
         systemId: string;
@@ -104,6 +104,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
                 },
             } : {}),
         });
+        this.frames = new PackedFrames(this.bridge);
         // Replay buffered traffic now that the bridge is subscribed —
         // the catch-up reply joinRoom waits for may already be here.
         for (const state of this.pendingRoomState) {
@@ -220,9 +221,8 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     }
 
     async stepAndSnapshot(count?: number): Promise<StepResult> {
-        const result = this.requireBridge().stepAndSnapshot(count);
-        const frame = this.changes.pack(result.frame);
-        return Comlink.transfer({ ...result, frame }, frameBuffers(frame));
+        const result = this.requireFrames().stepAndSnapshot(count);
+        return Comlink.transfer(result, frameBuffers(result.frame));
     }
 
     async catchUpToRoomClock() {
@@ -230,14 +230,13 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     }
 
     async snapshot(): Promise<SimulationFrame> {
-        const frame = this.changes.pack(this.requireBridge().snapshot());
+        const frame = this.requireFrames().snapshot();
         return Comlink.transfer(frame, frameBuffers(frame));
     }
 
     async completeSnapshot(): Promise<SimulationFrame> {
-        this.requireBridge().resetSync();
-        this.changes.beginAnew();
-        return this.snapshot();
+        const frame = this.requireFrames().completeSnapshot();
+        return Comlink.transfer(frame, frameBuffers(frame));
     }
 
     async addEntity(uuid: string, entity: EncodedEntity) {
@@ -292,6 +291,13 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
             throw new Error("Simulation worker has not been initialized");
         }
         return this.bridge;
+    }
+
+    private requireFrames() {
+        if (!this.frames) {
+            throw new Error("Simulation worker has not been initialized");
+        }
+        return this.frames;
     }
 
     private requireWorld() {
