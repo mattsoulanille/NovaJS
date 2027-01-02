@@ -23,7 +23,7 @@ const { PORT = '18300', OUT, FAULTY } = process.env;
 const work = workFolder('nova-convicted-');
 const { check, failures } = checks();
 if (OUT) { fs.mkdirSync(OUT, { recursive: true }); }
-const AGAIN = 'The Rust engine can\'t play this: the Rust engine twice came to something else than the rest of the room. '
+const AGAIN = 'Twice the Rust engine did not agree with the others in this room, or with the server\'s copy of it. '
     + 'You are now on the standard engine. Nothing was lost.';
 
 async function play(what, port) {

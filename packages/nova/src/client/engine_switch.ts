@@ -1,4 +1,5 @@
 import type { World } from 'nova_ecs/world';
+import { DID_NOT_AGREE } from '../communication/convictions.js';
 import type { EngineRequest } from '../communication/engine_cores.js';
 import type { CoreDifference } from '../rust_engine/comparing_core.js';
 import { fetchEngine } from '../rust_engine/fetch_engine.js';
@@ -114,6 +115,12 @@ export interface EngineSwitchDeps {
 export function within(reason: string): string {
     return reason.trim().replace(/[.\s]+$/, '')
         .replace(/^(?!Rust )[A-Z](?=[a-z]* )/, letter => letter.toLowerCase());
+}
+
+/** Why Rust was left, in a sentence. That two don't agree says nothing of what
+ * the engine can play. */
+function why(reason: string): string {
+    return reason === DID_NOT_AGREE ? `${reason}.` : `The Rust engine can't play this: ${within(reason)}.`;
 }
 
 const LABELS: Record<EngineKind, string> = {
@@ -280,7 +287,7 @@ export class EngineSwitch {
             this.toStandard();
             this.leaving = reason;
             this.waitingFor = waitingFor;
-            this.show(`The Rust engine can't play this: ${within(reason)}. `
+            this.show(`${why(reason)} `
                 + 'Going back to the standard engine...'
                 + (waitingFor ? ` ${WAITING[waitingFor]}` : ''));
         }
@@ -290,7 +297,7 @@ export class EngineSwitch {
      * says what now (resync_failure.ts), and this why. */
     lost(): void {
         if (this.leaving !== undefined) {
-            this.show(`The Rust engine can't play this: ${within(this.leaving)}.`);
+            this.show(why(this.leaving));
             this.leaving = undefined;
         }
     }
@@ -328,7 +335,7 @@ export class EngineSwitch {
     private back(reason: string): void {
         this.toStandard();
         this.leaving = undefined;
-        this.say(`The Rust engine can't play this: ${within(reason)}. `
+        this.say(`${why(reason)} `
             + 'You are now on the standard engine. Nothing was lost.');
     }
 

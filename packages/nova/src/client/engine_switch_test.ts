@@ -1,6 +1,7 @@
 import 'jasmine';
 import { World } from 'nova_ecs/world';
 import { encodeSave, saveDefaults } from '../nova_plugin/pilot/index.js';
+import { DID_NOT_AGREE } from '../communication/convictions.js';
 import type { CoreDifference } from '../rust_engine/comparing_core.js';
 import { clientStorage, installClientStorage } from './client_storage.js';
 import {
@@ -234,6 +235,17 @@ describe('the switch between the engines', () => {
         expect(engine.forEntry()).toBeUndefined();
         expect(notices.length).toBe(2);
         expect((await rustCopies(store, KEY)).length).toBe(1);
+    });
+
+    it('does not say that Rust can\'t play it when two did not agree', async () => {
+        const engine = make();
+        await engine.beginSession(KEY);
+        engine.entered(undefined);
+        engine.coreLeft({ reason: DID_NOT_AGREE, back: false }, world);
+        engine.coreLeft({ reason: DID_NOT_AGREE, back: true }, world);
+        const said = 'Twice the Rust engine did not agree with the others in this room, or with the server\'s copy of it. ';
+        expect(notices).toEqual([`${said}Going back to the standard engine...`,
+            `${said}You are now on the standard engine. Nothing was lost.`]);
     });
 
     it('says what the way back waits for, each time that changes', async () => {

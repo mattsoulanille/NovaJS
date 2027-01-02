@@ -35,7 +35,7 @@ import { SimulationFrame } from "./simulation_frame.js";
 import {
     SimulationCore, SimulationCoreFactory, SimulationTimeline,
 } from "./simulation_core.js";
-import { Convictions } from "./convictions.js";
+import { Convictions, DID_NOT_AGREE } from "./convictions.js";
 import type { CoreDifference } from "../rust_engine/comparing_core.js";
 import { GuardedCore } from "./guarded_core.js";
 import { assertUnplayed, TypeScriptCore } from "./typescript_core.js";
@@ -59,8 +59,6 @@ import {
  * pending checkpoint recompute its hash during resimulation.)
  */
 const STATE_HASH_SETTLE_TICKS = 30;
-/** What the player reads, as all refusals without the full stop. */
-const CONVICTED_AGAIN = 'The Rust engine twice came to something else than the rest of the room';
 /**
  * Rollback snapshot ring capacity: 3 seconds at the fastest room speed
  * (2x = 120 ticks/s -> 360 ticks; 6 seconds at 1x). See
@@ -2415,8 +2413,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         const hashes = this.core.hashes();
-        this.core.giveUp?.(CONVICTED_AGAIN);
-        if (this.core.refusal === CONVICTED_AGAIN) {
+        this.core.giveUp?.(DID_NOT_AGREE);
+        if (this.core.refusal === DID_NOT_AGREE) {
             this.onLeftConvicted?.(this.convictions.report(hashes));
         }
     }

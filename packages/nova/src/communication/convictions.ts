@@ -11,10 +11,15 @@ export interface Conviction {
     hash: { mine: string, room: string };
 }
 
+/** Why the engine is left, as the player reads it: a sentence of its own, without
+ * the full stop. True whoever is wrong, for the page can't know: its own state
+ * may have differed once by chance, when the room convicted somebody else. */
+export const DID_NOT_AGREE = 'Twice the Rust engine did not agree with the others in this room, or with the server\'s copy of it';
+
 /**
  * How long one is remembered. An engine with a fault that lasts is convicted
  * again as soon as the relay can: after three checkpoints and the cooldown of
- * the resync, some 15 s, or 25 if the relay waits for a slow player. One whose
+ * the resync, some 12 s, or 25 if the relay waits for a slow player. One whose
  * fault needs something that happens now and then (a weapon, a jump) takes
  * minutes, and is to be caught too. Two that are hours apart are more likely
  * two accidents of the connection, which also happen to the standard engine.

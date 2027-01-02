@@ -8,7 +8,7 @@ import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multipla
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import type { World } from 'nova_ecs/world';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
-import { CONVICTION_LASTS_MS, Convictions } from '../communication/convictions.js';
+import { CONVICTION_LASTS_MS, Convictions, DID_NOT_AGREE } from '../communication/convictions.js';
 import { canonical } from '../communication/core_comparison.js';
 import { RollbackProtocolMessage, unwrapRollbackMessage, wrapRollbackMessage } from '../communication/rollback_protocol.js';
 import { RollbackRelay } from '../communication/rollback_relay.js';
@@ -35,7 +35,6 @@ import { RustCore, rustCoreFactory } from './rust_core.js';
  */
 
 const SYSTEM = SYNTHETIC.systems.thessaly, OTHER_SYSTEM = SYNTHETIC.systems.kestrel;
-const CONVICTED = 'The Rust engine twice came to something else than the rest of the room';
 const DEAR = [CargoComponent, CreditsComponent, MissionsComponent, PlayerEscortComponent, ControlledByComponent];
 
 type Engine = 'typescript' | 'rust' | 'both';
@@ -167,7 +166,7 @@ describe('a page that is convicted again', () => {
         expect(it.reports).toEqual([]);
         await it.until(() => it.a.status().coreRefusal !== undefined, 'left');
         it.fault = none;
-        expect(it.a.status().coreRefusal).toBe(CONVICTED);
+        expect(it.a.status().coreRefusal).toBe(DID_NOT_AGREE);
         expect(it.convicted('a')).toBe(2);
         await it.until(() => it.frames.some(({ engineLeft }) => engineLeft?.back), 'back');
         await it.step(400);
@@ -176,7 +175,7 @@ describe('a page that is convicted again', () => {
         expect(it.sent['a']!.filter(({ kind }) => kind === 'joinRequest').length).toBe(3);
         expect(it.count('coreRefused')).toBe(1);
         expect(it.convicted('a')).toBe(2);
-        expect(it.frames.flatMap(({ engineLeft }) => engineLeft ?? []).map(({ reason }) => reason).every(reason => reason === CONVICTED)).toBeTrue();
+        expect(it.frames.flatMap(({ engineLeft }) => engineLeft ?? []).map(({ reason }) => reason).every(reason => reason === DID_NOT_AGREE)).toBeTrue();
         const after = await it.dear();
         expect(after.ofRoom).toBe(before);
         expect(after.own).toBe(before);
@@ -236,6 +235,16 @@ describe('a page that is convicted again', () => {
         expect(it.count('resync')).toBe(3);
     }, 60_000);
 
+    it('has the reason that came first, if the engine has refused before', async () => {
+        const it = await room('rust'), { core } = it.a as unknown as { core: RustCore };
+        core.giveUp('It broke down');
+        core.giveUp(DID_NOT_AGREE);
+        expect(core.refusal).toBe('It broke down');
+        await it.until(() => it.frames.some(({ engineLeft }) => engineLeft?.back), 'back');
+        expect(it.a.status().coreRefusal).toBe('It broke down');
+        expect(it.reports).toEqual([]);
+    }, 60_000);
+
     it('remembers the first in the next system, for as long as it lasts', async () => {
         const now = Date.now();
         for (const [after, leaves] of [[CONVICTION_LASTS_MS - 60_000, true], [CONVICTION_LASTS_MS + 1000, false]] as const) {
@@ -247,7 +256,7 @@ describe('a page that is convicted again', () => {
             it.fault = none;
             await it.until(() => !it.a['resyncing'], 'over');
             await it.step(30);
-            expect(it.a.status().coreRefusal).toBe(leaves ? CONVICTED : undefined);
+            expect(it.a.status().coreRefusal).toBe(leaves ? DID_NOT_AGREE : undefined);
             expect(it.reports.map(({ report }) => (JSON.parse(report) as { convictions: { systemId: string }[] }).convictions.map(({ systemId }) => systemId)))
                 .toEqual(leaves ? [[OTHER_SYSTEM, SYSTEM]] : []);
         }

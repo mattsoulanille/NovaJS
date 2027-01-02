@@ -25,6 +25,10 @@ const wasm = value('--wasm'), data = value('--data'), [file] = args;
 const cannot = why => { console.error(why); process.exit(2); };
 if (!file) cannot('replay_difference.mjs <difference.json> [--wasm <engine.wasm>] [--data <module>]');
 const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+if (report.format === 'convicted') {
+    cannot(`This is the report of a page that its room did not agree with twice (${report.convictions.map(({ systemId, tick }) => `${systemId} at tick ${tick}`).join(', ')}). `
+        + 'It says when and where, and has the digests, but not what was played: it can\'t be played again. The server has the states, in its folder `desyncs`.');
+}
 if (report.format !== 1) cannot(`a report of format ${report.format}: this reads 1`);
 const history = fromJsonSafe(report.history), { baseline } = report;
 console.log(`${report.systemId}, ${baseline ? 'from a baseline' : 'from its start'}: at tick ${report.tick} Rust had ${report.hash.rust}, TypeScript ${report.hash.typescript}; `
