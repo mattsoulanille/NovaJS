@@ -66,6 +66,28 @@ bought there took up what came out.
 players in a room; an evening of more than two hours; a graphics card, a phone, Firefox and
 Safari. Your own game files (instead of the server's) are never played on Rust.
 
+**What can be lost** if the engine breaks down AND your connection breaks off before the
+room is back (a second or so): up to 14 ticks (a quarter of a second) of flying. The ship is then where it
+was, a jump that you began in them is not begun, a key that was let go in them may still be held (and a gun
+go on firing) until you press one, and fuel that was flowing in stops a little earlier.
+
+What you **did** in them is kept, once: money, cargo, a hull, escorts and fighters that come, go, are released
+or are to be sold, rounds that were fired (your escorts' too), outfits, what you took from a ship you boarded (its fuel too),
+missions, control bits, ranks, legal record, combat rating, stored ships, planets that you rule, the date and the story's timed
+events, the names of you and your ship, its paint, and who is on the way to help you. Not so:
+
+- what was done in the very tick in which the engine breaks;
+- what was done since the last picture. With the game in view that is a tick or none; in a hidden tab or on a slow page
+  it is **anything you did in up to 14 ticks**. Cargo that you took in them is then in neither hold;
+- what else changes about an escort, such as its name;
+- what the late message that made the game go back does to your ship, such as another player plundering it;
+- a deal that this late message makes void (somebody else had been quicker to take the cargo): you keep what
+  you had seen yourself take, and so does the other.
+
+Such a deal is then half done: the victim's cargo gone and not in your hold, or in two holds at once; a captured
+ship gone and still owed to you; a fighter's round both flying and in the bay. While the connection holds nothing of this
+happens.
+
 ### What sends you back to the standard engine
 
 Something that the Rust engine does not know, a fault in it, or a page that cannot have
@@ -332,14 +354,22 @@ played again too.
 - **It says no.** An input that TypeScript drops too is dropped, and the log says
   so. One that this engine alone would drop is a refusal *before* that tick is
   played (`apply_as_ts`): silence there would be a desync.
-- **It breaks down** (a trap). Nothing in that wasm is asked any more. Every 15
-  ticks the core takes out what the host may ask for (stamps and wire forms of all
-  entities), and answers from there: `tick` is then up to 15 ticks earlier, and
-  the records after it are all still to come. Ships that died in between are left
+- **It breaks down** (a trap). Nothing in that wasm is asked any more. The core takes
+  out what the host may ask for (stamps and wire forms of all entities) and answers
+  from there: `tick` is then that of the last time, and the records after it are all
+  still to come. It does so every 15 ticks; before a rollback, while the engine is
+  whole; and after a frame with a deal in it (money, cargo, a hull, a new escort or
+  fighter, an outfit of the player's own ship), for the other half of a deal is with
+  somebody else, or booked by the page. Ships that died in between are left
   out. While nothing is kept yet the answers are the genesis world's, or the
   baseline's that the room was loaded from: never an empty fleet, which would lose the
-  player's ships. A rollback goes back in what is kept first, so that a trap in it
-  never answers from the way that is left. The next room gets a new instance.
+  player's ships. The next room gets a new instance.
+- **It gives up in a rollback**, either way: the answers are those of the tick that the
+  rollback began at, not of the one it went back to, or all that the player gained in
+  between would be lost with the connection. They are of the way that was left, so the
+  late record is not in them; `futureInputs` has those of its ticks that were never
+  played. They are good for one thing alone: the player's own ships, for the host puts
+  the standard engine in the core's place in the same call, and takes the room anew.
 - **It throws all the same** (a fault of the wrapper). `communication/guarded_core.ts` stands
   between the host and every such core: whatever it throws is a refusal as in a
   breakdown, and it is played no more. Every 15 ticks, and whenever one comes, goes or

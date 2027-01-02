@@ -34,6 +34,22 @@ describe('the mark of the player\'s own ship', () => {
             .toEqual(frame([], [['a', { changed: [steered('other'), MARK], removed: [] }]]));
     });
 
+    it('says whose escort a ship is, as it changes hands or goes', () => {
+        const of = (player: string): [string, unknown] => ['PlayerEscort', { player }];
+        own.stepped('me');
+        own.frame(frame([ship('a', steered('me')), ship('b', steered('you')), ship('x', of('a')), ship('y', of('b')), ship('z')]));
+        const mine = () => ['a', 'b', 'x', 'y', 'z'].filter(uuid => own.isEscort(uuid));
+        expect(mine()).toEqual(['x']);
+        own.frame(frame([], [['y', { changed: [of('a')], removed: [] }], ['x', { changed: [], removed: ['PlayerEscort'] }]]));
+        expect(mine()).toEqual(['y']);
+        own.frame(frame([], [], ['y']));
+        expect(mine()).toEqual([]);
+        own.frame(frame([ship('y', of('a'))]));
+        expect(mine()).toEqual(['y']);
+        own.clear();
+        expect(mine()).toEqual([]);
+    });
+
     it('moves with the pilot from one ship to another', () => {
         own.stepped('me');
         own.frame(frame([ship('a', steered('me')), ship('prize')]));

@@ -94,6 +94,8 @@ describe('the Rust engine that breaks down in any call', () => {
     let log: Map<number, InputRecord[]>;
     /** What the standard engine answers after each tick of them. */
     let truth: Map<number, string>;
+    /** The same of the way on which LATE has not come yet. */
+    let truthWithoutLate: Map<number, string>;
     const LATE = 37, LAST = 200;
     const options = (capacity = 60): CoreOptions => ({ capacity, packProjectiles: true,
         listener: { wantsEvents: () => true, event: () => { }, died: () => { }, checkpoint: () => { } } });
@@ -157,6 +159,13 @@ describe('the Rust engine that breaks down in any call', () => {
                 }
             }
         }
+        standard.restoreGenesis();
+        log.forEach((list, tick) => standard.setInputs(tick, tick === LATE ? [] : list));
+        truthWithoutLate = new Map();
+        while (standard.tick < 60) {
+            standard.step();
+            truthWithoutLate.set(standard.tick, answers(standard));
+        }
     }, 120_000);
     beforeEach(() => { spyOn(console, 'error'); spyOn(console, 'warn'); });
 
@@ -196,14 +205,14 @@ describe('the Rust engine that breaks down in any call', () => {
     };
 
     /** Whether the core says anything that is not so. */
-    function expectTrue(core: RustCore, what: string) {
-        const said = answers(core), so = truth.get(core.tick) ?? '';
+    function expectTrue(core: RustCore, what: string, unseen?: number) {
+        const said = answers(core), so = (unseen === undefined ? truth : truthWithoutLate).get(core.tick) ?? '';
         const from = [...said].findIndex((letter, i) => letter !== so[i]);
         if (said !== so) {
             fail(`${what}: at tick ${core.tick} it says ..${said.slice(from - 60, from + 60)}.., and not ..${so.slice(from - 60, from + 60)}..`);
         }
         expect(core.futureInputs().flat().map(({ tick }) => tick)).withContext(what)
-            .toEqual([...log.values()].flat().map(({ tick }) => tick).filter(tick => tick > core.tick));
+            .toEqual([...log.values()].flat().map(({ tick }) => tick).filter(tick => tick > core.tick || tick === unseen));
     }
 
     for (const [moment, [before, during, capacity]] of Object.entries(MOMENTS)) {
@@ -239,7 +248,9 @@ describe('the Rust engine that breaks down in any call', () => {
                         const { core, broken, after } = await run(nthOf(name, nth));
                         expect(broken).withContext(what).toBeTrue();
                         expect(core.refusal).withContext(what).toBe(BROKE_DOWN);
-                        expectTrue(core, what);
+                        // (The way that a rollback leaves was played without the record that it is for.)
+                        const unseen = moment === 'a rollback' ? LATE : undefined;
+                        expectTrue(core, what, unseen);
                         // Nothing more comes of it, whatever is asked.
                         const { tick } = core;
                         play(core, 2);
@@ -253,7 +264,7 @@ describe('the Rust engine that breaks down in any call', () => {
                         core.hashes();
                         core.checkpoints();
                         core.close();
-                        expectTrue(core, `${what}, closed`);
+                        expectTrue(core, `${what}, closed`, unseen);
                         expect(core.tick).withContext(what).toBe(tick);
                         expect(after).withContext(`${what}: asked after it`).toEqual([]);
                     } catch (e) {
