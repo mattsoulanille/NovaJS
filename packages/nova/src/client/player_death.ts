@@ -45,6 +45,7 @@
  * insertion stamped from the toggle), not off the live toggle, so the
  * client follows exactly what the simulation did.
  */
+import type { Entity } from 'nova_ecs/entity';
 import type { World } from 'nova_ecs/world';
 import { Subject } from 'rxjs';
 import { endsGameOnDeath } from '../nova_plugin/player/index.js';
@@ -167,6 +168,28 @@ function finishKill(): void {
  */
 export const DEATH_SEQUENCE_MARGIN_MS = 1000;
 
+/** A killing hit the local ship took: see {@link watchPlayerDeath}. */
+interface KillingHit { uuid: string, armor: number, ends: number }
+
+/** The last one seen in each display world. */
+const killingHits = new WeakMap<World, KillingHit>();
+
+/**
+ * Whether `ship`, last drawn in `world` at sim time `lastSeen`, was being
+ * destroyed for good then: "Ship destroyed." had shown, and neither its
+ * armor nor the time it went on flying says that the hit was taken back.
+ * For a ship that is gone with no DeathEvent (client/lost_transfer.ts).
+ */
+export function seenDestroyed(world: World, uuid: string, ship: Entity,
+    lastSeen: number): boolean {
+    const hit = killingHits.get(world);
+    const armor = ship.components.get(ArmorComponent);
+    return hit?.uuid === uuid && endsGameOnDeath(ship)
+        // (Nor full: a hit that leaves the armor full is not taken for one.)
+        && (armor === undefined || armor.current <= hit.armor)
+        && lastSeen <= hit.ends + DEATH_SEQUENCE_MARGIN_MS;
+}
+
 /**
  * Watches one display world for the local player's game-ending death
  * (see the module comment). Returns the unsubscribe.
@@ -193,7 +216,7 @@ export function watchPlayerDeath(world: World, saves: PlayerPersistence,
      * after the hit as the display's state showed it, and the sim time its
      * death sequence ends.
      */
-    let hit: { uuid: string, armor: number, ends: number } | undefined;
+    let hit: KillingHit | undefined;
     /**
      * WHETHER SAVES STAY HELD, read off the display's STATE at each save
      * (issue #428). The ZeroArmorEvent that starts the hold can be a
@@ -251,6 +274,7 @@ export function watchPlayerDeath(world: World, saves: PlayerPersistence,
                     uuid, armor: armor?.current ?? 0,
                     ends: data.time + deathDelayS * 1000,
                 };
+                killingHits.set(world, hit);
                 saves.holdSavesForDeath(world, holding);
             }
         });

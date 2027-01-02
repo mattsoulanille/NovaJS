@@ -3593,6 +3593,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return {
                 added: [], changed: [], removed: [], events: [],
                 ...this.engineLeft(false),
+                reentering: true,
             };
         }
         // First: a core may give its events as late as this.
@@ -3638,7 +3639,16 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             ...(this.roomTimeline !== undefined
                 ? { timeline: this.roomTimeline } : {}),
             ...this.engineLeft(true),
+            ...(this.ownShipWaits() ? { reentering: true } : {}),
         };
+    }
+
+    /** Whether the player's own ship waits to be put back (reenter), or is
+     * queued for a tick that has not come: until that, it is in no world. */
+    private ownShipWaits(): boolean {
+        return this.owedControls !== undefined || [...this.reinsertions.values()].some(({ entity }) =>
+            entity.components.some(([name]) =>
+                name === ControlledByComponent.name));
     }
 
     /**

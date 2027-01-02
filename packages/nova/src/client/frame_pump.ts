@@ -966,7 +966,7 @@ export class FramePump {
         });
         this.heldFleetRoom.afterFrame(displayWorld, frame.timeline,
             runtime.state.state, runtime.fleet);
-        this.lostTransfers?.endFrame();
+        this.lostTransfers?.endFrame(frame.reentering);
         // For the local player's turn prediction: is the simulation
         // steering the ship by the keys it was told (and not taking the
         // controls away: disabled, jumping)?

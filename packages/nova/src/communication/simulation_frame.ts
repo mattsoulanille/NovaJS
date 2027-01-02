@@ -121,6 +121,13 @@ export interface SimulationFrame {
      */
     engineLeft?: EngineLeft;
     /**
+     * The host is rebuilding its world from the room, or has the player's
+     * own ship still to put back after a reconnect: a ship that is in no
+     * world may be on its way (client/lost_transfer.ts). Worker to page
+     * only, like `timeline`.
+     */
+    reentering?: true;
+    /**
      * Set on exactly one frame: the first after the host's desync
      * recovery ran out of attempts (#333), or its identity recovery after
      * a reconnect did (#354, the same terminal path). The host is frozen

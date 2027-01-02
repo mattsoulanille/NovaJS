@@ -12,6 +12,7 @@ function harness() {
     let state: 'inSpace' | 'tearingDown' | 'title' | 'desynced' = 'inSpace';
     let killPending = false;
     let uiOwnsEscape = false;
+    let shipLost = false;
     /** Resolved to let the teardowns' first await settle. */
     let release!: () => void;
     let gate = new Promise<void>(resolve => release = resolve);
@@ -22,6 +23,7 @@ function harness() {
         titlesShown: 0,
         killed: [] as string[],
         killCancels: 0,
+        toldLost: 0,
     };
     let failNextTeardown = false;
     let shipToSave = async () => { };
@@ -56,6 +58,8 @@ function harness() {
         },
         pilotName: () => 'Ace',
         pilotKilled: name => { log.killed.push(name); },
+        shipLost: () => shipLost,
+        tellShipLost: () => { log.toldLost++; },
         escapeOwnedByUi: () => uiOwnsEscape,
     };
     const exit = makeGameExit(host);
@@ -94,6 +98,7 @@ function harness() {
             shipToSave = () => ship;
             return come;
         },
+        setShipLost: (lost: boolean) => { shipLost = lost; },
         loseSync: () => { state = 'desynced'; },
         failNextTeardown: () => { failNextTeardown = true; },
     };
@@ -314,4 +319,74 @@ describe('leaving the game for the title (#343)', () => {
             expect(h.log.killed).toEqual(['Ace']);
             expect(h.log.titlesShown).toBe(1);
         });
+
+    describe('with the player\'s destroyed ship in no world', () => {
+        it('the title comes, with what happened, and the pilot stays loaded',
+            async () => {
+                const h = harness();
+                h.setShipLost(true);
+                // (The watch says so each frame.)
+                void h.exit.exitLost();
+                void h.exit.exitLost();
+                h.release();
+                await h.settle();
+                expect(h.log.teardownsStarted).toBe(1);
+                expect(h.log.titlesShown).toBe(1);
+                expect(h.log.toldLost).toBe(1);
+                expect(h.log.killed).toEqual([]);
+            });
+
+        it('a ship that is back by then plays on', async () => {
+            const h = harness();
+            await h.exit.exitLost();
+            expect(h.log.teardownsStarted).toBe(0);
+            expect(h.state()).toBe('inSpace');
+        });
+
+        it('a death that holds the view goes first', async () => {
+            const h = harness();
+            h.setShipLost(true);
+            h.setKillPending(true);
+            await h.exit.exitLost();
+            expect(h.log.teardownsStarted).toBe(0);
+        });
+
+        it('a pilot who was killed hears of that alone', async () => {
+            const h = harness();
+            h.setShipLost(true);
+            h.setKillPending(true);
+            void h.exit.exitKilled();
+            h.release();
+            await h.settle();
+            expect(h.log.titlesShown).toBe(1);
+            expect(h.log.killed).toEqual(['Ace']);
+            expect(h.log.toldLost).toBe(0);
+        });
+
+        it('not where the game may not be left', async () => {
+            const h = harness();
+            h.setShipLost(true);
+            h.loseSync();
+            await h.exit.exitLost();
+            expect(h.log.teardownsStarted).toBe(0);
+        });
+
+        for (const comes of [false, true]) {
+            it(`an Escape before that is the one exit, and its ship ${comes
+                ? 'came' : 'did not come'}`, async () => {
+                const h = harness();
+                const ship = h.holdForShip();
+                h.setShipLost(true);
+                h.press();
+                void h.exit.exitLost();
+                h.setShipLost(!comes);
+                ship();
+                h.release();
+                await h.settle();
+                expect(h.log.teardownsStarted).toBe(1);
+                expect(h.log.titlesShown).toBe(1);
+                expect(h.log.toldLost).toBe(comes ? 0 : 1);
+            });
+        }
+    });
 });

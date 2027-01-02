@@ -41,6 +41,14 @@ export interface GameExitHost {
     pilotName(): string;
     /** Unloads the killed pilot and sets the title's line about it. */
     pilotKilled(name: string): void;
+    /**
+     * Whether the player's ship was being destroyed and is in no world now,
+     * with no event to say that it died (client/lost_transfer.ts).
+     */
+    shipLost(): boolean;
+    /** Tells the player, on the title, that the ship was lost track of and
+     * the pilot is as last saved. */
+    tellShipLost(): void;
     /** A menu, dialog or text field owns Escape. */
     escapeOwnedByUi(): boolean;
 }
@@ -66,6 +74,13 @@ export interface GameExit {
      * (reference "The player's death (death)").
      */
     exitKilled(): Promise<void>;
+    /**
+     * The player's destroyed ship is given up (client/lost_transfer.ts
+     * shipGivenUp): leave as an Escape would, with no ship to save, so the
+     * last save stands. The pilot stays loaded: nobody can say that it
+     * died, and the title says what happened instead.
+     */
+    exitLost(): Promise<void>;
     /** The document's keydown listener. */
     onKeyDown(event: ExitKeyEvent): void;
 }
@@ -94,6 +109,7 @@ export function makeGameExit(host: GameExitHost): GameExit {
                     return;
                 }
             }
+            const lost = host.shipLost();
             try {
                 await teardown();
             } catch (e) {
@@ -106,6 +122,9 @@ export function makeGameExit(host: GameExitHost): GameExit {
                 host.pilotKilled(killedPilot);
             }
             host.showTitle();
+            if (lost && killedPilot === undefined) {
+                host.tellShipLost();
+            }
         })().finally(() => {
             exiting = undefined;
             killedPilot = undefined;
@@ -136,6 +155,18 @@ export function makeGameExit(host: GameExitHost): GameExit {
             return;
         }
         killedPilot ??= host.pilotName();
+        return exit(teardown, false);
+    };
+
+    const exitLost = async (): Promise<void> => {
+        if (exiting) {
+            return exiting;
+        }
+        const teardown = host.teardown();
+        if (!host.exitAllowed() || teardown === undefined
+            || host.playerKillPending() || !host.shipLost()) {
+            return;
+        }
         return exit(teardown, false);
     };
 
@@ -170,5 +201,5 @@ export function makeGameExit(host: GameExitHost): GameExit {
         void (host.playerKillPending() ? exitKilled() : exitToTitle());
     };
 
-    return { exitToTitle, exitKilled, onKeyDown };
+    return { exitToTitle, exitKilled, exitLost, onKeyDown };
 }

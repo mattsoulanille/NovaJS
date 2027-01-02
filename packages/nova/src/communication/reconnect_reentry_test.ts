@@ -150,7 +150,8 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
  * that moment for good — nothing crosses it either way, and neither end is
  * ever closed, so the server keeps the old peer until its keepalive gives
  * up — while connections made during the outage hang mid-handshake (their
- * bytes held) until `resume()`.
+ * bytes held) until `resume()`. `hold()` only makes one way late: what the
+ * server, or the client, sends waits for `pass()`.
  */
 class HalfOpenProxy {
     port = 0;
@@ -161,6 +162,8 @@ class HalfOpenProxy {
         held: [net.Socket, Buffer][],
     }[] = [];
     private stalled = false;
+    /** Whose frames are late, and those that wait. */
+    private late?: { from: 'server' | 'client', held: [net.Socket, Buffer][] };
 
     constructor(private readonly target: () => number) { }
 
@@ -187,8 +190,18 @@ class HalfOpenProxy {
                 link.held.push([to, chunk]);
                 return;
             }
+            if (this.late?.from === (from === client ? 'client' : 'server')) {
+                this.late.held.push([to, chunk]);
+                return;
+            }
             to.write(chunk);
         });
+        // As `ws` does on its own sockets. Without it a small frame can wait
+        // some 40 ms for the other end's delayed ACK: 30 steps of a spec and
+        // more, so an echo came after the digest it corrects (#532).
+        for (const side of link.sides) {
+            side.setNoDelay(true);
+        }
         pipe(client, upstream);
         pipe(upstream, client);
         for (const side of link.sides) {
@@ -220,6 +233,18 @@ class HalfOpenProxy {
                     to.write(chunk);
                 }
             }
+        }
+    }
+
+    hold(from: 'server' | 'client') {
+        this.late = { from, held: [] };
+    }
+
+    pass() {
+        const held = this.late?.held ?? [];
+        this.late = undefined;
+        for (const [to, chunk] of held) {
+            to.write(chunk);
         }
     }
 
@@ -314,6 +339,8 @@ async function until(condition: () => boolean, what: string, ms = WAIT_MS) {
  */
 describe('a socket reconnect mid-game (#354)', () => {
     let httpServer: http.Server;
+    /** Every connection to it, the ones still in their handshake too. */
+    let serverSockets: Set<net.Socket>;
     let channel: SocketChannelServer;
     let relay: RollbackRelay;
     let archive: RoomArchive;
@@ -329,11 +356,20 @@ describe('a socket reconnect mid-game (#354)', () => {
     /** Whether the rooms have NPC traffic (off unless a spec wants ships
      * the simulation made). */
     let npcs: boolean;
+    /** Whether the relay says what has settled, as a real server's does (its
+     * clock is the specs' own, so otherwise it confirms nothing and a page
+     * tells its digests by their age alone). */
+    let clocked: boolean;
     /** The seed the next room opens with (none: an unseeded room). */
     let roomSeed: number | undefined;
 
     async function startServer(listenPort = 0) {
         httpServer = http.createServer();
+        const connections = serverSockets = new Set<net.Socket>();
+        httpServer.on('connection', socket => {
+            connections.add(socket);
+            socket.on('close', () => connections.delete(socket));
+        });
         channel = new SocketChannelServer({
             server: httpServer, buildVersion: BUILD, warn: () => undefined,
             timeout: 600_000,
@@ -375,11 +411,14 @@ describe('a socket reconnect mid-game (#354)', () => {
     async function stopServer() {
         relay.close();
         archive.close();
-        for (const client of channel.wss.clients) {
-            client.terminate();
-        }
         channel.wss.close();
-        await new Promise<void>(resolve => httpServer.close(() => resolve()));
+        const closed = new Promise<void>(resolve => httpServer.close(() => resolve()));
+        // Not only the channel's clients: a dial still in its handshake is
+        // none yet, and would keep the server from closing for good.
+        for (const socket of serverSockets) {
+            socket.destroy();
+        }
+        await closed;
     }
 
     beforeEach(async () => {
@@ -390,6 +429,7 @@ describe('a socket reconnect mid-game (#354)', () => {
         peers = [];
         pumps = [];
         npcs = false;
+        clocked = false;
         roomSeed = undefined;
         await startServer();
     }, HOOK_MS);
@@ -503,6 +543,9 @@ describe('a socket reconnect mid-game (#354)', () => {
                 peer.host.step();
             }
             relay.advanceTicks(1);
+            if (clocked && relay.tick % 15 === 0) {
+                relay['sendTickSync']();
+            }
             if (relay.tick % 30 === 0) {
                 await archive.update();
             }
@@ -551,19 +594,23 @@ describe('a socket reconnect mid-game (#354)', () => {
 
     /** No conviction, and the peer's checkpoint reports since `fromTick`
      * match the archive (the log's true simulation) — several of them, so
-     * "no desync" is not a peer that simply stopped reporting. */
+     * "no desync" is not a peer that simply stopped reporting. The LAST it
+     * told for each tick counts: with nothing that says what has settled
+     * (`clocked`), a page tells a digest by its age, and tells it again when
+     * the late echo of one of its own records has moved that (#532). */
     function expectInLockstep(peer: Peer, fromTick: number,
         { convictionsFrom = 0 } = {}) {
         expect(desyncs.filter(d => d.tick >= convictionsFrom)
             .map(d => `tick ${d.tick}: ${d.convicted.join()}`)).toEqual([]);
-        const mine = reports.filter(report =>
+        const last = new Map(reports.filter(report =>
             report.source === peer.communicator.uuid && report.tick >= fromTick
-            && archive.hashAt(report.tick) !== undefined);
-        expect(mine.length).withContext(`${peer.name}'s matched checkpoints`)
+            && archive.hashAt(report.tick) !== undefined)
+            .map(({ tick, hash }) => [tick, hash]));
+        expect(last.size).withContext(`${peer.name}'s matched checkpoints`)
             .toBeGreaterThanOrEqual(5);
-        for (const report of mine) {
-            expect(report.hash).withContext(`${peer.name} at ${report.tick}`)
-                .toBe(archive.hashAt(report.tick)!);
+        for (const [tick, hash] of last) {
+            expect(hash).withContext(`${peer.name} at ${tick}`)
+                .toBe(archive.hashAt(tick)!);
         }
     }
 
@@ -1080,6 +1127,57 @@ describe('a socket reconnect mid-game (#354)', () => {
             await proxy.close();
         }
     }, SPEC_MS);
+
+    for (const [late, from] of [['echo of its own record', 'server'], ['record itself', 'client']] as const) {
+        it(`tells no digest that a late ${late} can still change, when the relay says what has settled (#532)`, async () => {
+            const proxy = new HalfOpenProxy(() => port);
+            await proxy.start();
+            try {
+                clocked = true;
+                const a = await makePeer('a', 100, { via: proxy });
+                await makePeer('b', -100);
+                const CHECKPOINT = 240;
+                await step(CHECKPOINT - 3 - relay.tick);
+                await until(() => a.host['confirmedThrough']() !== undefined, 'a tickSync');
+                const told: string[] = [];
+                const send = a.worker.sendMessage.bind(a.worker);
+                a.worker.sendMessage = (message, destination) => {
+                    const sent = unwrapRollbackMessage(message);
+                    if (sent?.kind === 'stateHash' && sent.tick === CHECKPOINT) {
+                        told.push(sent.hash);
+                    }
+                    send(message, destination);
+                };
+
+                // The ship goes in before the checkpoint for a, and after it
+                // for the room, whose clock is ahead. a hears so much later.
+                await addOwnedShip(a, 'late ship', 300);
+                proxy.hold(from);
+                a.host.step();
+                expect([...a.host['unconfirmedRecords'].values()].some(tick => tick <= CHECKPOINT))
+                    .withContext('stamped before the checkpoint').toBeTrue();
+                relay.advanceTicks(6);
+                await step(60);
+                expect(a.host['rollback'].tick).withContext('a plays on')
+                    .toBeGreaterThan(CHECKPOINT + 45);
+                expect(told).withContext('told too early').toEqual([]);
+
+                proxy.pass();
+                await confirmed(a);
+                await step(60);
+                await archive.update();
+                const logged = relay.inputLog.find(({ inputs }) => inputs.some(input =>
+                    input.kind === 'addEntity' && input.uuid === 'late ship'));
+                expect(logged?.tick).withContext('logged after it')
+                    .toBeGreaterThan(CHECKPOINT);
+                expect(told).withContext('told once, and right')
+                    .toEqual([archive.hashAt(CHECKPOINT)!]);
+                expect(desyncs).toEqual([]);
+            } finally {
+                await proxy.close();
+            }
+        }, SPEC_MS);
+    }
 
     it('removes a departed peer\'s player ship and escorts, and disowns the rest, on every world', async () => {
         const a = await makePeer('a', 100);
@@ -2667,6 +2765,35 @@ describe('a socket reconnect mid-game (#354)', () => {
             }
         }, SPEC_MS);
 
+        for (const docked of [false, true]) {
+            it('says with each frame whether the player\'s ship is still to be '
+                + `put back (${docked ? 'docked: an escort is' : 'in space'})`, async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                await step(60);
+                const said = () => a.host.snapshot().reentering ?? false;
+                expect(said()).toBeFalse();
+                const close = await backBeside(a, () => {
+                    if (docked) {
+                        a.client.removeEntity(a.shipUuid);
+                        a.host.step(1);
+                    }
+                });
+                await step(60);
+                await until(() => !resyncing(a), 'the room again');
+                expect(a.host['reinsertions'].size).toBe(docked ? 1 : 2);
+                expect(said()).toBe(!docked);
+                await close();
+                await settle();
+                expect(a.host['reinsertions'].size).toBe(0);
+                expect(said()).toBeFalse();
+                const rebuilt = a.host.resync(true);
+                expect(said()).withContext('mid-resync').toBeTrue();
+                await rebuilt;
+                expect(said()).toBeFalse();
+            }, SPEC_MS);
+        }
+
         it('waits as long for the old connection to go when the room is at 2x',
             async () => {
                 const a = await makePeer('a', 100);
@@ -2675,6 +2802,8 @@ describe('a socket reconnect mid-game (#354)', () => {
                 await step(60);
                 const close = await backBeside(a);
                 await step(60);
+                // (Until then it is at tick 0, where the room was at 1x.)
+                await until(() => !resyncing(a), 'the room again');
                 expect(a.host['roomClock'].speedAt(a.host.status().tick)).toBe(2);
                 // Over the 60 s that the server may take to notice.
                 for (let i = 0; i < 74; i++) {
@@ -3554,6 +3683,46 @@ describe('a socket reconnect mid-game (#354)', () => {
                 }
                 expect(a.host['owedControls']).toBe(a.shipUuid);
             };
+
+            it('says with each frame that the ship is queued to go in, until it is there', async () => {
+                const a = await begin();
+                await lose(a);
+                await putBack(a);
+                expect(a.host['reinsertions'].has(a.shipUuid)).toBeFalse();
+                expect(a.world.entities.has(a.shipUuid)).toBeFalse();
+                expect(a.host.snapshot().reentering).toBeTrue();
+                await step(60);
+                expect(a.world.entities.has(a.shipUuid)).toBeTrue();
+                expect(a.host.snapshot().reentering).toBeUndefined();
+            }, SPEC_MS);
+
+            // Keys that do something once, when they go down.
+            const once = ['selfDestruct', 'land', 'hail', 'board', 'cloak', 'nextSecondary',
+                'nearestTarget', 'returnToBay'] as const;
+            for (const [what, keys, released] of [
+                ['pressed once and let go', [...once, 'hyperjump', 'fireSecondary'], true],
+                ['still down that does something once', once, false],
+            ] as const) for (const offline of [false, true]) {
+                it(`presses no key again that was ${what}`
+                    + (offline ? ', while the line was down' : ''), async () => {
+                    const a = await makePeer('a', 0);
+                    await makePeer('b', 2000);
+                    await step(60);
+                    if (offline) { goOffline(a); }
+                    press(a, 'start', ...keys);
+                    await step(5);
+                    if (released) { press(a, false, ...keys); }
+                    await step(5);
+                    await lose(a);
+                    await back(a);
+                    expect(a.world.entities.has(a.shipUuid)).toBeTrue();
+                    const told = relay.inputLog.filter(({ peerId }) => peerId === a.communicator.uuid)
+                        .flatMap(({ inputs }) => inputs)
+                        .flatMap(input => input.kind === 'control' ? input.events : []);
+                    expect(told.length).withContext('told of its keys').toBeGreaterThan(0);
+                    expect(told.filter(({ state }) => state !== false)).toEqual([]);
+                }, SPEC_MS);
+            }
 
             it('lets go of what is let go while the room is asked for', async () => {
                 const a = await begin();

@@ -17,7 +17,7 @@ import { FleetLedger } from './fleet_ledger.js';
 import type { SimulationGameData } from './gamedata/simulation_game_data.js';
 import {
     cancelPlayerKill, killedLine, PLAYER_KILLED_TITLE_DELAY_MS, playerKilled,
-    playerKillPending, setDeathEpilogue, watchPlayerDeath,
+    playerKillPending, seenDestroyed, setDeathEpilogue, watchPlayerDeath,
 } from './player_death.js';
 import { PlayerPersistence } from './player_save.js';
 
@@ -87,6 +87,44 @@ describe('player_death (Respawn after death off)', () => {
         jasmine.clock().tick(PLAYER_KILLED_TITLE_DELAY_MS * 2);
         expect(ended).toBe(0);
         expect(killed).toBe(0);
+    });
+
+    it('a ship is seen destroyed from its last hit to the end of its '
+        + 'explosion, unless it got its armor back', () => {
+            const seen = (at: number, uuid = ME) =>
+                seenDestroyed(world, uuid, ship, at);
+            ship.components.set(NoRespawnComponent, {});
+            ship.components.set(ShipDataComponent,
+                { ...getDefaultShipData(), deathDelay: 2 });
+            expect(seen(0)).toBeFalse();
+            world.emit(ZeroArmorEvent, TIME, [ME]);
+            expect(seen(0)).toBeTrue();
+            expect(seen(2000)).toBeTrue();
+            expect(seen(0, 'other')).toBeFalse();
+            // Still flying long after: the hit was taken back.
+            expect(seen(4000)).toBeFalse();
+            ship.components.set(ArmorComponent,
+                new Stat({ current: 40, recharge: 0, max: 100 }));
+            expect(seen(0)).toBeFalse();
+            ship.components.delete(ArmorComponent);
+            expect(seen(0)).toBeTrue();
+            // What respawns now was not destroyed for good.
+            ship.components.delete(NoRespawnComponent);
+            expect(seen(0)).toBeFalse();
+        });
+
+    it('a ship whose armor is full is not seen destroyed, even if the hit was '
+        + 'told before the armor it took', () => {
+            ship.components.set(NoRespawnComponent, {});
+            ship.components.set(ArmorComponent,
+                new Stat({ current: 100, recharge: 0, max: 100 }));
+            world.emit(ZeroArmorEvent, TIME, [ME]);
+            expect(seenDestroyed(world, ME, ship, 0)).toBeFalse();
+        });
+
+    it('a ship that respawns is never seen destroyed for good', () => {
+        world.emit(ZeroArmorEvent, TIME, [ME]);
+        expect(seenDestroyed(world, ME, ship, 0)).toBeFalse();
     });
 
     it('ignores other ships\' deaths', () => {

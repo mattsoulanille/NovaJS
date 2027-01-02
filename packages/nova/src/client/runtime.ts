@@ -28,6 +28,7 @@ import type { CapsLockTracker } from './caps_lock.js';
 import type { ClientStateSlot } from './client_state.js';
 import type { EngineSwitch } from './engine_switch.js';
 import type { FleetLedger } from './fleet_ledger.js';
+import type { LostTransferWatch } from './lost_transfer.js';
 import type { NextHopPrefetch } from './next_hop_prefetch.js';
 import type { PlayerPersistence } from './player_save.js';
 import type { SessionTransitions } from './session_transitions.js';
@@ -68,6 +69,9 @@ export interface ClientRuntime {
     /** The session's handle on the simulation's landing autopilot, while
      * a game session is open. */
     autopilot?: AutopilotClient;
+    /** The session's watch for the player's ship leaving the world with no
+     * event to say why (client/lost_transfer.ts). */
+    lostTransfers?: LostTransferWatch;
     /**
      * The session's one-jump-ahead warm-up (client/next_hop_prefetch.ts):
      * the frame pump reports the player's next hop to it, and a system

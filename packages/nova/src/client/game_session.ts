@@ -88,7 +88,9 @@ import { ControlRouter } from './control_routing.js';
 import { KeyActions } from './key_actions.js';
 import { onFocusLoss, releaseHeldInputs } from './focus_loss.js';
 import { onLand, onLeaveSpaceport, takePendingDeparture } from './docking.js';
-import { cancelPlayerKill, watchPlayerDeath } from './player_death.js';
+import {
+    cancelPlayerKill, seenDestroyed, watchPlayerDeath,
+} from './player_death.js';
 import {
     localPlayerShipUuid, spawnHiredEscorts,
 } from './fleet_ledger.js';
@@ -626,6 +628,7 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         gameData,
         legalGeography: () =>
             MissionUniverse.shared(gameData).legalGeography(),
+        seenDestroyed,
         follow: {
             hyper: data => followHyperspaceJump(runtime, data, wire),
             gate: data => followGateTransit(runtime, data, wire),
@@ -647,6 +650,8 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
         connectedSubscription.unsubscribe();
         identityChangedSubscription.unsubscribe();
     });
+    runtime.lostTransfers = lostTransfers;
+    sessionDisposers.push(() => { runtime.lostTransfers = undefined; });
     window.novaLostTransfers = lostTransfers;
 
     await jumpTo(runtime, {
