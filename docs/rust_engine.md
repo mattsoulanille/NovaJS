@@ -99,6 +99,14 @@ the label changes to "Standard engine (why?)", and a box says the reason:
 The page then stays on the standard engine until it is loaded again. To go back
 yourself, open the address without `?engine=rust`: same pilots, standard engine.
 
+### If you play alone
+
+Nobody notices then if the Rust engine plays something otherwise than the standard one: a player
+who is alone in a system is believed, also against the server's copy of it. To have it checked,
+open **<http://localhost:8470/?engine=both>** instead. Your own computer plays both engines and
+compares them at every checkpoint (one a second); at the first difference you are on the
+standard engine, and the box has "Save the report...". It costs the speed that Rust gains.
+
 ### Where your pilot's copies are
 
 You can save and play on: the browser copies a pilot before Rust plays it. The first copy,
