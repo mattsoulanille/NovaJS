@@ -185,6 +185,13 @@ describe('the Rust engine that breaks down in any call', () => {
         'a rollback to before all answers': [core => play(core, 100),
             core => core.rollbackTo(core.earliestTick + 1)],
         'going back for good': [core => play(core, 70), core => { core.rewindTo(33); give(core, 33); play(core, 5); }],
+        // (The last answers then are from before the ring: what came in between is in the records alone.)
+        'going back for good to where the ring begins': [core => play(core, 100), core => {
+            const to = core.earliestTick + 1;
+            core.rewindTo(to);
+            give(core, to);
+            play(core, 5);
+        }],
         'a fast forward': [core => play(core, 40), core => core.fastForward(195, 50)],
         'the room anew': [core => play(core, 40), core => { core.restoreGenesis(); give(core); play(core, 20); }],
         'a resync': [core => play(core, 40), async core => {

@@ -26,13 +26,16 @@ import { SimulationBridgeHost } from './simulation_bridge_host.js';
  *              the host has all from Rust, and TypeScript plays beside it on the
  *              world that the spec looks into. One that changes that world by itself
  *              makes a difference: rust_specs.mjs has the list of those.
+ *   mixed      Every other host as with `both`, and those between on TypeScript:
+ *              rooms of both kinds, as far as a spec has more than one host. Which
+ *              begins goes by the spec's name.
  *   replay     TypeScript, so that every spec passes as it is, and what the host
  *              was given is recorded. After the spec each core gets it once more
  *              (core_comparison.ts), and all they do must be alike: the state
  *              after every tick, frames, events, answers. Of what the spec did
  *              to the world by itself the cores know nothing.
  */
-export type SpecCore = 'both' | 'replay' | undefined;
+export type SpecCore = 'both' | 'mixed' | 'replay' | undefined;
 export const SPEC_CORE = (process.env.NOVA_SPEC_CORE || undefined) as SpecCore;
 
 type HostOptions = NonNullable<ConstructorParameters<typeof SimulationBridgeHost>[2]>;
@@ -45,6 +48,9 @@ const played: SimulationBridgeHost[] = [];
 const kept = new WeakMap<SimulationGameDataInterface, Promise<RustEngine>>();
 
 let spec = '';
+/** The hosts of this spec so far ('mixed'). */
+let hosts = 0;
+const begins = () => [...spec].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % 2;
 /** A line of the report (NOVA_SPEC_REPORT): how it went, and of which spec. */
 function report(what: string, more: object = {}) {
     if (process.env.NOVA_SPEC_REPORT) {
@@ -61,7 +67,11 @@ export async function newHost(world: World, gameData: SimulationGameDataInterfac
     if (SPEC_CORE === undefined || options.makeCore) {
         return new HostClass(world, gameData, options);
     }
-    if (SPEC_CORE === 'both') {
+    if (SPEC_CORE === 'mixed' && (begins() + hosts++) % 2 === 1) {
+        report('on TypeScript');
+        return withWholeShips(new HostClass(world, gameData, options));
+    }
+    if (SPEC_CORE !== 'replay') {
         const engine = await startBuiltEngine(gameData);
         const ofHost = await makeWorld();
         ofHost.resources.set(CommunicatorResource, world.resources.get(CommunicatorResource)!);
@@ -132,7 +142,7 @@ async function replay({ feed, gameData, makeWorld }: Recorded) {
 
 if (SPEC_CORE !== undefined) {
     jasmine.getEnv().addReporter({
-        specStarted: ({ fullName }) => { spec = fullName; },
+        specStarted: ({ fullName }) => { spec = fullName; hosts = 0; },
         specDone: ({ status, duration }) => report(status, { ms: duration }),
     });
     // (What a host of beforeAll was given goes to the first spec after it.)

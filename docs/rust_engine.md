@@ -499,7 +499,28 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * The guard of a core that throws: `communication/guarded_core_test.ts`.
 * What the worker makes of `?engine=`: `communication/browser_worker_entry_test.ts`.
 * Rooms at random, with late records: `node scripts/late_inputs_fuzz.mjs <from> <to>
-  --cores=scripts/lib/rust_cores.mjs` (or `both_cores.mjs`).
+  --cores=scripts/lib/rust_cores.mjs` (or `both_cores.mjs`). The room there is
+  TypeScript's, and what each player got is played again on Rust.
+* **Rooms of mixed engines at random:** `node scripts/late_inputs_fuzz.mjs <from> <to>
+  --engines [--mode=churn|speed|resync|join|twox|server] [--report=<file>]`. Two to six
+  players on TypeScript, on Rust and on both play live with the real relay, archive and
+  hosts, on a clock of the script's own. They land, go to another system and back on the
+  engine they kept, lose the line in the middle of it, stand still for seconds and give up at
+  a drawn call, just behind a deal too. The same room is played on TypeScript, where the same
+  players give up at the same call on a core that imitates this one's way out, and the mixed
+  one must come out the same: every record of the log, every checkpoint told, what each
+  host counted, the state behind every frame of whoever is on Rust, the world of each who is
+  there at the end. And it is played on TypeScript with nobody giving up: who did must have what they
+  have there, money, cargo, missions, escorts and rounds, or the log of their room must say
+  why not (a pirate was there, a round was fired), and nobody else may take the room anew for
+  it. What a room is held against, what is forced in it and what it leaves out is at
+  the head of `scripts/lib/mixed_rooms.mjs`. A room that fails on TypeScript too proves
+  nothing and ends the run with an error. `--plant=all` puts its faults in,
+  each of which must be found; `--shrink=<fail_..json>` makes a failed room small;
+  `node scripts/mixed_rooms_totals.mjs <file>..` adds up what was met, and how often.
+  What it has not: a page, a worker's channel, a jump that is flown. The browser
+  scripts below have those. Over real sockets: `node scripts/reconnect_fuzz.mjs <from>
+  <to> --core=mixed`.
 * One engine kept through many systems: `node scripts/kept_engine_check.mjs`.
 * One worker kept through 200 of them, against a new one for each, and what its memory
   comes to: `node scripts/kept_worker_check.mjs [--engine both]`. What is under way
@@ -532,6 +553,7 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
 * Headless: `scripts/rust_party_browser.mjs`: three and four players in one room on mixed
   engines (`ROOMS='ts,ts,ts;rust!trap,both,ts'`, the first room to compare with), every
   checkpoint of each two compared and the times that each took the room anew.
+  `CUTS=11` has the first's line go, in that round while it gives up.
   `scripts/rust_jumps_browser.mjs jump|gate` is the same for players who go to another system
   together with their fleets, on one tick and a few after it, where somebody is already.
 * A page that the room convicts: `rust_engine/convicted_test.ts`, and headless
