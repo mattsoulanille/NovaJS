@@ -1408,8 +1408,17 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * settled tick would be the last one ever confirmed, and step() would
      * hold for good MAX_UNCONFIRMED_TICKS after it; and until then the world
      * would run after the clock of a room it is not in.
+     *
+     * So do the other players' records that came meanwhile: kept, each would
+     * go in once this world's own ticks reach its tick, and one still being
+     * staged that could not be loaded would end in a resync, with no room to
+     * have it from. And a notice for an id never learned, for which
+     * checkUnknownIdentity would give up in the end.
      */
     private forgetRoom() {
+        this.remoteInputs = [];
+        this.remoteInputsGeneration++;
+        this.unknownIdentity = undefined;
         this.relayConfirmedTick = undefined;
         this.forgetOpenTicks();
         this.roomClock = new RoomClock(this.roomClock.lead);
