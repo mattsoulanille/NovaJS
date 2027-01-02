@@ -6,7 +6,7 @@ import { World } from "nova_ecs/world";
 import { filter, firstValueFrom } from "rxjs";
 import { v4 } from "uuid";
 import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_data.js";
-import { ControlEvent } from '../nova_plugin/core/index.js';
+import { ControlAction, ControlEvent } from '../nova_plugin/core/index.js';
 import { InputRecord, inputNeedsStaging, SimulationInput } from "./simulation_input.js";
 import { warnThrottled } from "../common/log_throttle.js";
 import {
@@ -22,7 +22,10 @@ import { InputRefusedNotice, JoinRequestPace, relayServer, requestCatchUp, subsc
 import { encodedEntityStamps, restampEncodedEntity } from "./peer_identity.js";
 import { fleetAmong } from "./captured_fleet.js";
 import { roomCouldMint, withFreshIds } from "./reentry_ids.js";
-import { PEER_LOCAL_COMPONENTS, AnalogControlState, ControlledByComponent } from '../nova_plugin/player/index.js';
+import { coldWeapons, WeaponsState, WeaponsStateComponent } from '../nova_plugin/ship/index.js';
+import {
+    AnalogControlState, AUTOPILOT_CANCEL_ACTIONS, AutopilotComponent, ControlledByComponent, PEER_LOCAL_COMPONENTS,
+} from '../nova_plugin/player/index.js';
 import { EncodedSimulationBridgeEvent } from "./simulation_bridge_events.js";
 import {
     SimulationBridgeHostApi, SimulationHashes, SimulationPerfCounters,
@@ -32,6 +35,8 @@ import { SimulationFrame } from "./simulation_frame.js";
 import {
     SimulationCore, SimulationCoreFactory, SimulationTimeline,
 } from "./simulation_core.js";
+import { Convictions, DID_NOT_AGREE } from "./convictions.js";
+import type { CoreDifference } from "../rust_engine/comparing_core.js";
 import { GuardedCore } from "./guarded_core.js";
 import { assertUnplayed, TypeScriptCore } from "./typescript_core.js";
 import { RoomClock } from "./room_clock.js";
@@ -328,6 +333,13 @@ function emptyPerfWindow(startedAt: number): PerfWindow {
         events: Object.create(null) as Record<string, number>,
     };
 }
+
+/** The keys that do something for as long as they are down: each leaves a mark
+ * on the ship (a weapon's `firing`, its turning, its thrust) that only the
+ * ship's controls take off again. */
+const LASTING_ACTIONS: readonly ControlAction[] = ['accelerate', 'reverse',
+    'turnLeft', 'turnRight', 'pointTo', 'afterburner', 'firePrimary',
+    'fireSecondary', 'hyperjump'];
 
 /** Whether the steering of the player's ship is all that `inputs` holds. */
 function onlySteering(inputs: readonly SimulationInput[]): boolean {
@@ -654,6 +666,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * ran at, so that neither 2x nor a page that stood still for a while (and
      * has yet to hear what the room did meanwhile) cuts it short. */
     private oldConnectionHeld = { ms: 0, tick: -Infinity };
+    /** What the player holds down, as the page has told this host: the keys
+     * and the joystick. For a ship that is put back (tellHeldControls). */
+    private readonly held = new Map<ControlAction, 'start' | 'repeat'>();
+    private heldStick?: AnalogControlState;
+    /** The player's ship that was put back, and has not been told these yet. */
+    private owedControls?: string;
     /** The identity changed while a resync was running: run another once
      * it ends, so the rejoin happens under the new id. */
     private resyncAgain = false;
@@ -671,6 +689,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     // protected so failure-path tests can observe whether a resync proceeded
     // (a proceeding resync refreshes this; a cooldown no-op leaves it).
     protected lastResyncTime = -Infinity;
+
+    private readonly convictions: Convictions;
+    private readonly onLeftConvicted?: (report: CoreDifference) => void;
+    /** Where the last resync ended: what the room says of an earlier tick is
+     * of the timeline before it. */
+    private rebuiltTick = -Infinity;
 
     private readonly resyncCooldownMs: number;
     private readonly resyncJoinTimeoutMs: number;
@@ -703,7 +727,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             initialLeadMs,
             directLink,
             dataDeclaration,
-            makeCore }: {
+            makeCore, convictions = new Convictions(), onLeftConvicted }: {
                 resyncCooldownMs?: number,
                 resyncJoinTimeoutMs?: number,
                 resyncRetryMs?: number,
@@ -733,12 +757,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                  * world in a room (SimulationCoreFactory).
                  */
                 makeCore?: SimulationCoreFactory,
+                /** With `makeCore`: what the rooms before this one found its
+                 * engine to have played otherwise (leaveIfConvictedAgain), and
+                 * who is told if it is left for that. */
+                convictions?: Convictions,
+                onLeftConvicted?: (report: CoreDifference) => void,
             } = {},
     ) {
         this.dataDeclaration = dataDeclaration;
         this.directLink = directLink;
         this.roomClock = new RoomClock(new SendLead(initialLeadMs));
         this.identityGraceMs = identityGraceMs;
+        this.convictions = convictions;
+        this.onLeftConvicted = onLeftConvicted;
         this.resyncCooldownMs = resyncCooldownMs;
         this.resyncJoinTimeoutMs = resyncJoinTimeoutMs;
         this.resyncRetryMs = resyncRetryMs;
@@ -981,6 +1012,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 break;
             }
             this.holdingForRelay = false;
+            this.tellHeldControls();
             // One tick's share of the queue: a press and its release
             // (a quick tap) never share a record, nor do two presses of
             // one key (tick_inputs.ts); the rest waits for the next tick.
@@ -2360,7 +2392,30 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // Upload the evidence before resync discards it: the
             // pinned checkpoint states are this timeline's black box.
             this.sendDesyncDump(tick);
+            if (!this.onStandardCore && this.mayResync() && tick > this.rebuiltTick) {
+                this.leaveIfConvictedAgain(tick, mine, canonical!);
+            }
             void this.resync();
+        }
+    }
+
+    /**
+     * A resync cures a page that missed something. It cures no engine that
+     * plays otherwise than the room: that is rebuilt, differs again, and so on
+     * for good, while the player sees another world than all the others. So at
+     * the second time the resync that follows is the one that leaves it
+     * (restoreGenesis, SimulationCore.refusal).
+     */
+    private leaveIfConvictedAgain(tick: number, mine: string, room: string) {
+        const again = this.convictions.note({ at: Date.now(),
+            systemId: this.core.systemId, tick, hash: { mine, room } });
+        if (!again || this.core.refusal !== undefined) {
+            return;
+        }
+        const hashes = this.core.hashes();
+        this.core.giveUp?.(DID_NOT_AGREE);
+        if (this.core.refusal === DID_NOT_AGREE) {
+            this.onLeftConvicted?.(this.convictions.report(hashes));
         }
     }
 
@@ -2439,6 +2494,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             wrapRollbackMessage({ kind: 'desyncDump', dump }), server);
     }
 
+    private mayResync(force = false) {
+        return !this.resyncing && !this.resyncFailed && (force
+            || Date.now() - this.lastResyncTime >= this.resyncCooldownMs);
+    }
+
     /**
      * Full desync recovery: restore the deterministic genesis world
      * and rejoin the room, resimulating the relay's input log — the
@@ -2457,9 +2517,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     // is fresh so the ordinary desync-detector callers are cooldown-gated
     // again. Not exposed on the public interface — internal callers only.
     async resync(force = false): Promise<boolean> {
-        if (this.resyncing || this.resyncFailed
-            || (!force
-                && Date.now() - this.lastResyncTime < this.resyncCooldownMs)) {
+        if (!this.mayResync(force)) {
             return false;
         }
         this.lastResyncTime = Date.now();
@@ -2503,6 +2561,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     }
                     if (rejoined) {
                         this.recoveringSince = undefined;
+                        this.rebuiltTick = this.rollback.tick;
                         return true;
                     }
                 } catch (error) {
@@ -3054,12 +3113,68 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     orderedShip(order) === captured
                         ? orderTo(order, uuid) : order);
             }
+            const own = entity.components.some(([name]) =>
+                name === ControlledByComponent.name);
+            if (own) {
+                this.owedControls = uuid;
+            }
+            const ship = own ? this.withFireHeld(entity) : entity;
             this.schedule({ kind: 'addEntity', uuid, entity: restarted
-                ? this.core.staging.offOldClock(entity, restarted.leftAt) : entity });
+                ? this.core.staging.offOldClock(ship, restarted.leftAt) : ship });
         }
         // Behind the ships, and before whatever is asked of them next.
         this.pendingInputs.push(...this.freedOrders());
         this.logRollbackEvent('reinserted', { entities: batch.length });
+    }
+
+    /** The player's ship as it is put back: its triggers are for what the
+     * player holds then (tellHeldControls), not for what was held when it was
+     * captured. (Escorts fire by their own orders, which they keep.) */
+    private withFireHeld(ship: EncodedEntity): EncodedEntity {
+        return { ...ship, components: ship.components.map(([name, data]) => {
+            const weapons = name === WeaponsStateComponent.name ? WeaponsState.decode(data) : undefined;
+            return weapons && !isLeft(weapons)
+                ? [name, WeaponsState.encode(coldWeapons(weapons.right))] : [name, data];
+        }) };
+    }
+
+    /**
+     * Tells the player's ship that was put back what the player holds down
+     * now. A captured ship has the marks of the keys (LASTING_ACTIONS), but
+     * not the keys. So it went on firing, turning or thrusting until the next
+     * key, when the release was for a tick that the room never had, or came
+     * while the ship was in no world; and what was still held stopped with
+     * the next key.
+     *
+     * A tick after the ship is in the world: on the tick that brings it, its
+     * weapons do not listen yet. Before whatever else waits: that is newer.
+     */
+    private tellHeldControls() {
+        const own = this.communicator?.uuid;
+        if (this.owedControls === undefined || own === undefined
+            || !this.core.stampsOf(this.owedControls)?.includes(own)) {
+            return;
+        }
+        const ship = this.core.encodedEntity(this.owedControls)?.components;
+        if (!ship?.some(([name, data]) => name === ControlledByComponent.name
+            && (data as { peerId?: unknown } | null)?.peerId === own)) {
+            return;
+        }
+        this.owedControls = undefined;
+        // An autopilot steers, whatever the keys say, and ends with any of
+        // those that are the player's own hand on the helm.
+        const flown = ship.some(([name]) => name === AutopilotComponent.name);
+        const controls: SimulationInput[] = [{
+            kind: 'control', events: LASTING_ACTIONS
+                .filter(action => !flown || !AUTOPILOT_CANCEL_ACTIONS.has(action))
+                // (As the page told it: a jump key that was pressed after the
+                // arrival is not one that was held through it.)
+                .map(action => ({ action, state: this.held.get(action) ?? false })),
+        }];
+        if (this.heldStick && !flown) {
+            controls.push({ kind: 'analogControl', ...this.heldStick });
+        }
+        this.pendingInputs.unshift(...controls);
     }
 
     /**
@@ -3258,10 +3373,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     controlEvents(events: ControlEvent[]) {
+        for (const { action, state } of events) {
+            if (state === false) {
+                this.held.delete(action);
+            } else {
+                this.held.set(action, state);
+            }
+        }
         this.schedule({ kind: 'control', events });
     }
 
     analogControl(control: AnalogControlState) {
+        this.heldStick = control.heading === null && control.throttle === null
+            ? undefined : { heading: control.heading, throttle: control.throttle };
         this.schedule({
             kind: 'analogControl',
             heading: control.heading,
@@ -3551,6 +3675,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.takenOut.delete(uuid);
         this.renamed.delete(uuid);
+        if (this.owedControls === uuid) {
+            // The one that was put back was gone before it was told.
+            this.owedControls = undefined;
+        }
         this.schedule({ kind: 'addEntity', uuid, entity });
     }
 

@@ -1,6 +1,7 @@
 import type { World } from 'nova_ecs/world';
 import { comparingCoreFactory, CoreDifference } from '../rust_engine/comparing_core.js';
 import { EngineRefusal, rustCoreFactory, RustEngine, startRustEngine } from '../rust_engine/rust_core.js';
+import { Convictions } from './convictions.js';
 import type { SimulationCoreFactory } from './simulation_core.js';
 
 /** What the page hands to the worker of a system that Rust is to play
@@ -20,6 +21,8 @@ export const ENGINE_START_LIMIT_MS = 30_000;
  * the worker gets. (It starts an instance anew itself if one broke.) */
 export class WorkerEngine {
     private started?: Promise<RustEngine>;
+    /** Of all the systems that it played. */
+    readonly convictions = new Convictions();
 
     start({ module, tables }: Pick<EngineRequest, 'module' | 'tables'>): Promise<RustEngine> {
         return this.started ??= startRustEngine(module, tables);

@@ -29,6 +29,7 @@ import { MOVIE_PATH_PREFIX } from '../common/movie_paths.js';
 import {
     BYO_HOST, BYO_HOST_PARAM, BYO_REQUEST, ByoRequestMessage,
 } from '../client/byo/sw_protocol.js';
+import { keptAnswer } from './kept_answer.js';
 
 // The few service-worker types used here, declared locally: the package
 // compiles against lib.dom, and lib.webworker cannot be mixed into it.
@@ -326,7 +327,7 @@ async function serveShell(request: Request): Promise<Response> {
             ? await cache.match('/')
             : await cache.match(url.pathname, { ignoreSearch: true });
         if (hit) {
-            return hit;
+            return keptAnswer(hit);
         }
         throw e;
     }

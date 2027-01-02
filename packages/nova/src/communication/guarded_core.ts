@@ -205,6 +205,12 @@ export class GuardedCore implements SimulationCore {
         return refusal ?? (this.threw ? THREW : undefined);
     }
 
+    giveUp(reason: string) {
+        if (!this.threw) {
+            this.asked(() => this.core.giveUp?.(reason), undefined);
+        }
+    }
+
     restoreGenesis() {
         this.restore(() => this.core.restoreGenesis());
     }

@@ -4,11 +4,15 @@ import express from 'express';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import path from 'path';
+import { MockCommunicator } from 'nova_ecs/plugins/mock_communicator';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { builtEngineForPage } from '../rust_engine/built_engine_for_specs.js';
 import type { CoreDifference } from '../rust_engine/comparing_core.js';
 import { setupRoutes } from '../server/setup_routes.js';
+import { DID_NOT_AGREE } from './convictions.js';
 import type { EngineRequest } from './engine_cores.js';
+import { wrapRollbackMessage } from './rollback_protocol.js';
+import { RollbackRelay } from './rollback_relay.js';
 import type { BrowserSimulationBridgeWorkerApi, KeptSimulationWorkerApi } from './simulation_bridge_browser_worker.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
 import { TypeScriptCore } from './typescript_core.js';
@@ -18,7 +22,8 @@ import { TypeScriptCore } from './typescript_core.js';
 describe('the worker that a page gives an engine', () => {
     let server: http.Server;
     let entry: Comlink.Remote<BrowserSimulationBridgeWorkerApi>;
-    const page = new MessageChannel(), scope = globalThis as unknown as Record<string, unknown>;
+    let page: MessageChannel, workers = 0;
+    const scope = globalThis as unknown as Record<string, unknown>;
     const NAMES = ['addEventListener', 'removeEventListener', 'postMessage', 'fetch'];
     let own: Record<string, PropertyDescriptor | undefined>;
 
@@ -32,22 +37,31 @@ describe('the worker that a page gives an engine', () => {
         const { port } = server.address() as AddressInfo, realFetch = globalThis.fetch;
         own = Object.fromEntries(NAMES.map(name => [name, Object.getOwnPropertyDescriptor(scope, name)]));
         Object.assign(scope, {
-            addEventListener: page.port1.addEventListener.bind(page.port1),
-            removeEventListener: page.port1.removeEventListener.bind(page.port1),
-            postMessage: page.port1.postMessage.bind(page.port1),
             fetch: (path: string, ...rest: []) => realFetch(new URL(path, `http://127.0.0.1:${port}`), ...rest),
         });
-        page.port1.start();
-        await import('./simulation_bridge_browser_worker_entry.js');
+    });
+    /** (A worker for each spec: an engine that did not start is not tried again.) */
+    beforeEach(async () => {
+        page = new MessageChannel();
+        const { port1 } = page;
+        Object.assign(scope, {
+            addEventListener: port1.addEventListener.bind(port1),
+            removeEventListener: port1.removeEventListener.bind(port1),
+            postMessage: port1.postMessage.bind(port1),
+        });
+        port1.start();
+        await import(`./simulation_bridge_browser_worker_entry.js?${workers++}`);
         entry = Comlink.wrap<BrowserSimulationBridgeWorkerApi>(page.port2 as unknown as Comlink.Endpoint);
+    });
+    afterEach(() => {
+        page.port1.close();
+        page.port2.close();
     });
     afterAll(async () => {
         for (const name of NAMES) {
             const was = own[name];
             if (was) { Object.defineProperty(scope, name, was); } else { delete scope[name]; }
         }
-        page.port1.close();
-        page.port2.close();
         server.closeAllConnections?.();
         await new Promise(resolve => server.close(resolve));
     });
@@ -87,6 +101,66 @@ describe('the worker that a page gives an engine', () => {
         // (There is no server in that room.)
         expect(alone.engineRefusal).toBe('There was no room to join');
     }, 60_000);
+
+    /** Is in that system, whose room finds it to have something else; until it is there again. */
+    async function disagree(host: Comlink.Remote<BrowserSimulationBridgeWorkerApi>, systemId: string, engine: EngineRequest) {
+        const comm = new MockCommunicator('server'), differences: CoreDifference[] = [];
+        comm.peers.current.next(new Set(['server', 'me']));
+        const relay = new RollbackRelay(comm, { autoClock: false, roomSeed: 7 });
+        comm.sendMessage = message => { void host.receiveRoomMessage('server', message); };
+        const { engineRefusal } = await host.init({ systemId, engine,
+            roomState: { uuid: 'me', peers: new Set(['server', 'me']), connected: true, servers: new Set(['server']) } },
+        Comlink.proxy((message: unknown) => { comm.messages.next({ source: 'me', message: message as never }); }), Comlink.proxy(() => { }),
+        Comlink.proxy((difference: CoreDifference) => { differences.push(difference); }));
+        expect(engineRefusal).toBeUndefined();
+        const play = async () => {
+            relay.advanceTicks(1);
+            relay['sendTickSync']();
+            await host.stepAndSnapshot(1);
+            return await host.status();
+        };
+        while ((await play()).tick < 70) { /* goes on */ }
+        comm.sendMessage(wrapRollbackMessage({ kind: 'desync', tick: 60, hashes: [['me', 'mine'], ['other', 'theirs']], canonical: 'theirs' }));
+        let status = await play();
+        for (let i = 0; i < 1000 && (status.recovery || !status.rollbackEvents?.['resync']); i++) {
+            status = await play();
+            await new Promise(resolve => setTimeout(resolve));
+        }
+        expect(status.recovery).toBeUndefined();
+        expect(status.rollbackEvents!['resync']).toBe(1);
+        relay.close();
+        return { refusal: status.coreRefusal, differences };
+    }
+
+    for (const keeps of [true, false]) {
+        it(`${keeps ? 'takes along from system to system how often the room had something else, and hands the page the report'
+            : 'begins anew with that when the page has to make another worker'}`, async () => {
+            const engine = { kind: 'rust', ...await builtEngineForPage(await getSyntheticGameData()) } as const;
+            spyOn(console, 'error');
+            spyOn(console, 'warn');
+            spyOn(console, 'log');
+            const worker = entry as unknown as Comlink.Remote<KeptSimulationWorkerApi>, seen = [];
+            const { thessaly, kestrel } = SYNTHETIC.systems;
+            for (const systemId of [thessaly, kestrel]) {
+                if (keeps) {
+                    const { port1, port2 } = new MessageChannel();
+                    await worker.openSystem(Comlink.transfer(port2, [port2 as unknown as Transferable]) as unknown as MessagePort);
+                    seen.push(await disagree(Comlink.wrap<BrowserSimulationBridgeWorkerApi>(port1 as unknown as Comlink.Endpoint), systemId, engine));
+                    expect(await worker.leaveSystem()).toBe(seen.length === 1);
+                    port1.close();
+                } else {
+                    // (A worker of its own each time: what is kept is the other way's.)
+                    seen.push(await disagree(entry, systemId, engine));
+                }
+            }
+            expect(seen.map(({ refusal }) => refusal)).toEqual([undefined, keeps ? DID_NOT_AGREE : undefined] as string[]);
+            expect(seen.map(({ differences }) => differences.length)).toEqual([0, keeps ? 1 : 0]);
+            if (keeps) {
+                const { convictions } = JSON.parse(seen[1]!.differences[0]!.report) as { convictions: { systemId: string, tick: number }[] };
+                expect(convictions.map(({ systemId, tick }) => [systemId, tick])).toEqual([[thessaly, 60], [kestrel, 60]]);
+            }
+        }, 60_000);
+    }
 
     it('says why the engine did not start', async () => {
         spyOn(console, 'warn');

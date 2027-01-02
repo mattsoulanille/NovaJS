@@ -4,11 +4,13 @@
  * does it: TypeScript, Rust, and both at once (comparing_core.ts).
  *
  *   npx turbo run build --filter=nova && npm run build:rust     (in packages/nova)
- *   node scripts/rust_core_benchmark.mjs [--ticks 900] [--rooms ordinary,50,110] [--cores typescript,rust,both] [--times 3] [--json]
+ *   node scripts/rust_core_benchmark.mjs [--ticks 900] [--rooms ordinary,50,110] [--cores typescript,rust,both] [--times 3] [--owned] [--json]
  *
  * Rooms of the synthetic data: `ordinary` is a system with its own traffic and
  * four pilots who fly and shoot; a number, that many armed ships at each other
- * besides. Every tick: step, frame, and what the frame takes to be posted
+ * besides, which are nobody's, as the room's own are; with --owned the first
+ * pilot has called them all in. (Of whatever has an owner the answers below have
+ * the whole state.) Every tick: step, frame, and what the frame takes to be posted
  * (sent) and, on the page, to be had (received). Every sixth another player's
  * key comes ten ticks late, so ten are played again (as with a round trip of
  * 0.3 s); every 60 the room says what is settled. One process for each, one
@@ -34,7 +36,7 @@ if (one) {
     for (const room of rooms) {
         for (const core of cores) {
             const runs = Array.from({ length: Number(value('--times', 3)) }, () => JSON.parse(execFileSync(process.execPath,
-                ['--expose-gc', import.meta.filename, '--one', `${room},${core}`, '--ticks', String(ticks)],
+                ['--expose-gc', import.meta.filename, '--one', `${room},${core}`, '--ticks', String(ticks), ...args.includes('--owned') ? ['--owned'] : []],
                 { encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n').at(-1)));
             rows.push(runs.sort((a, b) => a.all.mean - b.all.mean)[0]);
         }
@@ -95,6 +97,9 @@ async function run(room, which) {
     }
     const armed = Number(room) || 0;
     const npcs = armed ? await core.staging.npcs(Array.from({ length: armed }, (_, i) => hulls[i % hulls.length]), true, () => 'p0') : [];
+    if (!args.includes('--owned')) {
+        for (const npc of npcs) { npc.components = npc.components.filter(([name]) => name !== MultiplayerData.name); }
+    }
     if (armed) {
         arrivals.push({ tick: 3, peerId: 'p0', seq: 1, inputs: npcs.map((entity, i) => ({ kind: 'addEntity', uuid: `armed ${i}`, entity })) });
     }

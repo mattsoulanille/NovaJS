@@ -447,6 +447,11 @@ const moving = new Map(host.core.encodedEntity(host.own)?.components).get('Movem
                 if (data.memory) { channel.postMessage({ memory: self.driven.memory?.buffer.byteLength ?? 0, system: self.driven.host.core.systemId }); }
                 if (data.release !== undefined) { self.driven.release = data.release; }
                 if (data.give) { self.driven.host.schedule(data.give); }
+                if (data.astray) {
+                    // The engine plays a key of this player's that the room never hears of.
+                    const { core, communicator } = self.driven.host, tick = core.tick + 1;
+                    core.setInputs(tick, [...core.getInputs(tick) ?? [], { peerId: communicator.uuid, tick, inputs: [{ kind: 'control', events: data.astray }] }]);
+                }
                 if (data.sizes) { channel.postMessage({ sizes: (${sizesOf})({ host: self.driven.host }) }); }
                 if (data.spawn) { void self.driven.host.spawnNpcsAcrossSystem(data.spawn); }
                 if (data.helm) {
@@ -538,6 +543,7 @@ function prepare(player) {
         }, 10);
     });
     window.spawn = ships => channel.postMessage({ spawn: ships });
+    window.astray = events => channel.postMessage({ astray: events });
     const ask = what => new Promise(resolve => {
         channel.addEventListener('message', function answer({ data }) {
             if (data[what] !== undefined) {

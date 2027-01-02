@@ -568,6 +568,9 @@ and fresh resync baselines.
   offline, they come from the cache. A new build is new service-worker bytes:
   it installs, takes over (`skipWaiting` + `clients.claim`) and drops the old
   build's shell and data caches.
+  One answer is kept per path, whatever the query, and is given without the
+  URL it came from (`pwa/kept_answer.ts`): the parse worker and the sheet
+  workers are one file, and tell by their own location which they are.
 * **No server**: the page runs the relay itself (`client/byo/local_relay.ts`):
   the same CommunicatorServer, MultiRoom and ServerPlugin as the game server
   (rooms on demand, no archive), wired to the page's CommunicatorClient by an

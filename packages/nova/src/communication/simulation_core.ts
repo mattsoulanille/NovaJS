@@ -56,8 +56,14 @@ export interface SimulationCore extends SimulationTimeline {
      * beginning it was to be given: the state of the genesis or of that
      * baseline, and its tick.
      *
-     * After a refusal in a rollback the display has seen later ticks than the
-     * core has. The host knows which ships the client took out in those, and
+     * In a rollback a core does better to stay where it was before it went back
+     * (#529): what this peer gained since, whose other half is with somebody else
+     * or in the client's books, is in no earlier state. Its `tick` is then of the
+     * timeline that was left, and futureInputs has the records up to it that were
+     * never played on that one too. Nobody may play on from there.
+     *
+     * After a refusal in a rollback the display may have seen later ticks than
+     * the core has. The host knows which ships the client took out in those, and
      * finds in the records which it put in. What the simulation did is undone,
      * for all entities alike: a ship that died, jumped or went back into its
      * bay since is there, as it was on that tick. It counts only if the
@@ -78,6 +84,13 @@ export interface SimulationCore extends SimulationTimeline {
      * The TypeScript core never refuses.
      */
     readonly refusal: string | undefined;
+    /**
+     * The room says again that it has something else than this core, which was
+     * rebuilt for that before: `refusal` is `reason` from now on, and all is as
+     * after any other. Only for a core that plays what the standard one would
+     * not: one that TypeScript has confirmed would gain nothing by it.
+     */
+    giveUp?(reason: string): void;
 
     /** Loading and building, which touch no tick. */
     readonly staging: CoreStaging;

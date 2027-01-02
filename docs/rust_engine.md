@@ -66,6 +66,27 @@ bought there took up what came out.
 players in a room; an evening of more than two hours; a graphics card, a phone, Firefox and
 Safari. Your own game files (instead of the server's) are never played on Rust.
 
+**What can be lost** if the engine breaks down AND your connection breaks off before the
+room is back (a second or so): up to 14 ticks (a quarter of a second) of flying. The ship is then where it
+was, a jump that you began in them is not begun, and fuel that was flowing in stops a little earlier.
+
+What you **did** in them is kept, once: money, cargo, a hull, escorts and fighters that come, go, are released
+or are to be sold, rounds that were fired (your escorts' too), outfits, what you took from a ship you boarded (its fuel too),
+missions, control bits, ranks, legal record, combat rating, stored ships, planets that you rule, the date and the story's timed
+events, the names of you and your ship, its paint, and who is on the way to help you. Not so:
+
+- what was done in the very tick in which the engine breaks;
+- what was done since the last picture. With the game in view that is a tick or none; in a hidden tab or on a slow page
+  it is **anything you did in up to 14 ticks**. Cargo that you took in them is then in neither hold;
+- what else changes about an escort, such as its name;
+- what the late message that made the game go back does to your ship, such as another player plundering it;
+- a deal that this late message makes void (somebody else had been quicker to take the cargo): you keep what
+  you had seen yourself take, and so does the other.
+
+Such a deal is then half done: the victim's cargo gone and not in your hold, or in two holds at once; a captured
+ship gone and still owed to you; a fighter's round both flying and in the bay. While the connection holds nothing of this
+happens.
+
 ### What sends you back to the standard engine
 
 Something that the Rust engine does not know, a fault in it, or a page that cannot have
@@ -77,6 +98,14 @@ the label changes to "Standard engine (why?)", and a box says the reason:
 
 The page then stays on the standard engine until it is loaded again. To go back
 yourself, open the address without `?engine=rust`: same pilots, standard engine.
+
+### If you play alone
+
+Nobody notices then if the Rust engine plays something otherwise than the standard one: a player
+who is alone in a system is believed, also against the server's copy of it. To have it checked,
+open **<http://localhost:8470/?engine=both>** instead. Your own computer plays both engines and
+compares them at every checkpoint (one a second); at the first difference you are on the
+standard engine, and the box has "Save the report...". It costs the speed that Rust gains.
 
 ### Where your pilot's copies are
 
@@ -157,6 +186,7 @@ stored. Open Pilot's Import takes that file, as bringing the copy back would.
 - on `?engine=both`: the file of the notice's "Save the report..." (both engines'
   hashes and all inputs since the room or the last baseline: rust/ts_harness
   replays it). The page has it only until it is closed or loaded again;
+- if the notice begins with "Twice the Rust engine did not agree": its report, and the server's folder `desyncs`;
 - the pilot as a file: Open Pilot, Export;
 - the browser console's text, and the server's line about the engine.
 
@@ -332,14 +362,22 @@ played again too.
 - **It says no.** An input that TypeScript drops too is dropped, and the log says
   so. One that this engine alone would drop is a refusal *before* that tick is
   played (`apply_as_ts`): silence there would be a desync.
-- **It breaks down** (a trap). Nothing in that wasm is asked any more. Every 15
-  ticks the core takes out what the host may ask for (stamps and wire forms of all
-  entities), and answers from there: `tick` is then up to 15 ticks earlier, and
-  the records after it are all still to come. Ships that died in between are left
+- **It breaks down** (a trap). Nothing in that wasm is asked any more. The core takes
+  out what the host may ask for (stamps and wire forms of all entities) and answers
+  from there: `tick` is then that of the last time, and the records after it are all
+  still to come. It does so every 15 ticks; before a rollback, while the engine is
+  whole; and after a frame with a deal in it (money, cargo, a hull, a new escort or
+  fighter, an outfit of the player's own ship), for the other half of a deal is with
+  somebody else, or booked by the page. Ships that died in between are left
   out. While nothing is kept yet the answers are the genesis world's, or the
   baseline's that the room was loaded from: never an empty fleet, which would lose the
-  player's ships. A rollback goes back in what is kept first, so that a trap in it
-  never answers from the way that is left. The next room gets a new instance.
+  player's ships. The next room gets a new instance.
+- **It gives up in a rollback**, either way: the answers are those of the tick that the
+  rollback began at, not of the one it went back to, or all that the player gained in
+  between would be lost with the connection. They are of the way that was left, so the
+  late record is not in them; `futureInputs` has those of its ticks that were never
+  played. They are good for one thing alone: the player's own ships, for the host puts
+  the standard engine in the core's place in the same call, and takes the room anew.
 - **It throws all the same** (a fault of the wrapper). `communication/guarded_core.ts` stands
   between the host and every such core: whatever it throws is a refusal as in a
   breakdown, and it is played no more. Every 15 ticks, and whenever one comes, goes or
@@ -353,6 +391,35 @@ played again too.
   plays on, and the error comes out of the step, as with TypeScript.
 - **On `?engine=both` TypeScript throws** beside Rust: that is a refusal with a sentence of its
   own, so that nobody looks for it in Rust.
+- **The room has something else, twice.** When the relay finds that a page's state is not the
+  room's, the page is rebuilt from the server's state (`handleDesync`). That helps if it
+  missed something. It doesn't if the engine itself plays wrong: then it differs again a few
+  seconds later, and the player would see another world than everybody else, for good. So
+  the first time the page is rebuilt on Rust, and at the second time within **ten minutes** the
+  same rebuilding goes back to TypeScript (`SimulationCore.giveUp`).
+  - Ten minutes, because a fault that lasts comes back after some 12 seconds (25 if the relay
+    has to wait for a slow player), one that needs
+    some weapon or a jump within minutes, and two that are hours apart are more likely two
+    accidents of the connection, which the standard engine has too.
+  - It counts from system to system, for as long as the worker lives. After a worker had to be
+    ended the count begins anew, and it takes one more.
+  - What comes before the ten seconds are over that a page waits between two rebuildings, or while
+    it is being rebuilt, or is said of a tick from before, doesn't count.
+  - The notice has a report: the systems and ticks of each time with both digests, and the digests
+    of all parts of the last state. It can't be played again (`replay_difference.mjs` says so);
+    the server's folder `desyncs` has the states to hold against it.
+  - **A sound page can be counted too.** The relay tells everybody when it convicts somebody, and
+    not whom. A page whose own checkpoint happened to differ in just that message counts it, and is
+    rebuilt, as a page on TypeScript is. Twice in ten minutes, and it leaves Rust for nothing. It is rare: in
+    70 fuzzed rooms with bad lines no checkpoint of 4,877 differed by chance. So the notice doesn't
+    say who was wrong.
+  - **A wrong Rust page that is alone, or in the majority, stays.** The relay believes a lone page
+    against the server's own copy (`loneClientCanonical`), and else what most have, the server's copy
+    being one of them and right in a tie. So with one page in the room, or more pages with the same
+    fault than the sound ones and the server together (two, if there is no sound one), it is the
+    server's copy that counts as wrong, and the wrong pages play on.
+  - On `both` nothing is given up: there TypeScript came to the same, so the cause is another.
+  - Pages on TypeScript are rebuilt each time, as ever.
 
 ### What the player reads
 
@@ -372,6 +439,7 @@ nothing there. If the engine should say something more exact to the player, its 
 | in any of these, what is not in the data | Something in this system needs something that is missing from this game's data |
 | what the engine itself has a sentence for, its own words in brackets after it | An escort carries an outfit that isn't in this game's data |
 | a weapon whose shot ends in a fighter | This game's data has the weapon "Heron Gun", which releases a fighter where its shot ends |
+| twice another state than the room's | Twice the Rust engine did not agree with the others in this room, or with the server's copy of it |
 | a long chain of submunitions | This game's data has the weapon "Heron Gun", which releases weapons that release others, more than 8 kinds in a chain |
 | tables of another system order | The Rust engine was made for another version of this game |
 | a trap | The Rust engine broke down |
@@ -474,6 +542,8 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   `CUTS=11` has the first's line go, in that round while it gives up.
   `scripts/rust_jumps_browser.mjs jump|gate` is the same for players who go to another system
   together with their fleets, on one tick and a few after it, where somebody is already.
+* A page that the room convicts: `rust_engine/convicted_test.ts`, and headless
+  `scripts/rust_convicted_browser.mjs` (an engine with a fault, and a sound one with one wrong state).
 * `scripts/rust_visits_browser.mjs`: many systems of any game, each in another ship, with all
   weapons firing, and the refusals counted by reason. `scripts/rust_long_browser.mjs`: one
   long session, and every ten minutes what the engine, the worker, the page and the server
