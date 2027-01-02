@@ -840,6 +840,8 @@ export class Books {
     hulks = [];
     /** Each press of the trigger that came into the log. */
     presses = [];
+    /** When the room took out a player whose line had gone. */
+    dropped = [];
     shipOf = new Map();
     /** When each escort was last there, and last died. */
     seen = new Map();
@@ -870,6 +872,7 @@ export class Books {
         this.holds = holds;
         for (const { peerId, inputs } of records) {
             for (const input of inputs) {
+                if (input.kind === 'removePeer') { this.dropped.push({ tick, ship: this.shipOf.get(input.peerId) }); }
                 if (input.kind === 'addEntity' && input.uuid.startsWith('plunder ')) { this.hulks.push({ tick, peerId }); }
                 if (input.kind === 'addEntity' && this.rows.has(input.uuid)) { this.shipOf.set(peerId, input.uuid); }
                 for (const { action, state } of input.kind === 'control' ? input.events : []) {
@@ -995,15 +998,20 @@ function byTheBooks(stay) {
     };
     look();
     // (Their line may go just as they are back: then it is the return after that.)
-    const later = ends.length === 0 && !quit.landed && books.between(ship, backTick, Infinity).find(({ tick, put }) => put && tick > backTick);
+    const comes = tick => back + (tick - backTick) * 1000 / 60;
+    const later = ends.length === 0 && !quit.landed && books.between(ship, backTick, Infinity)
+        .find(({ tick, put }) => put && tick > backTick && !(comes(tick) >= stay.leftAt));
     if (later) {
+        back = comes(later.tick);
         backTick = later.tick;
-        back = stay.screen.had.find(one => one.at > back && one.tick >= backTick && one.what)?.at ?? Infinity;
         look();
     }
     const rules = stay.by = [], by = { add: rule => { if (!rules.includes(rule)) { rules.push(rule); } return true; } };
     if (later) { by.add('the line went as they were back: judged at the next return'); }
     if (ends.length === 0) {
+        if (stay.leftAt !== undefined && books.dropped.some(one => one.ship === ship && one.tick >= before.tick && one.tick <= backTick + JUST_AFTER_TICKS)) {
+            return { why: 'the line went as they were back, and they left the system' };
+        }
         return quit.landed || books.died.get(ship) >= before.tick ? { why: 'landed, or died' } : { ship: 'is not in the room' };
     }
     const saw = stay.screen.had.filter(one => one.at > at && one.at <= back);
@@ -1071,7 +1079,7 @@ function byTheBooks(stay) {
                 if (has(next.what) > now[0]) { now.push(has(next.what)); }
             }
             // (As it changed before their eyes, and not as it came back: that is what is asked here.)
-            const fine = [was, before.what].map(has), ofThePage = given.filter(({ when }) => when > before.at - 1500).map(({ what }) => has(what));
+            const fine = [was, before.what].map(has), ofThePage = given.filter(({ when }) => when > before.at && when <= back).map(({ what }) => has(what));
             const passes = () => now.some(value => fine.includes(value));
             let last = before.what, passed = passes();
             if (!passed) {

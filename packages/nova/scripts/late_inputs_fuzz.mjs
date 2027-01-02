@@ -1272,6 +1272,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             } catch (error) {
                 fail('stepThrew', error?.stack ?? error);
                 session.left = true;
+                session.leftAt = clock.now;
                 return;
             }
         }
@@ -1616,7 +1617,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             return { peer: uuid, name, counts, refusal: status.coreRefusal,
                 engine, standard, system: session.system, depth, asked: session.askedResyncs, forcedLate: session.forcedLate,
                 world: [session.endsAs ?? ''], heads: session.heads, said, screen: session.screen, deals: session.deals, triggers: session.triggers, returned: session.returned ?? [], given: session.gaveShip, books: books.get(session.system),
-                quit: session.quit, entered: session.enteredAt, desyncs: status.desyncCount,
+                quit: session.quit, entered: session.enteredAt, leftAt: session.leftAt, desyncs: status.desyncCount,
                 // (From the first frame on, by the engine that it was on.)
                 from: session.readyTick, left: session.gaveUpTick,
                 resumed: session.onKept === true,
