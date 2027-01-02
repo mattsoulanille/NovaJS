@@ -256,11 +256,13 @@ describe('a page the room refuses', () => {
                 + 'Reload the page to continue from your last save.');
         });
 
-    /** The line goes, and the next one gives the page another id. */
+    /** The line goes, and the next one gives the page another id. Its first
+     * frame names the server too, before the id (communicator_client.ts). */
     function newLine(uuid: string) {
         me.connected.next(false);
         me.uuid = uuid;
         me.connected.next(true);
+        me.servers.next(new Set(['server']));
         me.identity.next(uuid);
     }
 

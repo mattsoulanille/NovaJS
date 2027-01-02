@@ -677,6 +677,10 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
         } catch (e) {
             if (isEntryLeft(e)) {
                 // Nothing failed: the player would not wait for the server.
+                // Kept off the failure path below, which reports an error
+                // and judges the pilot, and off the release above: this
+                // entry never read the save, so it says nothing about a
+                // quarantine either way. (No spec drives this line.)
                 showTitle();
                 return;
             }
