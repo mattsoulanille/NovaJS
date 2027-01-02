@@ -397,30 +397,55 @@ describe('Two simulation cores under one bridge host', () => {
         expect(rust.counts['wire forms']).toBeGreaterThan(20);
     }, 60_000);
 
-    for (const planted of [false, true]) {
-        it(planted ? 'finds a record that a core which refused makes up' : 'has nothing against what a core says of its records that refuses in a rollback', async () => {
+    for (const [planted, what] of [
+        [undefined, 'has nothing against what a core says that refuses in a rollback'],
+        ['made up', 'finds a record that a core which refused makes up'],
+        ['played', 'finds a record that a core which refused has played already'],
+        ['host', 'finds a core that plays on the world of the host and refuses then'],
+    ] as const) {
+        it(what, async () => {
             const gameData = await getSyntheticGameData();
             const engine = await engineForSpec(gameData);
-            let handed = 0;
-            const trace = await playFeed(feed, { makeWorld: () => makeSystem(SYSTEM, gameData, 'worker'), gameData, states: false,
+            let handed = 0, of: World;
+            const trace = await playFeed(feed, {
+                makeWorld: async () => {
+                    const world = await makeSystem(SYSTEM, gameData, 'worker');
+                    // (The host's is the first.)
+                    of ??= world;
+                    return world;
+                }, gameData, states: false,
                 prepareCore: async world => {
                     const make = await rustCoreFactory(engine, world);
                     return options => {
-                        const core = make(options);
+                        const core = make(options), played: InputRecord[] = [];
                         // (In a rollback that brings a record: the way that was left had not seen it.)
-                        breaksDown(core, () => (core['wayLeft']?.changed.length ?? 0) > 0);
-                        const future = core.futureInputs.bind(core);
+                        breaksDown(core, () => {
+                            const now = (core['wayLeft']?.changed.length ?? 0) > 0;
+                            if (now && planted === 'host') { of.resources.get(TimeResource)!.frame = 1; }
+                            return now;
+                        });
+                        const step = core.step.bind(core), future = core.futureInputs.bind(core);
+                        core.step = () => {
+                            step();
+                            if (core.refusal === undefined) { played.push(...core.getInputs(core.tick) ?? []); }
+                        };
                         core.futureInputs = () => {
+                            // (Or the standard core would not take that world over.)
+                            if (planted === 'host' && core.refusal !== undefined) { of.resources.get(TimeResource)!.frame = 0; }
                             const lists = future(), { unplayed } = core as unknown as { unplayed: InputRecord[][] };
                             handed = Math.max(handed, unplayed.length);
-                            return planted && unplayed.length > 0 ? [[structuredClone(unplayed[0]![0]!)], ...lists.slice(1)] : lists;
+                            return unplayed.length === 0 || planted !== 'made up' && planted !== 'played' ? lists
+                                : [[planted === 'played' ? played.find(({ inputs }) => inputs.some(({ kind }) => kind === 'addEntity'))!
+                                    : structuredClone(unplayed[0]![0]!)], ...lists];
                         };
                         return core;
                     };
                 } });
+            const found = [...new Set(trace.rows.filter(({ what }) => what === 'CONTRACT').map(({ value }) => value))];
             expect(trace.counts['host:coreRefused']).toBe(1);
             expect(handed).toBeGreaterThan(0);
-            expect((trace.counts['CONTRACT'] ?? 0) > 0).withContext(trace.rows.find(({ what }) => what === 'CONTRACT')?.value ?? '').toBe(planted);
+            expect(found).toEqual(planted === undefined ? [] : [planted === 'host' ? 'the core has played on the world of the host'
+                : 'futureInputs() are not the arrays that were set']);
         }, 60_000);
     }
 

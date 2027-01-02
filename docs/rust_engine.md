@@ -73,10 +73,13 @@ go on firing) until you press one, and fuel that was flowing in stops a little e
 
 What you **did** in them is kept, once: money, cargo, a hull, escorts and fighters that come, go, are released
 or are to be sold, rounds that were fired (your escorts' too), outfits, what you took from a ship you boarded (its fuel too),
-missions, control bits, ranks, legal record, combat rating, stored ships, and what else your saved game has of the ship. Not so:
+missions, control bits, ranks, legal record, combat rating, stored ships, planets that you rule, the date and the story's timed
+events, the names of you and your ship, its paint, and who is on the way to help you. Not so:
 
-- what was done in the very tick in which the engine breaks, or, when several ticks are played before the
-  next picture, in those just before it;
+- what was done in the very tick in which the engine breaks;
+- what was done since the last picture. With the game in view that is a tick or none; in a hidden tab or on a slow page
+  it is **anything you did in up to 14 ticks**. Cargo that you took in them is then in neither hold;
+- what else changes about an escort, such as its name;
 - what the late message that made the game go back does to your ship, such as another player plundering it;
 - a deal that this late message makes void (somebody else had been quicker to take the cargo): you keep what
   you had seen yourself take, and so does the other.
