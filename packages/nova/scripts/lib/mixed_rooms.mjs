@@ -901,8 +901,10 @@ const LONG_AWAY_MS = 20_000, JUST_AFTER_MS = 500, JUST_AFTER_TICKS = 30, RELOAD_
  *   - againstAlone: as the same player has it where nobody gives up and all play on TypeScript;
  *   - byTheBooks: as the room's own log has it. The two rooms go apart for good reasons: who is
  *     back sooner fires, hires and plunders sooner, a pirate finds the ship at another moment.
- * `stay.kept` says that all was there again as it had been; `stay.cost` is for the totals: by which of the two it was judged, or why by none; `stay.apart` is
- * what only the books could say, as `alone` has it otherwise.
+ * `stay.kept` says that all was there again as it had been; `stay.cost` is for the totals: by which
+ * of the two it was judged, or why by none; `stay.apart` is what only the books could say, as `alone`
+ * has it otherwise; `stay.by` by which rules of the books it passed, each where it would have failed
+ * without that one.
  */
 export function judgeCost(stay, alone, fail) {
     const { quit, name } = stay;
@@ -999,6 +1001,8 @@ function byTheBooks(stay) {
         back = stay.screen.had.find(one => one.at > back && one.tick >= backTick && one.what)?.at ?? Infinity;
         look();
     }
+    const rules = stay.by = [], by = { add: rule => { if (!rules.includes(rule)) { rules.push(rule); } return true; } };
+    if (later) { by.add('the line went as they were back: judged at the next return'); }
     if (ends.length === 0) {
         return quit.landed || books.died.get(ship) >= before.tick ? { why: 'landed, or died' } : { ship: 'is not in the room' };
     }
@@ -1008,13 +1012,18 @@ function byTheBooks(stay) {
     const wrong = {};
     for (const thing of THINGS) {
         const has = what => valueOf(what, thing), say = (row, what) => { wrong[thing] ??= `${what} at tick ${row.tick}`; };
-        // (Nor the sum that they saw: the room may have decided the same plundering otherwise than
-        // their screen foresaw it. What it came to there has to have its reason like any other.)
-        // And of a plundering that came into the log later than they saw it nothing may be left.
-        const decided = out || ['money', 'cargo'].includes(thing) && books.hulks.some(one => books.shipOf.get(one.peerId) === ship && one.tick > before.tick && one.tick <= backTick) || rows.some(({ tick, put, what }, i) => i > 0 && !put && what && rows[i - 1].what
-            && Math.abs(tick - before.tick) <= JUST_AFTER_TICKS && has(what) !== has(rows[i - 1].what));
-        if (!decided && !rows.some(({ what }) => what && has(what) === has(before.what)) && !given.some(({ what }) => has(what) === has(before.what))) {
-            say(before, `${has(before.what)} on the screen and never in the room,`);
+        if (!rows.some(({ what }) => what && has(what) === has(before.what)) && !given.some(({ what }) => has(what) === has(before.what))) {
+            // (The room may have decided the same plundering otherwise than their screen foresaw it. What
+            // it came to there has to have its reason like any other. And of a plundering that came into
+            // the log later than they saw it nothing may be left.)
+            const otherwise = rows.some(({ tick, put, what }, i) => i > 0 && !put && what && rows[i - 1].what
+                && Math.abs(tick - before.tick) <= JUST_AFTER_TICKS && has(what) !== has(rows[i - 1].what));
+            const late = ['money', 'cargo'].includes(thing) && books.hulks.some(one =>
+                books.shipOf.get(one.peerId) === ship && one.tick > before.tick && one.tick <= backTick);
+            if (out) { by.add('on their screen alone: the room had no ship of theirs'); }
+            else if (otherwise) { by.add('on their screen alone: the room decided it otherwise'); }
+            else if (late) { by.add('on their screen alone: the plundering was late in the log'); }
+            else { say(before, `${has(before.what)} on the screen and never in the room,`); }
         }
         // (What was done just before they saw it may have come to a later tick.)
         const of = { money: 'plunder', cargo: 'plunder', missions: 'mission', bits: 'mission' }[thing];
@@ -1026,24 +1035,30 @@ function byTheBooks(stay) {
         /** Whether what became of it in the room has its reason. */
         const explained = (was, now, tick) => {
             const here = of => books[of].find(one => one.ship === ship && one.tick === tick), stolen = here('stolen');
-            if (thing === 'rounds') { const less = has(was) - has(now); return less > 0 && (shots += less) <= shotsBy(tick); }
-            if (thing === 'money' && now.money < was.money) { return was.money - now.money === stolen?.credits; }
+            if (thing === 'rounds') { const less = has(was) - has(now); return less > 0 && (shots += less) <= shotsBy(tick) && by.add('a round less: a press of the trigger in the log'); }
+            if (thing === 'money' && now.money < was.money) { return was.money - now.money === stolen?.credits && by.add('money less: what a pirate took'); }
             if (thing === 'cargo') {
                 // (Each kind for itself: what came in hides nothing that is gone.)
                 const then = JSON.parse(was.cargo), since = new Map(JSON.parse(now.cargo));
                 const gone = then.reduce((sum, [kind, tons]) => sum + Math.max(0, tons - (since.get(kind) ?? 0)), 0);
                 if (gone > (stolen?.tons ?? 0) + (here('left')?.tons ?? 0)) { return false; }
+                if (gone > 0) { by.add(gone > (stolen?.tons ?? 0) ? 'cargo less: what an escort had that was disabled or died' : 'cargo less: what a pirate took'); }
                 if (gone > 0 && ![...since].some(([kind, tons]) => tons > (new Map(then).get(kind) ?? 0))) { return true; }
             }
             // (A mission more, and none less.)
             if (thing === 'missions' && !JSON.parse(was.missions).every(one => JSON.parse(now.missions).includes(one))) { return false; }
-            return --gains >= 0;
+            return --gains >= 0 && by.add(`${thing} more: a deal of theirs`);
         };
         for (const [i, row] of rows.entries()) {
             const was = rows.slice(0, i).findLast(({ what }) => what)?.what;
             if (i === 0 || !row.what || !was || row.tick > backTick && row.put) { continue; }
             if (!row.put) {
-                if (has(was) !== has(row.what) && !explained(was, row.what, row.tick) && row.tick > shown) {
+                const before = rules.length;
+                if (has(was) === has(row.what)) { continue; }
+                const reason = explained(was, row.what, row.tick);
+                // (What the engine that is left did see done is asked of nobody.)
+                if (row.tick <= shown) { rules.length = before; continue; }
+                if (!reason) {
                     say(row, `${has(was)} became ${has(row.what)} for no reason`);
                 }
                 continue;
@@ -1056,29 +1071,49 @@ function byTheBooks(stay) {
                 if (has(next.what) > now[0]) { now.push(has(next.what)); }
             }
             // (As it changed before their eyes, and not as it came back: that is what is asked here.)
-            const fine = [was, before.what, ...given.filter(({ when }) => when > before.at - 1500).map(({ what }) => what)].map(has);
-            let last = before.what;
+            const fine = [was, before.what].map(has), ofThePage = given.filter(({ when }) => when > before.at - 1500).map(({ what }) => has(what));
+            const passes = () => now.some(value => fine.includes(value));
+            let last = before.what, passed = passes();
+            if (!passed) {
+                fine.push(...ofThePage);
+                if (passed = passes()) { by.add('the ship that the page had'); }
+            }
             for (const { tick, anew, what } of saw) {
                 if (tick < row.tick && what && last && !anew && fine.includes(has(last))) { fine.push(has(what)); }
                 last = what;
             }
-            if (!now.some(value => fine.includes(value)) 
-                // (How much came while they were out of the room is what they saw.)
-                && !(thing !== 'rounds' && thing !== 'hull' && (!['money', 'cargo'].includes(thing) || saw.some(({ tick, what }) => tick < row.tick && what && now.includes(has(what))))
-                    && explained(was, row.what, row.tick))) {
+            if (!passed && (passed = passes())) { by.add('as they saw it change since, with the engine left'); }
+            // (How much money and cargo came while they were out of the room is what they saw.)
+            const seen = !['money', 'cargo'].includes(thing) || saw.some(({ tick, what }) => tick < row.tick && what && now.includes(has(what)));
+            if (!passed && !(!['rounds', 'hull'].includes(thing) && seen && explained(was, row.what, row.tick))) {
                 say(row, `put back with ${now[0]}, and not ${[...new Set(fine)].join(' or ')},`);
             }
         }
     }
+    // (What they did since their screen last changed, and before they were back, is done too.)
+    for (const { when, what, id } of deals) {
+        if (when <= before.at || when >= back) { continue; }
+        if (what === 'mission' && !ends.some(({ what: { missions } }) => JSON.parse(missions).includes(id))) {
+            wrong.missions ??= `taken at ${Math.round(when)}, and ${id} is not there`;
+        }
+        if (what === 'escort' && !books.seen.has(id)) { wrong.escorts = `hired at ${Math.round(when)}, and ${id} never came`; }
+    }
     stay.kept = [...THINGS, 'escorts'].every(thing => valueOf(ends[0].what, thing) === valueOf(before.what, thing));
     const names = what => JSON.parse(what.escorts), now = new Set(ends.flatMap(({ what }) => names(what)));
-    // (In the room at some time after the return, with their leader or behind it; or dead, and not with a line or a landing.)
-    const lost = names(before.what).filter(id => !(books.seen.get(id) >= backTick) && !(books.died.get(id) >= before.tick - JUST_AFTER_TICKS && books.died.get(id) >= (books.seen.get(id) ?? 0)));
+    const lost = names(before.what).filter(id => {
+        // (With their leader, or behind it.)
+        if (books.seen.get(id) >= backTick) { if (!now.has(id)) { by.add('an escort that came after its leader'); } return false; }
+        // (Dead, and not with a line or a landing.)
+        const died = books.died.get(id) ?? -1;
+        if (died < before.tick - JUST_AFTER_TICKS || died < (books.seen.get(id) ?? 0)) { return true; }
+        by.add('an escort less: it died in the room');
+        return false;
+    });
     // (Each has the name that it was hired by, and nothing is there twice by one name. One that had
     // died is back only if the host says that it brings it: what dies after the line went.)
     const more = [...now].filter(id => !/^escort p\d \d+$/.test(id)
-        || !names(before.what).includes(id) && books.died.get(id) < before.tick - JUST_AFTER_TICKS && !stay.returned.some(one => one.id === id));
-    if (lost.length + more.length > 0) { wrong.escorts = `${lost.length ? `lost ${lost}` : ''}${more.length ? ` has ${more} besides` : ''}`; }
+        || !names(before.what).includes(id) && books.died.get(id) < before.tick - JUST_AFTER_TICKS && !(stay.returned.some(one => one.id === id) && by.add('an escort more: the host says that it brings it back')));
+    if (lost.length + more.length > 0) { wrong.escorts ??= `${lost.length ? `lost ${lost}` : ''}${more.length ? ` has ${more} besides` : ''}`; }
     return wrong;
 }
 
@@ -1169,11 +1204,12 @@ export const PLANTS = {
     quiet: { kinds: ['notTold'], ofWhoGivesUp: true },
     // Faults of the host's own, whatever engine it leaves (late_inputs_fuzz.mjs): the imitation has them too.
     /** What waits to be sent at a give-up is gone. */
-    dropsPending: { kinds: ['inputLost'], ofWhoGivesUp: true, ofTheHost: true },
+    dropsPending: { kinds: ['inputLost', 'giveUpLost'], ofWhoGivesUp: true, ofTheHost: true },
     /** What a give-up takes along comes back with less, or with more. */
     losesMoney: { ofTheFleet: ship => ({ name: CreditsComponent.name, change: ({ credits }) => ({ credits: credits - 77 }), of: ship }) },
     losesCargo: { ofTheFleet: ship => ({ name: CargoComponent.name, change: cargo => cargo.map(([id, tons], i) => [id, tons - (i === 0 ? 1 : 0)]), of: ship }) },
     losesRound: { ofTheFleet: ship => ({ name: OutfitsStateComponent.name, change: outfits => outfits.map(([id, state], i) => [id, { ...state, count: state.count - (i === outfits.length - 1 ? 1 : 0) }]), of: ship }) },
+    losesMission: { ofTheFleet: ship => ({ name: MissionsComponent.name, change: () => [], has: missions => missions.length > 0, of: ship }) },
     /** All cargo goes overboard as the engine gives up. */
     throwsCargo: { kinds: ['giveUpLost'], ofWhoGivesUp: true, ofTheHost: true },
     losesEscort: { ofTheFleet: ship => ({ name: PlayerEscortComponent.name, leaveOut: true, not: ship }) },

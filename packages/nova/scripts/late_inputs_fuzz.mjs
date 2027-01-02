@@ -972,7 +972,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 // (What is put back later is no cost of this.)
                 if (session.quit?.back !== undefined) { return put.call(this, batch); }
                 const one = batch.find(({ uuid, captured, entity }) => (fault.of === undefined || captured === fault.of || uuid === fault.of)
-                    && captured !== fault.not && entity.components.some(([name]) => name === fault.name));
+                    && captured !== fault.not && entity.components.some(([name, value]) => name === fault.name && (fault.has?.(value) ?? true)));
                 if (!one) { return put.call(this, batch); }
                 delete host.reinsertBatch;
                 met('PLANT');
@@ -1332,7 +1332,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             return;
         }
         if (what === 'mission') {
-            session.deals.push({ when: clock.now, what });
+            session.deals.push({ when: clock.now, what, id: 'nova:134' });
             await host.acceptMission({ missionId: 'nova:134', mission: { id: 'nova:134', acceptedDay: 0, acceptedAt: 'nova:128',
                 travelPlanet: null, returnPlanet: null, cargoType: -1, cargoQty: 0, cargoLoaded: false, travelDone: false, deadlineDay: null } });
             return;
@@ -1341,7 +1341,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         const encoded = host.core.encodedEntity(own);
         const movement = encoded && world.resources.get(SerializerResource).decode(structuredClone(encoded)).right?.components.get(MovementStateComponent);
         if (!movement) { return; }
-        session.deals.push({ when: clock.now, what });
+        session.deals.push({ when: clock.now, what, id: `${what} ${uuid} ${at}` });
         const data = await gameData.data.Ship.get(shipIds[what === 'plunder' ? 4 : 0]);
         const ship = what === 'plunder' ? makeNpc(data) : makeShip(data), id = `${what} ${uuid} ${at}`;
         ship.components.set(MultiplayerData, { owner: comm.uuid });

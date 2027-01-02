@@ -67,6 +67,7 @@ const quit = rooms.flatMap(({ peers, played = [] }) => played.filter(({ refusal 
     .map(({ peer }) => peers.find(({ uuid }) => uuid === peer)));
 line('give-ups by how their cost was judged', count(({ cost }) => cost)(stays));
 line('of those judged both ways, otherwise than with nobody giving up, and accounted for by the books', count(one => one)(stays.flatMap(({ apart = [] }) => apart)));
+line('of those judged by the books, passed by a rule of theirs, one give-up under each that it needed', count(one => one)(stays.flatMap(({ by = [] }) => by)));
 line('give-ups judged, by call', count(({ name }) => name)(rooms.flatMap(({ peers, played = [] }) => played.filter(({ cost }) => cost?.startsWith('judged'))
     .map(({ peer }) => peers.find(({ uuid }) => uuid === peer).givesUp).map(by => ({ name: by ? `${by.when ?? 'any'} ${by.call}/${by.how}` : 'by itself' })))));
 line('give-ups met', count(({ givesUp }) => givesUp ? `${givesUp.when ?? 'any'} ${givesUp.call}/${givesUp.how}` : 'by itself')(quit));
