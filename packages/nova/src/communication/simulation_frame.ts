@@ -99,8 +99,9 @@ export interface SimulationFrame {
     packedChanges?: PackedChanges;
     /**
      * `added` has every entity there is, after a reset
-     * (SimulationBridgeHost.resetSync): one that the display still has from before and that is not
-     * among them has gone. Worker to page only, like `packedProjectiles`.
+     * (SimulationBridgeHost.resetSync): one that the display still has from
+     * before and that is not among them has gone. Worker to page only, like
+     * `packedProjectiles`.
      */
     complete?: true;
     time?: Time;
