@@ -113,7 +113,7 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
      */
     async function bench() {
         const gameData = await getSyntheticGameData();
-        const worlds: { inserted: Inserted[], closed: boolean }[] = [];
+        const worlds: { inserted: Inserted[], closed: boolean, packChanges?: boolean }[] = [];
         const stage = new PIXI.Container();
         const failing = { catchUp: 0, join: false };
         const discarded: World[] = [];
@@ -127,7 +127,7 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
         const deps: SystemEntryDeps = {
             makeSerializer: async () => ({}) as Serializer,
             makeSimulation() {
-                const record = { inserted: [] as Inserted[], closed: false };
+                const record = { inserted: [] as Inserted[], closed: false, packChanges: undefined as boolean | undefined };
                 worlds.push(record);
                 const client = {
                     addEntity: async (uuid: string, entity: Entity) => {
@@ -145,7 +145,10 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
                     close: async () => { record.closed = true; },
                 } as unknown as AsyncSimulationBridgeClient;
                 const host = {
-                    init: async () => ({}),
+                    init: async ({ packChanges }: { packChanges?: boolean }) => {
+                        record.packChanges = packChanges;
+                        return {};
+                    },
                     receiveRoomMessage: async () => undefined,
                     updateRoomState: async () => undefined,
                 } as unknown as ReturnType<
@@ -230,6 +233,7 @@ describe('a system entry that fails after its insertions (issue #340)', () => {
             expect(worlds.length).toBe(1);
             const [world] = worlds;
             expect(world.closed).toBeFalse();
+            expect(world.packChanges).toBeTrue();
             // The player, three escorts and the hire.
             expect(world.inserted.length).toBe(5);
             expect(world.inserted[0]).toEqual({ uuid: PLAYER, entity: player });

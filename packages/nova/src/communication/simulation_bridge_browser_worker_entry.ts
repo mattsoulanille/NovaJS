@@ -66,6 +66,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         /** False: shots reach the display as entities (DEBUG_FLAGS
          * .projectileEntities), not on the packed lane. */
         packProjectiles?: boolean;
+        packChanges?: boolean;
         initialLeadMs?: number;
         gameDataSeed?: GameDataSeed;
         gameDataSeedBytes?: ArrayBuffer;
@@ -104,7 +105,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
                 },
             } : {}),
         });
-        this.frames = new PackedFrames(this.bridge);
+        this.frames = new PackedFrames(this.bridge, args.packChanges ?? false);
         // Replay buffered traffic now that the bridge is subscribed —
         // the catch-up reply joinRoom waits for may already be here.
         for (const state of this.pendingRoomState) {

@@ -724,6 +724,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
             },
             ...(DEBUG_FLAGS.projectileEntities
                 ? { packProjectiles: false } : {}),
+            packChanges: true,
             ...(runtime.sendLeadMs !== undefined
                 ? { initialLeadMs: runtime.sendLeadMs } : {}),
             ...(encodedSeed

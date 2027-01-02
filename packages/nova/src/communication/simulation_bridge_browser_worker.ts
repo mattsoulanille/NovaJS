@@ -18,6 +18,9 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
             roomState: BrowserWorkerRoomState,
             initialSpeedVote?: { wantFast: boolean, inSpace: boolean },
             packProjectiles?: boolean,
+            /** The page can read SimulationFrame.packedChanges. One of an older
+             * build does not say so (packed_frames.ts). */
+            packChanges?: boolean,
             /** The send-ahead lead of this peer's last system
              * (send_lead.ts): where the new one starts. */
             initialLeadMs?: number,

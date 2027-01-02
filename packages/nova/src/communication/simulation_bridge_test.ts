@@ -236,7 +236,7 @@ describe('SimulationBridge', () => {
 
     it('gives a page that lacks a frame one complete frame, and the next ones follow on that', async () => {
         const said = spyOn(console, 'error');
-        const frames = new PackedFrames(host), calls: string[] = [];
+        const frames = new PackedFrames(host, true), calls: string[] = [];
         // As across the worker's border, each frame a copy.
         const give = (name: 'snapshot' | 'completeSnapshot') => async () => {
             calls.push(name);
@@ -278,6 +278,19 @@ describe('SimulationBridge', () => {
         }
         expect(calls).toEqual(['stepAndSnapshot', 'stepAndSnapshot', 'stepAndSnapshot']);
         expect(said).toHaveBeenCalledTimes(1);
+    });
+
+    it('packs no changes for a page that does not say it can read them', async () => {
+        const frames = new PackedFrames(host, false);
+        world.entities.set('a', new Entity('a').addComponent(FooComponent, { x: 0 }));
+        frames.snapshot();
+        for (const x of [1, 2]) {
+            world.entities.get('a')!.components.get(FooComponent)!.x = x;
+            const frame = x === 1 ? frames.snapshot() : frames.stepAndSnapshot(1).frame;
+            expect(frame.packedChanges).toBeUndefined();
+            expect(frame.changed).toEqual([['a', { changed: [['Foo', { x }]], removed: [] }]]);
+        }
+        expect(frames.completeSnapshot().added.map(([uuid]) => uuid)).toEqual(['a']);
     });
 
     it('sends the same deltas the JSON string comparison did', async () => {

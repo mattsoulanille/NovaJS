@@ -15,24 +15,35 @@ export interface FrameSource {
  * very same that simulation_bridge_browser_worker_entry.ts has.
  */
 export class PackedFrames {
-    private readonly changes = new ChangesPacker();
+    private readonly changes?: ChangesPacker;
 
-    constructor(private readonly host: FrameSource) { }
+    /**
+     * `pack`: whether the page can read packed changes. A page that was open
+     * while the server got a new build fetches the new worker with its next
+     * jump, and would leave out of every frame what it does not know.
+     */
+    constructor(private readonly host: FrameSource, pack: boolean) {
+        this.changes = pack ? new ChangesPacker() : undefined;
+    }
 
     stepAndSnapshot(count?: number): StepResult {
         const result = this.host.stepAndSnapshot(count);
-        return { ...result, frame: this.changes.pack(result.frame) };
+        return { ...result, frame: this.packed(result.frame) };
     }
 
     snapshot(): SimulationFrame {
-        return this.changes.pack(this.host.snapshot());
+        return this.packed(this.host.snapshot());
+    }
+
+    private packed(frame: SimulationFrame): SimulationFrame {
+        return this.changes?.pack(frame) ?? frame;
     }
 
     /** One with every entity in full (SimulationFrame.complete), for a page that
      * lacks a frame: what follows on it does not build on what was told before. */
     completeSnapshot(): SimulationFrame {
         this.host.resetSync();
-        this.changes.beginAnew();
+        this.changes?.beginAnew();
         return this.snapshot();
     }
 }
