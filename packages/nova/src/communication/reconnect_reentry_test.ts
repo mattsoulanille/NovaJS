@@ -52,7 +52,7 @@ import { CommunicatorMessage, MessageType } from './communicator_message.js';
 import { InputRecord, SimulationInput } from './simulation_input.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { FinishJumpEvent } from '../nova_plugin/travel/index.js';
-import { FighterDockedEvent } from '../nova_plugin/escorts/index.js';
+import { FighterDockedEvent, ReturnWhenTargetRemovedComponent } from '../nova_plugin/escorts/index.js';
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 import { ActiveSecondaryWeapon } from '../nova_plugin/combat/index.js';
 import { CommunicatorClient } from './communicator_client.js';
@@ -2961,7 +2961,9 @@ describe('a socket reconnect mid-game (#354)', () => {
                 }],
                 ['from a bay, that died', async a => {
                     await a.client.addEntity('escort a', changed(a, 'escort a', ship => {
-                        ship.components.set(BayFighterComponent, { bayWeaponId: 'nova:128' });
+                        ship.components.set(BayFighterComponent, { bayWeaponId: SYNTHETIC.weapons.skiffBay });
+                        // (A launch gives it both.)
+                        ship.components.set(ReturnWhenTargetRemovedComponent, undefined);
                         ship.components.set(SourceComponent, 'ship a');
                     }));
                     await step(60);
