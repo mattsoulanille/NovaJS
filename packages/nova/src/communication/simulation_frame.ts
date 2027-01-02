@@ -14,6 +14,7 @@ import {
 } from "./packed_render_frame.js";
 import { EncodedSimulationBridgeEvent, EncodedSimulationBridgeEventType } from "./simulation_bridge_events.js";
 import { RoomSpeed, RoomSpeedType } from "./rollback_protocol.js";
+import type { PackedChanges } from "./packed_changes.js";
 import { WireTick } from "./simulation_input.js";
 
 /**
@@ -91,6 +92,11 @@ export interface SimulationFrame {
      * through `added`/`changed`/`removed`.
      */
     packedProjectiles?: PackedProjectilesPacket;
+    /**
+     * In place of `changed` (which is empty then), on the way from the
+     * browser's worker to the page: see packed_changes.ts.
+     */
+    packedChanges?: PackedChanges;
     time?: Time;
     events: EncodedSimulationBridgeEvent[];
     pacing?: SimulationPacing;

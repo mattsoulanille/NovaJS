@@ -32,11 +32,18 @@ import { makeSystem } from "../nova_plugin/make_system.js";
 import { SimulationBridgeHost } from "./simulation_bridge_host.js";
 import { StepResult } from "./simulation_bridge_api.js";
 import { SimulationFrame } from "./simulation_frame.js";
+import { ChangesPacker } from "./packed_changes.js";
 import { BrowserSimulationBridgeWorkerApi, BrowserWorkerRoomState } from "./simulation_bridge_browser_worker.js";
 import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
 import { joinOrPlayAlone, WorkerRoomCommunicator } from "./worker_room_communicator.js";
 import { Subject } from "rxjs";
 import type { DataDeclaration } from "./rollback_protocol.js";
+
+/** What of a frame goes to the page without a copy. */
+function frameBuffers({ packedProjectiles, packedChanges }: SimulationFrame): ArrayBuffer[] {
+    return [packedProjectiles?.data.buffer, packedChanges?.numbers.buffer]
+        .filter((buffer): buffer is ArrayBuffer => buffer !== undefined && buffer.byteLength > 0);
+}
 
 class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     private bridge?: SimulationBridgeHost;
@@ -50,6 +57,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     /** What the other players sent directly (client/direct_connections.ts). */
     private readonly direct = new Subject<{ source: string, bytes: Uint8Array }>();
     private directOpen = false;
+    private readonly changes = new ChangesPacker();
 
     async init(args: {
         systemId: string;
@@ -213,11 +221,8 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
 
     async stepAndSnapshot(count?: number): Promise<StepResult> {
         const result = this.requireBridge().stepAndSnapshot(count);
-        const packed = result.frame.packedProjectiles;
-        if (packed && packed.data.byteLength > 0) {
-            return Comlink.transfer(result, [packed.data.buffer]);
-        }
-        return result;
+        const frame = this.changes.pack(result.frame);
+        return Comlink.transfer({ ...result, frame }, frameBuffers(frame));
     }
 
     async catchUpToRoomClock() {
@@ -225,12 +230,8 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
     }
 
     async snapshot(): Promise<SimulationFrame> {
-        const frame = this.requireBridge().snapshot();
-        const packed = frame.packedProjectiles;
-        if (packed && packed.data.byteLength > 0) {
-            return Comlink.transfer(frame, [packed.data.buffer]);
-        }
-        return frame;
+        const frame = this.changes.pack(this.requireBridge().snapshot());
+        return Comlink.transfer(frame, frameBuffers(frame));
     }
 
     async addEntity(uuid: string, entity: EncodedEntity) {

@@ -13,6 +13,7 @@ import { AnalogControlState } from "../nova_plugin/player/index.js";
 import { AsyncSimulationBridgeHostApi, StepResult } from "./simulation_bridge_api.js";
 import { decodeEntityOrThrow } from "./simulation_bridge_client.js";
 import { SimulationFrame } from "./simulation_frame.js";
+import { ChangesReceiver } from "./packed_changes.js";
 
 /**
  * Thrown (as a rejection) by every in-flight or later call on an
@@ -38,6 +39,7 @@ export class AsyncSimulationBridgeClient {
     // Keep only calls that can still be stranded by worker termination.
     private readonly pending = new Set<(error: Error) => void>();
     private closed = false;
+    private readonly changes = new ChangesReceiver();
 
     constructor(
         private host: AsyncSimulationBridgeHostApi,
@@ -70,7 +72,7 @@ export class AsyncSimulationBridgeClient {
     }
 
     async snapshot(): Promise<SimulationFrame> {
-        return await this.guard(() => this.host.snapshot());
+        return this.changes.receive(await this.guard(() => this.host.snapshot()));
     }
 
     /**
@@ -96,7 +98,7 @@ export class AsyncSimulationBridgeClient {
             const result = await this.guard(() => combinedHost.stepAndSnapshot!(count));
             return {
                 hostMs: typeof result.hostMs === 'number' ? result.hostMs : undefined,
-                frame: result.frame,
+                frame: this.changes.receive(result.frame),
                 ...(result.leadMs !== undefined ? { leadMs: result.leadMs } : {}),
             };
         }

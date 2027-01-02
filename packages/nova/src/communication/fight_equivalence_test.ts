@@ -17,6 +17,8 @@ import { deriveEntityComponents, GovtComponent } from '../nova_plugin/core/index
 import { makeSystem } from '../nova_plugin/make_system.js';
 import { makeNpc } from '../nova_plugin/npc/index.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
+import { applySimulationFrame } from './apply_simulation_frame.js';
+import { ChangesPacker, ChangesReceiver } from './packed_changes.js';
 import { DeltaFrameEncoder, EntityDelta, EntityFrame } from './simulation_frame.js';
 import { makeSyntheticGameData } from './simulation_test_fixture.js';
 
@@ -238,6 +240,33 @@ async function makeFight(brawlers = 24) {
 }
 
 describe('perf fast paths on a fight', () => {
+    it('shows the same from a frame\'s packed changes as from the changes', async () => {
+        const { world, step } = await makeFight();
+        const serializer = world.resources.get(SerializerResource)!;
+        const encoder = new DeltaFrameEncoder();
+        const packer = new ChangesPacker(), receiver = new ChangesReceiver();
+        const plain = new World('plain'), packed = new World('packed');
+        const shown = (display: World) => [...display.entities].map(([uuid, entity]) =>
+            [uuid, entity.name, [...entity.components].flatMap(([component, data]) =>
+                serializer.hasComponent(component)
+                    ? [[component.name, serializer.encodeComponent(component, data)]] : [])]);
+        let numbers = 0, others = 0;
+        for (let i = 0; i < 180; i++) {
+            step();
+            const frame = { ...encoder.encode(world, serializer), events: [] };
+            const arrived = receiver.receive(structuredClone(packer.pack(frame)));
+            numbers += arrived.packedChanges?.numbers.length ?? 0;
+            others += arrived.packedChanges?.others.length ?? 0;
+            applySimulationFrame(structuredClone(frame), serializer, plain);
+            applySimulationFrame(arrived, serializer, packed);
+            if (i % 20 === 19) {
+                expect(JSON.stringify(shown(packed))).toBe(JSON.stringify(shown(plain)));
+            }
+        }
+        expect(plain.entities.size).toBeGreaterThan(24);
+        expect(numbers).toBeGreaterThan(others * 10);
+    }, 60_000);
+
     it('DeltaFrameEncoder leaves the receiver in the same state as the reference encoder', async () => {
         const { world, step } = await makeFight();
         const serializer = world.resources.get(SerializerResource)!;

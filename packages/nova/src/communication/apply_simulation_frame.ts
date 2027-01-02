@@ -13,9 +13,13 @@ import type { FrameBudget } from "../client/frame_slice.js";
 import { SimulationTimeResource } from "../display/simulation_time.js";
 import {
     GAME_DATA_REF_COMPONENTS, GameDataRefs, GameDataTable, quickStat, stageGameDataRefs,
-    stat,
+    Stat, stat,
 } from "../nova_plugin/core/index.js";
 import { quickWeaponsState, WeaponsState } from "../nova_plugin/ship/index.js";
+import {
+    OTHER, PackedChanges, STAT, TARGET_SPEED, TELEPORT_COUNT, TURN_BACK, TURN_TO,
+    TURN_TO_ANGLE, TURN_TO_NULL, TURN_TO_STRING,
+} from "./packed_changes.js";
 import {
     PackedProjectilesPacket, ProjectileRenderStore, ProjectileRenderStoreResource,
 } from "./packed_render_frame.js";
@@ -85,6 +89,57 @@ function applyMovementStateInPlace(existing: MovementState, next: MovementState)
     }
 }
 
+/** Puts the movement state on the entity: into the object that it has, if it
+ * has one. */
+function applyMovement(displayEntity: Entity, x: number, y: number,
+    vx: number, vy: number, angle: number, turning: number, turnBack: boolean,
+    accelerating: number, turnTo: Angle | string | null | undefined,
+    targetSpeed: number | undefined, teleportCount: number | undefined): void {
+    const existing = displayEntity.components.get(MovementStateComponent);
+    if (existing) {
+        existing.position = new Position(x, y);
+        existing.velocity = new Vector(vx, vy);
+        existing.rotation = new Angle(angle);
+        existing.turning = turning;
+        existing.turnBack = turnBack;
+        existing.accelerating = accelerating;
+        if (turnTo !== undefined) {
+            existing.turnTo = turnTo;
+        } else if ('turnTo' in existing) {
+            delete existing.turnTo;
+        }
+        if (targetSpeed !== undefined) {
+            existing.targetSpeed = targetSpeed;
+        } else if ('targetSpeed' in existing) {
+            delete existing.targetSpeed;
+        }
+        if (teleportCount !== undefined) {
+            existing.teleportCount = teleportCount;
+        } else if ('teleportCount' in existing) {
+            delete existing.teleportCount;
+        }
+        return;
+    }
+    const state: MovementState = {
+        position: new Position(x, y),
+        velocity: new Vector(vx, vy),
+        rotation: new Angle(angle),
+        turning,
+        turnBack,
+        accelerating,
+    };
+    if (turnTo !== undefined) {
+        state.turnTo = turnTo;
+    }
+    if (targetSpeed !== undefined) {
+        state.targetSpeed = targetSpeed;
+    }
+    if (teleportCount !== undefined) {
+        state.teleportCount = teleportCount;
+    }
+    displayEntity.components.set(MovementStateComponent, state);
+}
+
 /**
  * Fast-path decoder for the standard MovementState wire shape: avoids io-ts
  * `t.intersection`/`t.union` allocations on every moving entity every frame,
@@ -130,49 +185,9 @@ function tryApplyMovementStateFast(displayEntity: Entity, encoded: unknown): boo
     if (rawTeleportCount !== undefined && typeof rawTeleportCount !== 'number') {
         return false;
     }
-    const existing = displayEntity.components.get(MovementStateComponent);
-    if (existing) {
-        existing.position = new Position(pos.x, pos.y);
-        existing.velocity = new Vector(vel.x, vel.y);
-        existing.rotation = new Angle(rot.angle);
-        existing.turning = raw.turning;
-        existing.turnBack = raw.turnBack;
-        existing.accelerating = raw.accelerating;
-        if (turnTo !== undefined) {
-            existing.turnTo = turnTo;
-        } else if ('turnTo' in existing) {
-            delete existing.turnTo;
-        }
-        if (rawTargetSpeed !== undefined) {
-            existing.targetSpeed = rawTargetSpeed;
-        } else if ('targetSpeed' in existing) {
-            delete existing.targetSpeed;
-        }
-        if (rawTeleportCount !== undefined) {
-            existing.teleportCount = rawTeleportCount;
-        } else if ('teleportCount' in existing) {
-            delete existing.teleportCount;
-        }
-    } else {
-        const state: MovementState = {
-            position: new Position(pos.x, pos.y),
-            velocity: new Vector(vel.x, vel.y),
-            rotation: new Angle(rot.angle),
-            turning: raw.turning,
-            turnBack: raw.turnBack,
-            accelerating: raw.accelerating,
-        };
-        if (turnTo !== undefined) {
-            state.turnTo = turnTo;
-        }
-        if (rawTargetSpeed !== undefined) {
-            state.targetSpeed = rawTargetSpeed;
-        }
-        if (rawTeleportCount !== undefined) {
-            state.teleportCount = rawTeleportCount;
-        }
-        displayEntity.components.set(MovementStateComponent, state);
-    }
+    applyMovement(displayEntity, pos.x, pos.y, vel.x, vel.y, rot.angle,
+        raw.turning, raw.turnBack, raw.accelerating, turnTo, rawTargetSpeed,
+        rawTeleportCount);
     return true;
 }
 
@@ -355,6 +370,90 @@ function applyEntityDelta(uuid: string, delta: EntityDelta, serializer: Serializ
     }
 }
 
+/** What applyEntityDelta does for each of `changed`, from its packed form
+ * (packed_changes.ts). */
+function applyPackedChanges({ numbers, others, strings }: PackedChanges,
+    serializer: Serializer, displayWorld: World): void {
+    const standardMovement = hasStandardMovement(serializer);
+    let at = 0, other = 0;
+    while (at < numbers.length) {
+        const uuid = strings[numbers[at++]!]!;
+        const displayEntity = changedEntity(uuid, displayWorld);
+        // (One that is not there is walked through all the same.)
+        const synced = displayEntity && syncedComponentsOf(uuid);
+        if (numbers[at++] === 1) {
+            const name = strings[numbers[at++]!]!;
+            if (displayEntity) {
+                displayEntity.name = name;
+            }
+        }
+        const changed = numbers[at++]!, removed = numbers[at++]!;
+        for (let i = 0; i < changed; i++) {
+            const kind = numbers[at++];
+            if (kind === OTHER) {
+                const [name, encoded] = others[other++]!;
+                if (synced) {
+                    applyChangedComponent(uuid, displayEntity, synced, name, encoded, serializer);
+                }
+            } else if (kind === STAT) {
+                const name = strings[numbers[at]!]!;
+                const component = serializer.componentsByName.get(name);
+                if (synced) {
+                    const value = {
+                        current: numbers[at + 1]!, recharge: numbers[at + 2]!,
+                        max: numbers[at + 3]!, min: numbers[at + 4]!,
+                    };
+                    if (component && serializer.componentTypes.get(component) === stat) {
+                        displayEntity.components.set(component, new Stat(value));
+                        synced.add(component);
+                    } else {
+                        applyChangedComponent(uuid, displayEntity, synced, name, value, serializer);
+                    }
+                }
+                at += 5;
+            } else {
+                const flags = numbers[at]!, from = at + 1;
+                at += 8;
+                let turnTo: Angle | string | null | undefined;
+                switch (flags & TURN_TO) {
+                    case TURN_TO_NULL: turnTo = null; break;
+                    case TURN_TO_STRING: turnTo = strings[numbers[at++]!]!; break;
+                    case TURN_TO_ANGLE: turnTo = new Angle(numbers[at++]!); break;
+                }
+                const targetSpeed = flags & TARGET_SPEED ? numbers[at++] : undefined;
+                const teleportCount = flags & TELEPORT_COUNT ? numbers[at++] : undefined;
+                if (!synced) {
+                    continue;
+                }
+                const x = numbers[from]!, y = numbers[from + 1]!,
+                    vx = numbers[from + 2]!, vy = numbers[from + 3]!,
+                    angle = numbers[from + 4]!, turning = numbers[from + 5]!,
+                    accelerating = numbers[from + 6]!, turnBack = (flags & TURN_BACK) !== 0;
+                if (standardMovement) {
+                    applyMovement(displayEntity, x, y, vx, vy, angle, turning,
+                        turnBack, accelerating, turnTo, targetSpeed, teleportCount);
+                    synced.add(movementComp);
+                    movementSyncedSinceStep.add(uuid);
+                } else {
+                    applyChangedComponent(uuid, displayEntity, synced, 'MovementState', {
+                        position: { x, y }, velocity: { x: vx, y: vy }, rotation: { angle },
+                        turning, turnBack, accelerating,
+                        ...(turnTo !== undefined ? { turnTo } : {}),
+                        ...(targetSpeed !== undefined ? { targetSpeed } : {}),
+                        ...(teleportCount !== undefined ? { teleportCount } : {}),
+                    }, serializer);
+                }
+            }
+        }
+        for (let i = 0; i < removed; i++) {
+            const name = strings[numbers[at++]!]!;
+            if (synced) {
+                removeComponent(displayEntity, synced, name, serializer);
+            }
+        }
+    }
+}
+
 const ANIMATION_OWNER_TABLES: Record<string, GameDataTable> = {
     ship: 'Ship',
     planet: 'Planet',
@@ -427,6 +526,9 @@ export function stageSimulationFrameGameData(gameData: SimulationGameDataInterfa
     for (let i = 0; i < frame.changed.length; i++) {
         refs = collectUncachedRefs(gameData, frame.changed[i]![1].changed, refs);
     }
+    if (frame.packedChanges) {
+        refs = collectUncachedRefs(gameData, frame.packedChanges.others, refs);
+    }
     if (frame.packedProjectiles) {
         const weaponCache = gameData.data?.Weapon;
         if (weaponCache) {
@@ -474,6 +576,9 @@ export function applySimulationFrame(frame: SimulationFrame,
     }
     for (const [uuid, delta] of frame.changed) {
         applyEntityDelta(uuid, delta, serializer, displayWorld);
+    }
+    if (frame.packedChanges) {
+        applyPackedChanges(frame.packedChanges, serializer, displayWorld);
     }
     // The frame's events are emitted BEFORE its removals are applied:
     // the simulation emitted them during the tick, while the entities
@@ -549,6 +654,10 @@ export async function applySimulationFrameSliced(
         if (++processed % CHECK_EVERY === 0) {
             await budget.yieldIfOver();
         }
+    }
+    if (frame.packedChanges) {
+        // (A first snapshot has everything in `added`.)
+        applyPackedChanges(frame.packedChanges, serializer, displayWorld);
     }
     for (const uuid of frame.removed) {
         syncedComponents.delete(uuid);
