@@ -693,7 +693,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     private oldConnectionHeld = { ms: 0, tick: -Infinity };
     /** What the player holds down, as the page has told this host: the keys
      * and the joystick. For a ship that is put back (tellHeldControls). */
-    private readonly held = new Set<ControlAction>();
+    private readonly held = new Map<ControlAction, 'start' | 'repeat'>();
     private heldStick?: AnalogControlState;
     /** The player's ship that was put back, and has not been told these yet. */
     private owedControls?: string;
@@ -3113,10 +3113,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         const controls: SimulationInput[] = [{
             kind: 'control', events: LASTING_ACTIONS
                 .filter(action => !flown || !AUTOPILOT_CANCEL_ACTIONS.has(action))
-                .map(action => ({
-                    // (A held key is no fresh press.)
-                    action, state: this.held.has(action) ? 'repeat' : false,
-                })),
+                // (As the page told it: a jump key that was pressed after the
+                // arrival is not one that was held through it.)
+                .map(action => ({ action, state: this.held.get(action) ?? false })),
         }];
         if (this.heldStick && !flown) {
             controls.push({ kind: 'analogControl', ...this.heldStick });
@@ -3329,7 +3328,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             if (state === false) {
                 this.held.delete(action);
             } else {
-                this.held.add(action);
+                this.held.set(action, state);
             }
         }
         this.schedule({ kind: 'control', events });
@@ -3627,6 +3626,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         }
         this.takenOut.delete(uuid);
         this.renamed.delete(uuid);
+        if (this.owedControls === uuid) {
+            // The one that was put back was gone before it was told.
+            this.owedControls = undefined;
+        }
         this.schedule({ kind: 'addEntity', uuid, entity });
     }
 

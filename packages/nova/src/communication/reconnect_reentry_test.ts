@@ -26,7 +26,9 @@ import { resetWarnThrottle } from '../common/log_throttle.js';
 import { connectUrlWithVersion } from '../common/version_handshake.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
 import { ControlAction, ControlEvent, GovtComponent } from '../nova_plugin/core/index.js';
-import { StellarBribesComponent } from '../nova_plugin/travel/index.js';
+import {
+    HyperspaceArrivalComponent, JumpComponent, StellarBribesComponent,
+} from '../nova_plugin/travel/index.js';
 import {
     CarriedClockComponent, prepareCarriedEntitiesForFreshWorld,
 } from '../nova_plugin/pilot/index.js';
@@ -2988,6 +2990,14 @@ describe('a socket reconnect mid-game (#354)', () => {
                 await step(300);
             };
 
+            /** Until a's ship is on its way in, and has not been told yet. */
+            const putBack = async (a: Peer) => {
+                for (let i = 0; i < 2000 && a.host['owedControls'] === undefined; i++) {
+                    a.host.step(); relay.advanceTicks(1); await sleep(1);
+                }
+                expect(a.host['owedControls']).toBe(a.shipUuid);
+            };
+
             it('lets go of what is let go while the room is asked for', async () => {
                 const a = await begin();
                 await lose(a);
@@ -3076,6 +3086,72 @@ describe('a socket reconnect mid-game (#354)', () => {
                 await until(() => !resyncing(a), 'the room');
                 await step(30);
                 expect(flown()).toEqual([true, true]);
+            }, SPEC_MS);
+
+            for (const pressed of [false, true]) {
+                it('inside the no-jump zone, ' + (pressed
+                    ? 'starts no jump for a jump key pressed after the arrival'
+                    : 'starts the jump of a jump key held through the arrival'), async () => {
+                    const a = await begin();
+                    press(a, false, ...all);
+                    a.client.setPlayerJumpRoute([SYNTHETIC.systems.kestrel]);
+                    await step(60);
+                    a.world.entities.get(a.shipUuid)!.components
+                        .set(HyperspaceArrivalComponent, { at: 0 });
+                    await lose(a);
+                    a.client.controlEvents([{ action: 'hyperjump', state: pressed ? 'start' : 'repeat' }]);
+                    await until(() => !resyncing(a), 'the room');
+                    const jumps = new Set<boolean>();
+                    for (let i = 0; i < 60; i++) {
+                        await step(1);
+                        const ship = archive.archiveWorld!.entities.get(a.shipUuid);
+                        if (ship) { jumps.add(ship.components.has(JumpComponent)); }
+                    }
+                    expect(jumps.has(true)).toBe(!pressed);
+                }, SPEC_MS);
+            }
+
+            it('tells the ship once, when the line goes again on its way back', async () => {
+                const a = await begin();
+                await lose(a);
+                await putBack(a);
+                await lose(a);
+                press(a, false, 'turnLeft');
+                await back(a);
+                expect(marks(a)).toEqual([{ ...busy, turning: 0 }, { ...busy, turning: 0 }]);
+                expect(a.host['owedControls']).toBeUndefined();
+            }, SPEC_MS);
+
+            it('tells a later ship of that name nothing', async () => {
+                const a = await begin();
+                await lose(a);
+                await putBack(a);
+                a.client.removeEntity(a.shipUuid);
+                await a.client.addEntity(a.shipUuid, await makePlayerShip(a.world,
+                    a.communicator.uuid!, 0, SYNTHETIC.ships.skiff));
+                expect(a.host['owedControls']).toBeUndefined();
+            }, SPEC_MS);
+
+            it('keeps step with a player whose game does not do this', async () => {
+                const a = await begin();
+                const old = peers.find(({ name }) => name === 'b')!;
+                const host = old.host as unknown as {
+                    tellHeldControls(): void, withFireHeld(ship: EncodedEntity): EncodedEntity };
+                host.tellHeldControls = () => { };
+                host.withFireHeld = ship => ship;
+                press(old, 'start', ...all);
+                await step(60);
+                for (const peer of [a, old]) {
+                    goOffline(peer, { halfOpen: false });
+                    await reconnect(peer);
+                    peer.host.step();
+                    await until(() => !resyncing(peer), 'the room');
+                    const from = relay.tick;
+                    await step(600);
+                    await archive.update();
+                    for (const each of [a, old]) { expectInLockstep(each, from + 120); }
+                    expect(marks(a)).toEqual([busy, busy]);
+                }
             }, SPEC_MS);
         });
 
