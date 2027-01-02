@@ -11,7 +11,7 @@ import {
     buildDataContents, DataFileDigester, digestFileBytes, PlannedDataFile, planDataFiles,
     ResourceDigest, sha256Hex, summarizeDataContents,
 } from 'novaparse/data_fingerprint';
-import { modelNumber } from 'novaparse/plugin_models';
+import { MODEL_RESOURCE, modelNumber } from 'novaparse/plugin_models';
 import type { PluginResources } from 'novaparse/data_manifest';
 import type { NovaSubPaths } from 'novaparse/id_space_handler';
 import type { DataFingerprintJson } from '../../common/game_data_routes.js';
@@ -132,13 +132,15 @@ export async function listScenario(name: string, layout: FolderLayout):
     };
 }
 
-/** See {@link MountedFolder.cacheKey}. */
-async function cacheKeyOf(fingerprint: string, entries: readonly BlobDataEntry[]):
-    Promise<string> {
+/** See {@link MountedFolder.cacheKey}. `packed`: the models inside resource
+ * files. */
+async function cacheKeyOf(fingerprint: string, entries: readonly BlobDataEntry[],
+    packed: readonly string[]): Promise<string> {
     const models = entries
         .filter(({ path }) => modelNumber(path.split('/').pop()!) !== undefined)
         .map(({ path, data, lastModified }) => hashKey(path,
             data instanceof Blob ? data.size : data.byteLength, lastModified ?? 0))
+        .concat(packed)
         .sort();
     return models.length === 0 ? fingerprint : `${fingerprint}-${(await sha256Hex(
         new TextEncoder().encode(JSON.stringify(models)))).slice(0, 16)}`;
@@ -201,6 +203,7 @@ export async function fingerprintScenario(listed: ListedScenario): Promise<Mount
     };
     startReads();
 
+    const packedModels: string[] = [];
     const digester: DataFileDigester = async file => {
         if (isMacForkFile(file, sizes)) {
             return undefined;
@@ -215,6 +218,11 @@ export async function fingerprintScenario(listed: ListedScenario): Promise<Mount
             : await pending.get(file.path);
         if (!digests) {
             unreadable.add(file.relativePath);
+        }
+        for (const model of digests ?? []) {
+            if (model[0] === MODEL_RESOURCE) {
+                packedModels.push(JSON.stringify([file.relativePath, model]));
+            }
         }
         return digests;
     };
@@ -235,7 +243,7 @@ export async function fingerprintScenario(listed: ListedScenario): Promise<Mount
                 types: p.types.map(t => ({ ...t })),
             })),
         },
-        cacheKey: await cacheKeyOf(fingerprint, entries),
+        cacheKey: await cacheKeyOf(fingerprint, entries, packedModels),
         contents: new Map(contents.map(c => [c.prefix, c.resources])),
         notes: layout.notes,
         unsupported: plan.filter(f => isMacForkFile(f, sizes)).map(f => f.relativePath),

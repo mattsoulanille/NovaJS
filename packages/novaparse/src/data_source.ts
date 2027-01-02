@@ -45,6 +45,8 @@ export interface NovaDataSource {
     readdir(p: string): Promise<string[]>;
     /** The bytes of one fork of file `p`. */
     readFile(p: string, fork: Fork): Promise<ArrayBuffer>;
+    /** `length` bytes of a fork, from `offset` on, without reading the rest. */
+    readRange(p: string, fork: Fork, offset: number, length: number): Promise<ArrayBuffer>;
 }
 
 /**
@@ -142,6 +144,17 @@ export class BlobDataSource implements NovaDataSource {
     }
 
     async readFile(p: string, fork: Fork): Promise<ArrayBuffer> {
+        return toArrayBuffer(this.dataOf(p, fork));
+    }
+
+    async readRange(p: string, fork: Fork, offset: number,
+        length: number): Promise<ArrayBuffer> {
+        const part = await toArrayBuffer(
+            this.dataOf(p, fork).slice(offset, offset + length));
+        return whole(part, p, length);
+    }
+
+    private dataOf(p: string, fork: Fork) {
         const entry = this.files.get(BlobDataSource.key(p));
         if (!entry) {
             throw new Error(`ENOENT: no such file in ${this.description}: ${p}`);
@@ -149,7 +162,7 @@ export class BlobDataSource implements NovaDataSource {
         if (fork === "resource") {
             throw new ResourceForkUnavailableError(p, byteSize(entry.data));
         }
-        return toArrayBuffer(entry.data);
+        return entry.data;
     }
 
     /** The map key for a path: normalized, no leading "./" or "/", no trailing "/". */
@@ -165,6 +178,19 @@ export class BlobDataSource implements NovaDataSource {
 function parentOf(p: string): string {
     const slash = p.lastIndexOf("/");
     return slash === -1 ? "" : p.slice(0, slash);
+}
+
+/** Refuses a part of a file that has been cut short since it was listed. */
+function whole(part: ArrayBuffer, p: string, length: number): ArrayBuffer {
+    if (part.byteLength !== length) {
+        throw new Error(`${p} is shorter than it was when it was loaded`);
+    }
+    return part;
+}
+
+/** Where the filesystem keeps a fork (macOS for a resource fork). */
+function forkPath(p: string, fork: Fork): string {
+    return fork === "resource" ? normalizePath(joinPath(p, "..namedfork/rsrc")) : p;
 }
 
 function byteSize(data: Blob | ArrayBuffer | Uint8Array): number {
@@ -218,13 +244,31 @@ export class NodeDataSource implements NovaDataSource {
 
     async readFile(p: string, fork: Fork): Promise<ArrayBuffer> {
         const fs = await import("fs");
-        const filePath = fork === "resource"
-            ? normalizePath(joinPath(p, "..namedfork/rsrc"))
-            : p;
-        const data = await fs.promises.readFile(filePath);
+        const data = await fs.promises.readFile(forkPath(p, fork));
         return data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
             ? data.buffer as ArrayBuffer
             : data.buffer.slice(data.byteOffset,
                 data.byteOffset + data.byteLength) as ArrayBuffer;
+    }
+
+    async readRange(p: string, fork: Fork, offset: number,
+        length: number): Promise<ArrayBuffer> {
+        const fs = await import("fs");
+        const file = await fs.promises.open(forkPath(p, fork));
+        try {
+            const part = new Uint8Array(length);
+            let have = 0;
+            while (have < length) {
+                const { bytesRead } = await file.read(part, have, length - have,
+                    offset + have);
+                if (bytesRead === 0) {
+                    break;
+                }
+                have += bytesRead;
+            }
+            return whole(part.buffer.slice(0, have), p, length);
+        } finally {
+            await file.close();
+        }
     }
 }

@@ -1,4 +1,4 @@
-import { isRez, parseResourceFork, ResourceMap } from "resource_fork/parse";
+import { isRez, parseResourceFork, Resource, ResourceMap } from "resource_fork/parse";
 import { NovaResources, NovaResourceType } from "./resource_parsers/resource_holder_base.js";
 import { BoomResource } from "./resource_parsers/boom_resource.js";
 import { CharResource } from "./resource_parsers/char_resource.js";
@@ -34,6 +34,7 @@ import { WeapResource } from "./resource_parsers/weap_resource.js";
 import { SndResource } from "./resource_parsers/snd_resource.js";
 import { $enum } from "ts-enum-util";
 import { Fork, NodeDataSource, NovaDataSource } from "./data_source.js";
+import { MODEL_RESOURCE, ModelPlace } from "./plugin_models.js";
 import { extnamePath } from "./posix_path.js";
 
 
@@ -70,18 +71,34 @@ import { extnamePath } from "./posix_path.js";
 //
 // `source` is where the bytes come from (data_source.ts): the filesystem
 // by default, or a browser's picked folder, which has data forks only.
+//
+// `addModel` is told where the file holds a 3D model (plugin_models.ts). The
+// models themselves are not kept: they can be most of a large file.
 async function readNovaFile(filePath: string, localIDSpace: NovaResources,
-    source: NovaDataSource = defaultNodeSource): Promise<number> {
-    const rf = await readFileResources(source, filePath);
+    source: NovaDataSource = defaultNodeSource,
+    addModel?: (number: number, place: ModelPlace) => void): Promise<number> {
+    const { fork, resources: rf } = await readFork(source, filePath);
 
     let resourceCount = 0;
+    const models = Object.values(rf[MODEL_RESOURCE] ?? {});
+    for (const { id, data } of models) {
+        if (!data) {
+            // Costs only the model, as any other malformed resource does.
+            console.error(`NovaParse: SKIPPED malformed ${MODEL_RESOURCE} id ${id}`
+                + ` in ${filePath}: the file holds no data for it`);
+            continue;
+        }
+        addModel?.(id, { fork, offset: data.byteOffset, length: data.byteLength });
+        resourceCount++;
+    }
     for (const resourceType of $enum(NovaResourceType).values()) {
         const parser = getParser(<NovaResourceType>resourceType);
 
         for (const id in rf[resourceType]) {
             let resource: BaseResource;
             try {
-                resource = new parser(rf[resourceType][id], localIDSpace);
+                const read = rf[resourceType][id];
+                resource = new parser(models.length ? apart(read) : read, localIDSpace);
             } catch (e) {
                 console.error("NovaParse: SKIPPED malformed " + resourceType
                     + " id " + id + " in " + filePath + ": "
@@ -93,6 +110,12 @@ async function readNovaFile(filePath: string, localIDSpace: NovaResources,
         }
     }
     return resourceCount;
+}
+
+/** A resource with its own copy of its bytes, which does not keep the file's. */
+function apart({ type, id, name, data }: Resource): Resource {
+    return new Resource(type, id, name, data && new DataView(data.buffer.slice(
+        data.byteOffset, data.byteOffset + data.byteLength)));
 }
 
 // Files whose resources live in the DATA fork: the Nova Data files and
@@ -160,8 +183,18 @@ export function looksLikeResourceFile(bytes: ArrayBuffer): boolean {
  */
 export async function readFileResources(source: NovaDataSource,
     filePath: string): Promise<ResourceMap> {
+    return (await readFork(source, filePath)).resources;
+}
+
+/** readFileResources, and which fork they were in. A resource's `byteOffset`
+ * is its place in that fork. */
+async function readFork(source: NovaDataSource, filePath: string):
+    Promise<{ fork: Fork, resources: ResourceMap }> {
     if (forkFor(filePath) === "data") {
-        return parseResourceFork(await source.readFile(filePath, "data"));
+        return {
+            fork: "data",
+            resources: parseResourceFork(await source.readFile(filePath, "data")),
+        };
     }
     let data: ArrayBuffer | undefined;
     try {
@@ -174,12 +207,15 @@ export async function readFileResources(source: NovaDataSource,
             throw new NotAPluginError(filePath);
         }
         try {
-            return parseResourceFork(data);
+            return { fork: "data", resources: parseResourceFork(data) };
         } catch {
             throw new NotAPluginError(filePath);
         }
     }
-    return parseResourceFork(await source.readFile(filePath, "resource"));
+    return {
+        fork: "resource",
+        resources: parseResourceFork(await source.readFile(filePath, "resource")),
+    };
 }
 
 /** Which fork of `filePath` holds its resources (by extension, as above). */

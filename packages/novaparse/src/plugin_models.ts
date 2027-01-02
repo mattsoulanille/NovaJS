@@ -1,21 +1,32 @@
 /**
- * The 3D models plug-ins carry (docs/model_assets.md 2.3, 2.4):
+ * The 3D models plug-ins carry (docs/model_assets.md 2.3, 2.4), as files or
+ * as resources:
  *
  *   Plug-ins/<plug-in>/models/<number> <anything>.glb
+ *   a glTF resource of that number in one of the plug-in's files
  *
  * A model stands in for a sprite sheet, and has its id. The number is
  * resolved as the plug-in's own rlëDs are: the stock sheet if there is one
  * of that number, else the plug-in's own.
  *
- * Models are not Nova resources, and change nothing the simulation reads:
- * they are left out of the data fingerprint.
+ * Models change nothing the simulation reads, so they are left out of the
+ * data fingerprint (buildDataContents).
  */
 import { ModelData, ModelFileData, modelDataOf } from "novadatainterface/model_data";
 import { checkModel, glbJson } from "novadatainterface/model_tags";
 import { NovaIDNotFoundError } from "novadatainterface/nova_id_not_found_error";
 import { sha256Hex } from "./data_fingerprint.js";
-import type { NovaDataSource } from "./data_source.js";
-import type { NovaResources } from "./resource_parsers/resource_holder_base.js";
+import type { Fork, NovaDataSource } from "./data_source.js";
+import { MODEL_RESOURCE, NovaResources } from "./resource_parsers/resource_holder_base.js";
+
+export { MODEL_RESOURCE };
+
+/** Where a model is inside a file of resources. */
+export interface ModelPlace {
+    readonly fork: Fork;
+    readonly offset: number;
+    readonly length: number;
+}
 
 /** A plug-in's `models` folder, matched ignoring case. */
 export function isModelsFolder(name: string): boolean {
@@ -28,9 +39,11 @@ export function modelNumber(fileName: string): number | undefined {
     return match ? Number(match[1]) : undefined;
 }
 
-/** A model file, and the number its plug-in gives it. */
+/** A model, and the number its plug-in gives it. */
 export interface PluginModelFile {
     readonly path: string;
+    /** Set for a model that is a resource in the file. */
+    readonly place?: ModelPlace;
     readonly number: number;
     /** The plug-in's id namespace. */
     readonly prefix: string;
@@ -39,6 +52,10 @@ export interface PluginModelFile {
 interface Chosen {
     readonly file: PluginModelFile;
     readonly data: ModelData;
+}
+
+function nameOf({ path, place, number }: PluginModelFile): string {
+    return place ? `${MODEL_RESOURCE} ${number} in ${path}` : path;
 }
 
 /** How many hex digits of the rlëD's SHA-256 `nova_sheet_hash` has. */
@@ -58,14 +75,14 @@ export class PluginModels {
         for (const file of files) {
             const sheet = idSpaceOf(file.prefix).rlëD[file.number];
             if (!sheet) {
-                warn(`Model ${file.path} has no sprites: neither the game nor `
+                warn(`Model ${nameOf(file)} has no sprites: neither the game nor `
                     + `its plug-in has an rlëD ${file.number}`);
                 continue;
             }
             const same = this.bySheet.get(sheet.globalID) ?? [];
             const twin = same.find(other => other.prefix === file.prefix);
             if (twin) {
-                warn(`Models ${twin.path} and ${file.path} have the same number;`
+                warn(`Models ${nameOf(twin)} and ${nameOf(file)} have the same number;`
                     + " the second is used");
                 same.splice(same.indexOf(twin), 1);
             }
@@ -85,7 +102,13 @@ export class PluginModels {
 
     async file(id: string): Promise<ModelFileData> {
         const { file } = await this.choose(id);
-        return this.source.readFile(file.path, "data");
+        return this.read(file);
+    }
+
+    private read({ path, place }: PluginModelFile): Promise<ArrayBuffer> {
+        return place
+            ? this.source.readRange(path, place.fork, place.offset, place.length)
+            : this.source.readFile(path, "data");
     }
 
     private choose(id: string): Promise<Chosen> {
@@ -107,9 +130,9 @@ export class PluginModels {
         const hash = (await sha256Hex(sheet.data)).slice(0, HASH_DIGITS);
         for (const file of files) {
             const refuse = (why: string) =>
-                this.warn(`Model ${file.path} is not drawn: ${why}`);
+                this.warn(`Model ${nameOf(file)} is not drawn: ${why}`);
             try {
-                const bytes = await this.source.readFile(file.path, "data");
+                const bytes = await this.read(file);
                 const { errors, tags } = checkModel(
                     glbJson(new Uint8Array(bytes)),
                     { finished: { bytes: bytes.byteLength } });

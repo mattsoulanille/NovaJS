@@ -65,6 +65,10 @@ describe('leaving the game in the moment of an arrival (#523)', () => {
     let original: PropertyDescriptor | undefined;
     let items: Map<string, string>;
     let warn: jasmine.Spy;
+    /** The warnings of an exit. Only these: another spec file's game data, still
+     * loading in this process, warns through the same console. */
+    const ownWarnings = () => warn.calls.allArgs().map(([text]) => String(text))
+        .filter(text => text.startsWith('Leaving the game:'));
 
     beforeEach(() => {
         items = new Map();
@@ -162,7 +166,7 @@ describe('leaving the game in the moment of an arrival (#523)', () => {
         await wait;
         expect(b.saves.saveNow()).toBeTrue();
         expect(saved()).toEqual({ system: 'B', credits: 500 });
-        expect(warn).not.toHaveBeenCalled();
+        expect(ownWarnings()).toEqual([]);
     });
 
     it('an exit between two systems waits for the far side', async () => {
@@ -182,8 +186,8 @@ describe('leaving the game in the moment of an arrival (#523)', () => {
         b.depart();
         b.arrive();
         await waitForPlayerShip(b, 30);
-        expect(warn).toHaveBeenCalledOnceWith(
-            jasmine.stringMatching(/never came into B; the last save stands/));
+        expect(ownWarnings()).toEqual([
+            jasmine.stringMatching(/never came into B; the last save stands/)]);
         expect(b.saves.saveNow()).toBeFalse();
         expect(saved()).toEqual({ system: 'A', credits: 100 });
     });
@@ -202,7 +206,7 @@ describe('leaving the game in the moment of an arrival (#523)', () => {
         stranded.state.apply(releaseClaim);
         stranded.state.apply(s => strand(s, 'x'));
         await settled(stranded);
-        expect(warn).not.toHaveBeenCalled();
+        expect(ownWarnings()).toEqual([]);
     });
 
     it('stops waiting when sync is lost, or the pilot\'s game ends',
@@ -216,7 +220,7 @@ describe('leaving the game in the moment of an arrival (#523)', () => {
             dead.a.world.entities.delete(PLAYER);
             setTimeout(() => dead.saves.endGame(), 15);
             await settled(dead);
-            expect(warn).not.toHaveBeenCalled();
+            expect(ownWarnings()).toEqual([]);
         });
 });
 

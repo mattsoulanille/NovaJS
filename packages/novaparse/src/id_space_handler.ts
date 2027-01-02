@@ -567,7 +567,7 @@ class IDSpaceHandler {
         };
     }
 
-    /** The 3D models in the plug-ins' `models` folders. */
+    /** The 3D models in the plug-ins' files and `models` folders. */
     public async getPluginModels(): Promise<PluginModels> {
         const global = await this.getIDSpace();
         return new PluginModels(this.modelFiles, global,
@@ -798,6 +798,7 @@ class IDSpaceHandler {
         // addNovaPluginsDirectory: which file's copy of a shared id wins
         // must not depend on the filesystem, and the last name wins.
         const fileNames = (await readdir(this.source, dirPath)).sort(comparePluginNames);
+        const modelFolders: string[] = [];
         for (const name of fileNames) {
             const currentPath = joinPath(dirPath, name);
             // A folder inside a plug-in folder is not loaded (one level
@@ -807,7 +808,7 @@ class IDSpaceHandler {
             // (Nor does a folder inside Nova Files.)
             if (await this.source.isDirectory(currentPath).catch(() => false)) {
                 if (!fatalOnError && isModelsFolder(name)) {
-                    await this.addModels(currentPath, prefix);
+                    modelFolders.push(currentPath);
                     continue;
                 }
                 console.warn(`NovaParse: skipped the folder ${currentPath}:`
@@ -831,6 +832,11 @@ class IDSpaceHandler {
             } else {
                 await this.addPluginSafe(currentPath, prefix);
             }
+        }
+        // Last, so that a model being worked on wins over the plug-in's packed
+        // one, whatever the packed file is called.
+        for (const folder of modelFolders) {
+            await this.addModels(folder, prefix);
         }
     }
 
@@ -912,7 +918,10 @@ class IDSpaceHandler {
         }
         this.readFiles.push(filePath);
         const resourceCount = await readNovaFile(filePath,
-            this.getIDSpaceUnsafe(prefix, writerFile), this.source);
+            this.getIDSpaceUnsafe(prefix, writerFile), this.source,
+            // Only plug-ins have models, as with folders of them.
+            prefix === "nova" ? undefined : (number, place) =>
+                this.modelFiles.push({ path: filePath, place, number, prefix }));
 
         // A .plug / .ndat / .rez that parsed to zero resources almost always
         // means its resource fork is present-but-empty. On macOS the resource
