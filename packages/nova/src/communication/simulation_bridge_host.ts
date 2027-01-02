@@ -411,6 +411,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      */
     private eventsForwardedThrough = -1;
     private frameEncoder: DeltaFrameEncoder;
+    private syncReset = false;
     private rollback: RollbackSimulation<InputRecord[]>;
     /** Inputs that apply at the next stepped tick (or, for what
      * takeTickInputs holds back, a later one). */
@@ -3621,8 +3622,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // for — a tick it did not belong to.
         this.eventsForwardedThrough = this.rollback.tick;
         this.steppingTick = undefined;
-        const { added, changed, removed, packedProjectiles, complete } =
+        const { added, changed, removed, packedProjectiles } =
             this.frameEncoder.encode(this.world, this.serializer);
+        const complete = this.syncReset;
+        this.syncReset = false;
         for (const [old, uuid] of this.renamed) {
             if (this.world.entities.has(uuid)) {
                 this.renamed.delete(old);
@@ -3645,7 +3648,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             changed,
             removed,
             ...(packedProjectiles ? { packedProjectiles } : {}),
-            ...(complete ? { complete } : {}),
+            ...(complete ? { complete: true } : {}),
             time: this.world.resources.get(TimeResource),
             events,
             pacing: this.roomClock.pacing(this.rollback.tick),
@@ -3666,9 +3669,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
 
     /**
      * Forgets all previously sent state so the next snapshot resends
-     * every entity in full.
+     * every entity in full, and says so (SimulationFrame.complete).
      */
     resetSync() {
+        this.syncReset = true;
         this.frameEncoder.reset();
     }
 
