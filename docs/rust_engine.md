@@ -138,7 +138,9 @@ A small label at the top says which engine plays, on such a page only.
 in one sentence: in the game's message line, and in a notice that stays until it is
 closed. A click on the label brings it back. If it happens at the start (no
 engine in the build, no tables, the player's own files, a pilot that can't be copied, no
-room to join) the session begins on the standard engine. If it happens in the
+room to join) the session begins on the standard engine. (A room that does not let the
+page in, docs/byo_data.md, is none either: the page flies alone, on the standard
+engine, and the notice about that says both; the other one is behind the label.) If it happens in the
 middle of a flight the game goes back into its room, which takes a moment. The
 picture stands still meanwhile, and the notice says what it waits for: the server's
 state of the system, or, for as long as that is down, the connection. From

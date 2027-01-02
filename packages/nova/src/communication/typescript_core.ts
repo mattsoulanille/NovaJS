@@ -22,7 +22,7 @@ import { hashSimulationState } from "../nova_plugin/simulation_digest.js";
 import {
     loadEntityGameData, loadWeaponsGameData, loadWireSnapshotGameData,
 } from "../nova_plugin/spawn/index.js";
-import { entityStamps } from "./peer_identity.js";
+import { entityStamps, restampEntity } from "./peer_identity.js";
 import { STATE_HASH_INTERVAL } from "./rollback_protocol.js";
 import { SimulationHashes } from "./simulation_bridge_api.js";
 import {
@@ -315,6 +315,12 @@ export class TypeScriptCore implements SimulationCore {
         return [...this.world.entities].filter(([, entity]) =>
             entityStamps(entity).some(id => peerIds.has(id)))
             .map(([uuid]) => uuid);
+    }
+
+    restamp(isStale: (peerId: string) => boolean, to: string) {
+        for (const entity of this.world.entities.values()) {
+            restampEntity(entity, isStale, to);
+        }
     }
 
     encodedEntity(uuid: string) {

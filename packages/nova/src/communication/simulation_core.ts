@@ -92,6 +92,14 @@ export interface SimulationCore extends SimulationTimeline {
      */
     giveUp?(reason: string): void;
 
+    /**
+     * Gives what is stamped with an id that `isStale` names the id `to`, where
+     * it is and in no tick of its own. Only the standard core has it: in a room
+     * that would be a change which no record tells the others of, and a host
+     * without one is always on the standard core (SimulationCoreFactory).
+     */
+    restamp?(isStale: (peerId: string) => boolean, to: string): void;
+
     /** Loading and building, which touch no tick. */
     readonly staging: CoreStaging;
 

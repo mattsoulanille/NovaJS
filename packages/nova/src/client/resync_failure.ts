@@ -38,6 +38,7 @@ import { ScreenSize, screenCentre } from '../display/screen_size_plugin.js';
 import { Stage } from '../display/stage_resource.js';
 import { showDesyncNotice } from '../spaceport/desync_notice.js';
 import { liveSystem, LiveSystem, loseSync } from './client_state.js';
+import { describeReturnRefusal } from './room_keys.js';
 import type { ClientRuntime } from './runtime.js';
 
 /** What the lost-sync save did. */
@@ -75,10 +76,10 @@ export function freezeOnResyncFailure(
 /**
  * The whole reaction, steps 1-3: what the frame pump calls on the frame
  * that carries `resyncFailed`. Browser-only (the dialog is PIXI, Reload is
- * location.reload()).
+ * location.reload()). `refusal` is the frame's `resyncRefusal`.
  */
-export function onResyncFailed(runtime: ClientRuntime, live: LiveSystem):
-    void {
+export function onResyncFailed(runtime: ClientRuntime, live: LiveSystem,
+    refusal?: string): void {
     console.error('The simulation lost sync with the room and could not '
         + 'recover; freezing.');
     if (freezeOnResyncFailure(runtime, live) === undefined) {
@@ -101,5 +102,7 @@ export function onResyncFailed(runtime: ClientRuntime, live: LiveSystem):
         centre: screenCentre(screen),
         controlEvents: runtime.controlsSubject,
         reload: () => location.reload(),
+        ...(refusal !== undefined
+            ? { text: describeReturnRefusal(refusal) } : {}),
     });
 }

@@ -1145,6 +1145,16 @@ describe('with direct connections between the players', () => {
         const a = await room.enter('a', { delayMs: 40 });
         const b = await room.enter('b', { delayMs: 40 });
         await room.run(3000);
+        // (Entering takes real time, in which this clock runs on: on a busy
+        // computer a player comes in so far behind the room's that it takes
+        // ten seconds to slew back, and is rolled back the deeper until
+        // then. The page snaps to the clock instead.)
+        const offClock = () => [a, b].some(peer =>
+            Math.abs(peer.pacing?.behindTicks ?? Infinity) > 2);
+        for (let i = 0; i < 60 && offClock(); i++) {
+            await room.run(500);
+        }
+        expect(offClock()).withContext('a player is not on the clock').toBeFalse();
         const before = [a, b].map(peer => peer.host.rollbackStats());
         await room.run(20_000, tapper(room));
         const depth = [a, b].map((peer, i) => {

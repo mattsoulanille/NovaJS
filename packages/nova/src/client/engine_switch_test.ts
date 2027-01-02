@@ -20,7 +20,8 @@ const save = (credits: number) => encodeSave({
 
 describe('the switch between the engines', () => {
     let store: PilotStore, backend: MemoryBackend;
-    let labels: string[], notices: string[], lines: string[], reports: (CoreDifference | undefined)[];
+    let labels: string[], notices: string[], lines: string[], reports: (CoreDifference | undefined)[],
+        closed: boolean[];
     const world = new World();
 
     function make(kind: 'rust' | 'both' = 'rust', deps: Partial<EngineSwitchDeps> = {}) {
@@ -29,7 +30,9 @@ describe('the switch between the engines', () => {
             makeWorker: () => { throw new Error('no system is entered here'); },
             view: {
                 label: text => labels.push(text),
-                notice: (text, report) => { notices.push(text); reports.push(report); },
+                notice: (text, report, isClosed) => {
+                    notices.push(text); reports.push(report); closed.push(!!isClosed);
+                },
             },
             showLine: (_, text) => lines.push(text), arrivalLineMs: 0, ...deps,
         });
@@ -39,7 +42,7 @@ describe('the switch between the engines', () => {
     beforeEach(async () => {
         spyOn(console, 'warn');
         spyOn(console, 'info');
-        [labels, notices, lines, reports] = [[], [], [], []];
+        [labels, notices, lines, reports, closed] = [[], [], [], [], []];
         backend = new MemoryBackend();
         store = await PilotStore.open({
             local: new MemoryLocalStorage(), backend, tabId: 'switch',
@@ -210,6 +213,48 @@ describe('the switch between the engines', () => {
         engine.endSession();
         await engine.beginSession(KEY);
         expect(engine.forEntry()).toBeUndefined();
+    });
+
+    it('leaves its words to the page\'s own notice when that has something to say too', async () => {
+        for (const played of [false, true]) {
+            [notices, lines, closed] = [[], [], []];
+            const engine = make();
+            await engine.beginSession(KEY);
+            if (played) {
+                expect(engine.entered(undefined, true)).toBeUndefined();
+            }
+            const said = engine.entered('The room did not let you in', true);
+            expect(said).toBe(played
+                ? 'The Rust engine can\'t play this: the room did not let you in. '
+                    + 'You are now on the standard engine. Nothing was lost.'
+                : 'You are on the standard engine: the room did not let you in.');
+            // (The label brings it up.)
+            expect(notices).toEqual([said!]);
+            expect(closed).toEqual([true]);
+            engine.live(world);
+            await tick();
+            expect(lines).toEqual([said!]);
+            // What the frame says again.
+            engine.coreLeft({ reason: 'The room did not let you in', back: true }, world);
+            expect(notices.length).toBe(1);
+            engine.endSession();
+        }
+    });
+
+    it('leaves nothing behind of an entry that was left before the session began', async () => {
+        const engine = make();
+        const prepare = spyOn(engine.worker, 'prepare');
+        await engine.atTitle(true);
+        // (abandonEntry, and the title again.)
+        engine.endSession();
+        await engine.atTitle(true);
+        expect(prepare).toHaveBeenCalledTimes(2);
+        expect(clientStorage()).toBe(store);
+        expect((await rustCopies(store, KEY))).toEqual([]);
+        expect(store.getItem(rustMarkKey(KEY))).toBeNull();
+        expect(notices).toEqual([]);
+        await engine.beginSession(KEY);
+        expect(engine.forEntry()).toBeDefined();
     });
 
     it('tells of the way back, first that it goes and then that it is there, and stays', async () => {

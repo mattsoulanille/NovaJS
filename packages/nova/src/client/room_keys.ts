@@ -64,6 +64,36 @@ export function describeRoomDataMismatch(mine: DataDeclaration,
     ];
 }
 
+/**
+ * What the player is told when the relay itself refused the join (`reason`:
+ * rollback_relay.ts joinRefused), and the page plays on alone in the system.
+ * Of the reason only the plug-ins that differ; the rest is for the console.
+ */
+export function describeJoinRefusal(reason: string): string[] {
+    if (reason.startsWith('wire schema')) {
+        return ['The server runs a different version of the game, so you are '
+            + 'flying here alone. Reload the page to play with others.'];
+    }
+    const at = reason.indexOf('): ');
+    return [
+        'This system is being played with different game files from yours, '
+        + 'so you are flying here alone.',
+        ...(at >= 0 ? reason.slice(at + 3).split('; ') : []),
+    ];
+}
+
+/**
+ * What the lost-sync dialog says when the relay refused this page as it came
+ * BACK to a room it had been in: the server was started again with other
+ * files, or as another version (`reason`: as for describeJoinRefusal).
+ */
+export function describeReturnRefusal(reason: string): string {
+    return (reason.startsWith('wire schema')
+        ? 'The server now runs a different version of the game.'
+        : 'The server now runs different game files.')
+        + '\n\nReload the page to continue from your last save.';
+}
+
 /** At most this many plug-ins' resource lists are fetched for one notice. */
 const MAX_DETAIL_FETCHES = 8;
 

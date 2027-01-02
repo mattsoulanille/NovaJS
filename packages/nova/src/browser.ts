@@ -43,6 +43,10 @@ import { PlayerPersistence } from "./client/player_save.js";
 import { currentPilotStore } from "./client/pilot_store.js";
 import { installBrowserPilotStore } from "./client/pilot_store_browser.js";
 import { ClientRuntime } from "./client/runtime.js";
+import { watchTransitWait } from "./client/server_wait.js";
+import {
+    SERVER_WAIT_FRAME, SERVER_WAIT_PICTS, showServerWait,
+} from "./client/server_wait_notice.js";
 import { SessionTransitions } from "./client/session_transitions.js";
 import { makeSimulationWorker } from "./client/system_entry.js";
 import { installVersionCheck } from "./client/version_reload.js";
@@ -204,6 +208,11 @@ app.stage.addChild(titleUiLayer);
  * own layers are driven by ResizeEvent instead.
  */
 const displayScaleListeners = new Set<() => void>();
+/** Registers one; returns the unregister. */
+const onDisplayScale = (listener: () => void) => {
+    displayScaleListeners.add(listener);
+    return () => { displayScaleListeners.delete(listener); };
+};
 
 // ── The client state machine and its runtime ───────────────────────────
 const state = new ClientStateSlot();
@@ -500,6 +509,30 @@ state.subscribe(next => {
         next.kind === 'landed' && next.launching === undefined);
 });
 
+/** Loads pictures ahead of their use. One that fails is tried again later. */
+const loadPicts = (ids: readonly string[]) => {
+    for (const id of ids) {
+        displayAssetData.prefetchPict(id).catch(() => { });
+    }
+};
+/** Puts "Waiting for the server…" up, over whatever is on the stage. */
+const showWaitingForServer = (leave: (() => void) | undefined) => {
+    const shown = showServerWait({
+        displayAssets: displayAssetData, stage: app.stage, keys: document,
+        layout: () => ({
+            width: scaleLayout.uiWidth, height: scaleLayout.uiHeight,
+            scale: scaleLayout.uiScale,
+        }),
+        onDisplayScale,
+    }, leave);
+    // They come from the server that is being waited for. A picture that
+    // fails stays broken for the rest of the page, in every box that shows
+    // it, unless the prefetch takes it out of the cache again.
+    loadPicts(SERVER_WAIT_PICTS);
+    return shown;
+};
+watchTransitWait(state, communicator.connected, showWaitingForServer);
+
 // ── Controls ───────────────────────────────────────────────────────────
 let controls: Controls | undefined;
 
@@ -540,9 +573,13 @@ async function applyControls(): Promise<void> {
 /**
  * Enters the game with the active pilot's bindings loaded. `options` come
  * from the title (Load Anyway on the missing-content notice, #131).
+ * `fromTitle`: there is a title to go back to while the entry waits for the
+ * server. A deep link has none, and is only told what it waits for.
  */
-async function enterGame(options?: PlayerStartOptions):
+async function enterGame(options?: PlayerStartOptions, fromTitle = false):
     Promise<() => Promise<void>> {
+    // Before there is anything to wait for (showWaitingForServer).
+    loadPicts(SERVER_WAIT_FRAME);
     const controlsJson = await simulationGameData.getSettings?.('controls.json');
     if (!controlsJson) {
         throw new Error("Expected controls settings to exist");
@@ -555,6 +592,7 @@ async function enterGame(options?: PlayerStartOptions):
         controls: () => controls,
         applyScaleControl,
         globalScale: () => displaySettings.globalScale,
+        serverWait: { show: showWaitingForServer, canLeave: fromTitle },
     }, options);
 }
 
@@ -602,11 +640,8 @@ async function startPage(): Promise<void> {
         runTitle(runtime, {
             titleUiLayer,
             uiSize: () => ({ width: scaleLayout.uiWidth, height: scaleLayout.uiHeight }),
-            onDisplayScale: listener => {
-                displayScaleListeners.add(listener);
-                return () => { displayScaleListeners.delete(listener); };
-            },
-            startGame: enterGame,
+            onDisplayScale,
+            startGame: options => enterGame(options, true),
             applyControls,
             displayScale: { get: getDisplaySettings, set: setDisplaySettings },
         }).catch((e) => {

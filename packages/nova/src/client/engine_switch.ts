@@ -91,8 +91,9 @@ export async function loadEngine(fetchImpl: typeof fetch = (...args) => fetch(..
 export interface EngineView {
     /** The small label. */
     label(text: string): void;
-    /** Stays until it is clicked away, and comes back by the label. */
-    notice(text: string, report?: CoreDifference): void;
+    /** Stays until it is clicked away, and comes back by the label. `closed`:
+     * only by the label. */
+    notice(text: string, report?: CoreDifference, closed?: boolean): void;
 }
 
 export interface EngineSwitchDeps {
@@ -264,15 +265,21 @@ export class EngineSwitch {
         return unfit !== undefined;
     }
 
-    /** That worker is in its room: on Rust, or not, and why. */
-    entered(refusal: string | undefined): void {
+    /** That worker is in its room: on Rust, or not, and why. With
+     * `alongside` the page has a notice of its own to show about this entry:
+     * it takes what is said here along, which is returned, so that the player
+     * has one notice to read. */
+    entered(refusal: string | undefined, alongside = false): string | undefined {
         if (refusal === undefined) {
             this.hasPlayed = true;
-        } else if (this.hasPlayed) {
-            this.back(refusal);
-        } else {
-            this.stayOnStandard(refusal);
+            return undefined;
         }
+        if (this.hasPlayed) {
+            this.back(refusal, alongside);
+        } else {
+            this.stayOnStandard(refusal, alongside);
+        }
+        return this.notice;
     }
 
     /** The host left Rust in the middle of a system (a frame says so). */
@@ -332,16 +339,16 @@ export class EngineSwitch {
         }
     }
 
-    private back(reason: string): void {
+    private back(reason: string, closed = false): void {
         this.toStandard();
         this.leaving = undefined;
         this.say(`${why(reason)} `
-            + 'You are now on the standard engine. Nothing was lost.');
+            + 'You are now on the standard engine. Nothing was lost.', closed);
     }
 
-    private stayOnStandard(reason: string): void {
+    private stayOnStandard(reason: string, closed = false): void {
         this.toStandard();
-        this.say(`You are on the standard engine: ${within(reason)}.`);
+        this.say(`You are on the standard engine: ${within(reason)}.`, closed);
     }
 
     private toStandard(): void {
@@ -352,15 +359,15 @@ export class EngineSwitch {
         this.unmark = undefined;
     }
 
-    private say(text: string): void {
+    private say(text: string, closed = false): void {
         this.line = text;
-        this.show(text);
+        this.show(text, closed);
     }
 
-    private show(text: string): void {
+    private show(text: string, closed = false): void {
         console.info(text);
         this.notice = text;
         this.deps.view.label(STANDARD_LABEL);
-        this.deps.view.notice(text, this.report);
+        this.deps.view.notice(text, this.report, closed);
     }
 }

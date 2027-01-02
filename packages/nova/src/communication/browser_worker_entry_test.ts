@@ -11,7 +11,7 @@ import type { CoreDifference } from '../rust_engine/comparing_core.js';
 import { setupRoutes } from '../server/setup_routes.js';
 import { DID_NOT_AGREE } from './convictions.js';
 import type { EngineRequest } from './engine_cores.js';
-import { wrapRollbackMessage } from './rollback_protocol.js';
+import { unwrapRollbackMessage, wrapRollbackMessage } from './rollback_protocol.js';
 import { RollbackRelay } from './rollback_relay.js';
 import type { BrowserSimulationBridgeWorkerApi, KeptSimulationWorkerApi } from './simulation_bridge_browser_worker.js';
 import { getSyntheticGameData } from './simulation_test_fixture.js';
@@ -159,6 +159,40 @@ describe('the worker that a page gives an engine', () => {
                 const { convictions } = JSON.parse(seen[1]!.differences[0]!.report) as { convictions: { systemId: string, tick: number }[] };
                 expect(convictions.map(({ systemId, tick }) => [systemId, tick])).toEqual([[thessaly, 60], [kestrel, 60]]);
             }
+        }, 60_000);
+    }
+
+    for (const kind of ['rust', 'both'] as const) {
+        it(`says both when the room does not let the page in, on ${kind}, and plays alone`, async () => {
+            spyOn(console, 'error');
+            spyOn(console, 'warn');
+            const files = (fingerprint: string) => ({ fingerprint: fingerprint.repeat(32), plugins: [] });
+            const comm = new MockCommunicator('server'), asked: string[] = [];
+            comm.peers.current.next(new Set(['server', 'me']));
+            const relay = new RollbackRelay(comm, { autoClock: false, roomSeed: 7, data: files('a') });
+            comm.sendMessage = message => { void entry.receiveRoomMessage('server', message); };
+            const roomState = { uuid: 'me', peers: new Set(['server', 'me']), connected: true, servers: new Set(['server']) };
+            const { joinRefusal, engineRefusal } = await entry.init({ systemId: SYNTHETIC.systems.thessaly,
+                engine: { kind, ...await builtEngineForPage(await getSyntheticGameData()) }, dataDeclaration: files('b'), roomState },
+            Comlink.proxy((message: unknown) => {
+                asked.push(unwrapRollbackMessage(message)!.kind);
+                comm.messages.next({ source: 'me', message: message as never });
+            }), Comlink.proxy(() => { }), Comlink.proxy(() => { }));
+            expect(joinRefusal).toMatch(/data/);
+            expect(engineRefusal).toBe('The room did not let you in');
+            expect(asked).toEqual(['joinRequest']);
+            // Its line drops, and the next one brings the server and another id.
+            await entry.updateRoomState({ ...roomState, connected: false });
+            await entry.updateRoomState({ ...roomState, uuid: 'me again' });
+            for (let i = 0; i < 300; i++) {
+                await entry.stepAndSnapshot(1);
+            }
+            const { tick, resyncFailed, rollbackEvents } = await entry.status();
+            expect(tick).toBe(300);
+            expect(resyncFailed).toBeUndefined();
+            expect(rollbackEvents).toEqual({ identityChanged: 1 });
+            expect(asked).toEqual(['joinRequest']);
+            relay.close();
         }, 60_000);
     }
 

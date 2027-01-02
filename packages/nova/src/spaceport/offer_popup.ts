@@ -176,6 +176,12 @@ export interface PopupOptions {
      * so the key that means "get me out of here" is safe to honour.
      */
     departAccepts?: boolean;
+    /**
+     * The frame and the text alone: no button, no keys, and clicks go to
+     * what is underneath. It stays up until it is withdrawn
+     * (client/server_wait_notice.ts).
+     */
+    textOnly?: boolean;
 }
 
 /**
@@ -406,12 +412,14 @@ export class OfferPopup {
         this.departAccepts = Boolean(options.departAccepts);
 
         // Modal for the pointer as well as the keyboard (see `shield`).
-        this.container.addChild(this.shield);
+        if (!options.textOnly) {
+            this.container.addChild(this.shield);
+        }
         if (options.pict) {
             this.buildWithPict(text, buttons, options.pict);
         } else {
             this.buildTiled(text, buttons, options.style ?? 'offer',
-                options.description);
+                options.description, options.textOnly);
         }
 
         this.container.visible = true;
@@ -671,7 +679,8 @@ export class OfferPopup {
      * data set's own `description` dialog, that dialog's fixed size and
      * places instead. */
     private buildTiled(text: string, buttons: ResolvedPopupButtons,
-        style: PopupStyle, description?: DescriptionLayout) {
+        style: PopupStyle, description?: DescriptionLayout,
+        textOnly = false) {
         const [topId, middleId, bottomId] = POPUP_FRAMES[style];
         const { sprite, lineCount } = this.textSprite(text,
             description?.wrapWidth ?? POPUP_WRAP_WIDTH);
@@ -699,7 +708,7 @@ export class OfferPopup {
         middle.position.set(originX, originY + POPUP_TOP_HEIGHT);
         bottom.position.set(originX,
             originY + POPUP_TOP_HEIGHT + layout.middleHeight);
-        top.interactive = middle.interactive = bottom.interactive = true;
+        top.interactive = middle.interactive = bottom.interactive = !textOnly;
         this.container.addChild(top, middle, bottom);
 
         const textTop = originY + (description?.textY ?? POPUP_TEXT_TOP);
@@ -715,8 +724,11 @@ export class OfferPopup {
 
         const buttonY = originY + (description?.buttonY
             ?? layout.totalHeight - POPUP_BUTTON_BOTTOM_GAP);
-        this.addButtons(buttons, new PIXI.Rectangle(originX, originY,
-            width, layout.totalHeight), buttonY, 'tiled', description?.okayX);
+        if (!textOnly) {
+            this.addButtons(buttons, new PIXI.Rectangle(originX, originY,
+                width, layout.totalHeight), buttonY, 'tiled',
+                description?.okayX);
+        }
         if (layout.maxScroll > 0) {
             this.addScrollButtons(sprite, textTop, layout.maxScroll,
                 originX, buttonY, description?.arrows);

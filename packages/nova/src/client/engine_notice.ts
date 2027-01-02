@@ -32,10 +32,13 @@ export function engineNotice(parent: HTMLElement = document.body): EngineView {
             label.style.cursor = last ? 'pointer' : 'default';
         },
         notice(...shown) {
-            last = shown;
-            const [text, report] = shown;
+            const [text, report, closed] = shown;
+            last = [text, report];
             label.style.cursor = 'pointer';
             close();
+            if (closed) {
+                return;
+            }
             box = document.createElement('div');
             box.id = 'nova-engine-notice';
             box.setAttribute('role', 'status');
