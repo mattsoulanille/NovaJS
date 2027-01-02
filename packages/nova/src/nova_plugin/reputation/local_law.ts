@@ -82,8 +82,16 @@ export function localLawIn(gameData: SimulationGameDataInterface,
     systemId: string | undefined): LocalLaw {
     const systemGovt = systemId
         ? gameData.data.System.getCached(systemId)?.govt : undefined;
-    return localLaw(systemId, systemGovt,
-        id => gameData.data.Govt.getCached(id));
+    // (localLaw, without a function for it: the display asks for each ship in
+    // each frame.)
+    const govts = gameData.data.Govt;
+    const recordGovtId = statusGovtOf(systemGovt);
+    return {
+        systemId,
+        owner: systemGovt ? govts.getCached(systemGovt) : undefined,
+        recordGovtId,
+        recordGovt: govts.getCached(recordGovtId),
+    };
 }
 
 /**

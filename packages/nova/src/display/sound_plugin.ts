@@ -498,8 +498,8 @@ export const LoopReconcileSystem = new System({
             loopEvents.clear();
         }
         const wanted = audible ? wantedWeaponLoops(
-            runQuery(ShipWeaponsQuery).map(([weapons]) => weapons),
-            runQuery(BeamsQuery).map(([beam]) => beam),
+            runQuery(ShipWeaponsQuery).map(row => row[0]),
+            runQuery(BeamsQuery).map(row => row[0]),
             simTime.time,
             id => gameData?.data.Weapon.getCached(id)) : new Set<string>();
         // Weapon loops finish their iteration when let go; a display-local

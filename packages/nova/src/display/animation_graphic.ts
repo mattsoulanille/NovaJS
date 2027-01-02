@@ -318,10 +318,11 @@ export class AnimationGraphic {
     }
 
     setFramesToUse(frames: string) {
-        for (const [name, sprite] of this.sprites) {
+        const shieldImage = this.sprites.get('shieldImage');
+        for (const sprite of this.sprites.values()) {
             // A banking hull's shield image seldom has the banked sets:
             // it keeps its one set of headings.
-            sprite.setFramesToUse(name === 'shieldImage'
+            sprite.setFramesToUse(sprite === shieldImage
                 && !sprite.holdsFrames(frames) ? 'normal' : frames);
         }
     }

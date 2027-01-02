@@ -677,13 +677,14 @@ export const PersHailQuoteSystem = new System({
         PlayerShipSelector, GetWorld] as const,
     step(state, gameData, entities, _player, world) {
         const candidates: [string, Entity, string, string][] = [];
-        for (const [uuid, entity] of entities) {
+        // (forEach makes no pair of each entity in every frame.)
+        entities.forEach((entity, uuid) => {
             const pers = entity.components.get(PersComponent);
             if (pers && !state.said.has(pers.id)
                 && !state.resolving.has(pers.id)) {
                 candidates.push([uuid, entity, pers.id, pers.name]);
             }
-        }
+        });
         candidates.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
         for (const [, entity, persId, persName] of candidates) {
             void considerHailQuote(world, state, gameData, entity,

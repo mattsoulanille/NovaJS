@@ -40,7 +40,7 @@ import { Resource } from 'nova_ecs/resource';
 import { World } from 'nova_ecs/world';
 import { WeaponData } from 'novadatainterface/weapon_data';
 import { ORIGINAL_FRAME_MS } from '../nova_plugin/combat/index.js';
-import { WeaponsState } from '../nova_plugin/ship/index.js';
+import { WeaponsState, WeaponState } from '../nova_plugin/ship/index.js';
 
 /**
  * Slack on top of a weapon's reload before a run of shots counts as over:
@@ -131,35 +131,38 @@ export function wantedWeaponLoops(
     weaponData: (id: string) => WeaponData | undefined,
 ): Set<string> {
     const wanted = new Set<string>();
-    for (const weapons of ships) {
-        for (const [id, state] of weapons) {
-            if (state.lastFired === undefined) {
-                continue;
-            }
-            const weapon = weaponData(id);
-            if (!weapon?.loopSound || !weapon.sound
-                || weapon.type !== 'BeamWeaponData'
-                || wanted.has(weapon.sound)) {
-                continue;
-            }
-            // A point-defense beam fires with no trigger held.
-            const pointDefense = weapon.guidance === 'pointDefenseBeam';
-            if (!state.firing && !pointDefense) {
-                continue;
-            }
-            // A shot stamped LATER than now came from another clock (a
-            // ship carried in from an older system: see pilot/
-            // transition_prep.ts's forgetShotTimesForTransition, which
-            // drops those stamps at the crossing). It is not a shot that
-            // just left, and a negative age must never read as "inside
-            // the window": that kept the Summer Bloom PD's loop ringing
-            // with nothing firing until the new clock caught up.
-            const since = simTime - state.lastFired;
-            if (since >= 0
-                && since <= weaponLoopWindowMs(weapon, state.count)) {
-                wanted.add(weapon.sound);
-            }
+    // (Every weapon of every ship in every frame: forEach makes no pair of
+    // each, as `for (const [id, state] of weapons)` does.)
+    const look = (state: WeaponState, id: string) => {
+        if (state.lastFired === undefined) {
+            return;
         }
+        const weapon = weaponData(id);
+        if (!weapon?.loopSound || !weapon.sound
+            || weapon.type !== 'BeamWeaponData'
+            || wanted.has(weapon.sound)) {
+            return;
+        }
+        // A point-defense beam fires with no trigger held.
+        const pointDefense = weapon.guidance === 'pointDefenseBeam';
+        if (!state.firing && !pointDefense) {
+            return;
+        }
+        // A shot stamped LATER than now came from another clock (a
+        // ship carried in from an older system: see pilot/
+        // transition_prep.ts's forgetShotTimesForTransition, which
+        // drops those stamps at the crossing). It is not a shot that
+        // just left, and a negative age must never read as "inside
+        // the window": that kept the Summer Bloom PD's loop ringing
+        // with nothing firing until the new clock caught up.
+        const since = simTime - state.lastFired;
+        if (since >= 0
+            && since <= weaponLoopWindowMs(weapon, state.count)) {
+            wanted.add(weapon.sound);
+        }
+    };
+    for (const weapons of ships) {
+        weapons.forEach(look);
     }
     for (const beam of beams) {
         if (beam.loopSound && beam.sound) {
