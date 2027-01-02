@@ -554,19 +554,34 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
         }
     };
     const inputs = new Map<number, unknown>();
+    /** The records that each tick was played with. After a refusal in a rollback:
+     * on the way that was left. */
+    const played = new Map<number, InputRecord[]>();
+    let stoodAt = core.tick;
+    const plays = (what: string) => (result: unknown, args: unknown[]) => {
+        const from = what === 'rollbackTo' ? args[0] as number : stoodAt;
+        for (let tick = from + 1; tick <= core.tick && (what !== 'rollbackTo' || result); tick++) {
+            played.set(tick, [...inputs.get(tick) as InputRecord[] | undefined ?? []]);
+        }
+        play(what)(result, args);
+    };
+    const stands = () => { stoodAt = core.tick; };
     const restored = () => {
         inputs.clear();
+        played.clear();
         row('restored', [core.tick, core.earliestTick, core.entityCount, core.refusal, hashes()]);
     };
     row('core', [core.systemId, core.systemOrder, core.tick]);
     return tapped(holdToSettled(core, contract), {
         setInputs: ([tick, records]) => { inputs.set(tick as number, records); },
+        step: stands, fastForward: stands,
     }, {
-        step: play('step'), rollbackTo: play('rollbackTo'), fastForward: play('fastForward'),
+        step: plays('step'), rollbackTo: plays('rollbackTo'), fastForward: plays('fastForward'),
         rewindTo: (result, args) => {
             for (const tick of result ? inputs.keys() : []) {
                 if (tick > (args[0] as number)) {
                     inputs.delete(tick);
+                    played.delete(tick);
                 }
             }
             play('rewindTo')(result, args);
@@ -584,8 +599,17 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
             row('futureInputs', lists);
             const later = [...inputs].filter(([tick]) => tick > core.tick)
                 .sort(([a], [b]) => a - b);
-            if (lists.length !== later.length
-                || lists.some((list, i) => list !== later[i]![1])) {
+            // (Before them, of a core that has refused, those records that the state
+            // it hands over has not seen: SimulationCore.refusal. One that it has
+            // seen would be done twice.)
+            const ahead = core.refusal === undefined ? 0 : Math.max(0, lists.length - later.length);
+            const had = [...played.values()].flat();
+            const unseen = new Set([...inputs].filter(([tick]) => tick <= core.tick).flatMap(([, records]) => records as InputRecord[])
+                .filter(record => !had.some(one => one === record
+                    || record.seq !== undefined && one.peerId === record.peerId && one.seq === record.seq)));
+            if (lists.length !== ahead + later.length
+                || lists.slice(ahead).some((list, i) => list !== later[i]![1])
+                || lists.slice(0, ahead).some(list => list.some(record => !unseen.has(record)))) {
                 contract('futureInputs() are not the arrays that were set');
             }
         },
@@ -638,6 +662,7 @@ export async function playFeed(feed: HostFeed,
     const random = randomStream(HOST_SEED);
     const savedConsole = { log: console.log, warn: console.warn, error: console.error };
     let core: SimulationCore | undefined;
+    let refusedAt: { hostFrame: number | undefined } | undefined;
     try {
         console.log = console.warn = console.error = () => { };
         const direct = new Subject<{ source: string, bytes: Uint8Array }>();
@@ -646,6 +671,9 @@ export async function playFeed(feed: HostFeed,
             rows.push({ at: clock.now, tick: core?.tick ?? 0, what,
                 value: typeof value === 'string' ? value
                     : canonical(value) });
+            if (core?.refusal !== undefined) {
+                refusedAt ??= { hostFrame: world.resources.get(TimeResource)?.frame };
+            }
         };
         const requests: string[] = [];
         communicator.sendMessage = message => {
@@ -745,7 +773,8 @@ export async function playFeed(feed: HostFeed,
         const { rollbackEvents, desyncCount, joined } = host.status();
         row('status', { rollbackEvents, desyncCount, joined });
         row('hashes', host.entityHashes());
-        if (world.resources.get(TimeResource)?.frame) {
+        // (After a refusal the standard core does, for this one.)
+        if ((refusedAt ?? { hostFrame: world.resources.get(TimeResource)?.frame }).hostFrame) {
             row('CONTRACT', 'the core has played on the world of the host');
         }
         for (const [event, n] of Object.entries(rollbackEvents ?? {})) {

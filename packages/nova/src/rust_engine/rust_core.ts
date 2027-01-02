@@ -15,6 +15,14 @@ import type { InputRecord } from '../communication/simulation_input.js';
 import { systemOrderHash } from '../communication/system_order.js';
 import { TypeScriptStaging } from '../communication/typescript_core.js';
 import { SimulationGameDataResource, SystemIdResource } from '../nova_plugin/core/index.js';
+import { ActiveRanksComponent, ControlBitsComponent } from '../nova_plugin/ncb/index.js';
+import {
+    CreditsComponent, CronStatesComponent, DominatedComponent, GameDateComponent, MissionsComponent, PendingAutoAbortShipsComponent,
+    PendingMissionNoticesComponent, PendingStellarSetStringsComponent, PlayerEscortComponent, PlayerNamesComponent,
+    ReinforcementCallsComponent, ShipPaintComponent, StoredShipsComponent,
+} from '../nova_plugin/player/index.js';
+import { CombatRatingComponent, LegalRecordsComponent } from '../nova_plugin/reputation/index.js';
+import { BoardingComponent, CargoComponent, OutfitsStateComponent, ShipComponent } from '../nova_plugin/ship/index.js';
 import { EngineCalls, EngineSaysNo } from './engine_calls.js';
 import { recordsJson } from './engine_json.js';
 import { engineLoader } from './engine_loader.js';
@@ -71,7 +79,8 @@ const FORGET_EVERY = 600;
 
 /**
  * How often the answers are kept that the host may need once the wasm is
- * broken (KeptAnswers), in ticks. The host then finds itself that much
+ * broken (KeptAnswers), in ticks, if nothing asks for it sooner (rollbackTo,
+ * keepBooked). The host then finds itself that much
  * further back, and nothing that a player put in since is lost.
  */
 const ANSWERS_EVERY = 15;
@@ -270,6 +279,31 @@ interface Answers {
     entities: Map<string, { stamps: string[], entity: EncodedEntity | null }>;
 }
 
+/**
+ * The way that a rollback left, until it is back at the tick it began at. If the
+ * engine gives up before that, this is where the player stood: what they gained
+ * since the tick it went back to is in no other state, and it would be lost with
+ * the connection.
+ */
+interface WayLeft {
+    kept: KeptAnswers | undefined;
+    deaths: readonly [number, string][];
+    /** What was played on it in the ticks whose records are others now. */
+    changed: [number, InputRecord[] | undefined][];
+}
+
+/** What changes in a deal: its other half is with somebody else, or the page
+ * has booked it (FleetLedger). (Of what was taken, Boarding has the fuel: how
+ * much there is of that changes by itself.) */
+const BOOKED = new Set([BoardingComponent, CargoComponent, CreditsComponent, PlayerEscortComponent, ShipComponent]
+    .map(({ name }) => name));
+/** What a pilot's saved game has of the ship besides (extractSaveData). None of
+ * it changes with the time alone. */
+const OF_THE_PILOT = new Set([ActiveRanksComponent, CombatRatingComponent, ControlBitsComponent, CronStatesComponent,
+    DominatedComponent, GameDateComponent, LegalRecordsComponent, MissionsComponent, OutfitsStateComponent,
+    PendingAutoAbortShipsComponent, PendingMissionNoticesComponent, PendingStellarSetStringsComponent, PlayerNamesComponent,
+    ReinforcementCallsComponent, ShipPaintComponent, StoredShipsComponent].map(({ name }) => name));
+
 /** The simulation in Rust. */
 export class RustCore implements SimulationCore {
     refusal: string | undefined;
@@ -306,6 +340,11 @@ export class RustCore implements SimulationCore {
     private answers: KeptAnswers[] = [];
     /** Who died, with the tick, as far back as `answers` go. */
     private deaths: [number, string][] = [];
+    private wayLeft?: WayLeft;
+    /** The last tick whose frame had a deal in it. */
+    private booked = -Infinity;
+    /** Records up to `tick` that the state given in `outside` has not seen. */
+    private unplayed: InputRecord[][] = [];
     /** What the room as it was loaded answers, for the time until there are any
      * of the wasm's. */
     private atFirst: () => Answers;
@@ -371,6 +410,9 @@ export class RustCore implements SimulationCore {
         if (e instanceof EngineSaysNo && !isWrongCall(e.message)) {
             console.error(`The Rust engine refuses at tick ${this.tick}: ${e.message}`);
             this.refusal ??= this.room.engine.playersWords(e.message, part);
+            if ((this.wayLeft?.kept?.tick ?? -Infinity) > this.tick) {
+                this.leaveWasm();
+            }
         } else {
             console.error(`The Rust engine broke down after tick ${this.tick}:`, e);
             this.refusal ??= BROKE_DOWN;
@@ -395,17 +437,21 @@ export class RustCore implements SimulationCore {
 
     /**
      * The wasm is broken (what it was at is half done in its memory) or has
-     * another room: this core goes back to the latest tick whose answers it
-     * has, less whoever has died since. The records after that tick are all there.
+     * another room, or is on its way back to where a rollback began: this core
+     * goes to the latest tick whose answers it has, less whoever has died since.
+     * In a rollback those are of the way it left. The records that are not in
+     * them are all there.
      */
     private leaveWasm() {
         if (this.outside) {
             return;
         }
-        const kept = this.answers.at(-1), { deaths, atFirst } = this;
+        const { atFirst, wayLeft } = this;
+        const { kept, deaths } = wayLeft ?? this.latestKept();
         let answers: Answers | undefined;
         if (kept) {
             this.tick = kept.tick;
+            this.unplayed = wayLeft ? this.newSince(wayLeft, kept.tick) : [];
             // (Read when somebody asks: of a core that is closed nobody does.)
             this.outside = () => answers ??= read(kept, deaths);
         } else {
@@ -413,6 +459,19 @@ export class RustCore implements SimulationCore {
             this.tick = answers.time?.frame ?? this.tick;
             this.outside = () => answers!;
         }
+    }
+
+    private latestKept() {
+        return { kept: this.answers.at(-1), deaths: this.deaths };
+    }
+
+    /** The records up to `tick` that `left` has in none of its ticks: one that
+     * the room only moved was played on it. */
+    private newSince({ changed }: WayLeft, tick: number): InputRecord[][] {
+        const had = changed.flatMap(([, records]) => records ?? []);
+        return changed.filter(([at]) => at <= tick).map(([at]) => (this.inputs.get(at) ?? []).filter(record =>
+            !had.some(({ peerId, seq }) => peerId === record.peerId && seq === record.seq)))
+            .filter(records => records.length > 0);
     }
 
     // -------------------------------------------------------------- the room
@@ -435,6 +494,7 @@ export class RustCore implements SimulationCore {
         this.freeSlots = Array.from({ length: capacity + 1 }, (_, slot) => slot);
         this.answers = [];
         this.deaths = [];
+        this.booked = -Infinity;
         this.atFirst = atFirst;
         try {
             load();
@@ -495,7 +555,7 @@ export class RustCore implements SimulationCore {
     }
 
     futureInputs() {
-        return this.inputs.futureInputs(this.tick);
+        return [...this.unplayed, ...this.inputs.futureInputs(this.tick)];
     }
 
     step() {
@@ -503,14 +563,28 @@ export class RustCore implements SimulationCore {
     }
 
     rollbackTo(tick: number): boolean {
-        const present = this.tick;
-        if (!this.goBack(tick)) {
-            return false;
+        const present = this.tick, { inputs, given } = this;
+        const changed: WayLeft['changed'] = [];
+        for (let at = tick + 1; at <= present; at++) {
+            if (inputs.get(at) !== given.get(at)) {
+                changed.push([at, given.get(at)]);
+            }
         }
-        while (this.tick < present && !this.stopped) {
+        // The answers of the present tick, while the engine is whole. (If it
+        // breaks in this, those are the latest there are that it had before.)
+        this.wayLeft = { ...this.latestKept(), changed };
+        if (tick < present && this.wayLeft.kept?.tick !== present) {
+            this.playing(() => this.keepAnswers());
+            this.wayLeft = { ...this.latestKept(), changed };
+        }
+        const went = this.goBack(tick);
+        while (went && this.tick < present && !this.stopped) {
             this.step();
         }
-        return !this.stopped;
+        // (Until these are taken the way that was left is the better one to hand over.)
+        this.keepBooked();
+        this.wayLeft = undefined;
+        return went && !this.stopped;
     }
 
     rewindTo(tick: number): boolean {
@@ -643,12 +717,38 @@ export class RustCore implements SimulationCore {
 
     private keepAnswers() {
         const { tick, answers, earliestTick } = this;
-        answers.push({ tick, time: this.timeNow(), text: this.calls.text('answers') });
+        const now = { tick, time: this.timeNow(), text: this.calls.text('answers') };
+        // (Two for every ANSWERS_EVERY ticks at the most, however often a deal comes.)
+        if (tick - (answers.at(-2)?.tick ?? -Infinity) < ANSWERS_EVERY) {
+            answers.pop();
+        }
+        answers.push(now);
         while (answers.length > 1 && answers[1]!.tick <= earliestTick) {
             answers.shift();
         }
         const [{ tick: oldest }] = answers as [KeptAnswers];
         this.deaths = this.deaths.filter(([died]) => died > oldest);
+    }
+
+    /** Whether `frame` has a deal in it: money, cargo or a hull that changes, an
+     * escort (or a fighter) that is new or released, something that this peer's
+     * ship spends or is given, or that its pilot has done. */
+    private books({ added, changed }: EntityFrame) {
+        return added.some(([, { components }]) => components.some(([name]) => name === PlayerEscortComponent.name))
+            || changed.some(([uuid, delta]) => {
+                const counts = (name: string) => BOOKED.has(name)
+                    || OF_THE_PILOT.has(name) && this.ownShip.isMarked(uuid)
+                    || name === OutfitsStateComponent.name && this.ownShip.isEscort(uuid);
+                return delta.changed.some(([name]) => counts(name)) || delta.removed.some(counts);
+            });
+    }
+
+    /** No answers are from before the last deal: whoever goes on with them
+     * would have half of it. */
+    private keepBooked() {
+        if (!this.stopped && this.answers.at(-1)!.tick < this.booked) {
+            this.playing(() => this.keepAnswers());
+        }
     }
 
     // ------------------------------------------------------------- the state
@@ -725,6 +825,10 @@ export class RustCore implements SimulationCore {
                 }
             }
         });
+        if (this.books(frame)) {
+            this.booked = this.tick;
+            this.keepBooked();
+        }
         return frame;
     }
 

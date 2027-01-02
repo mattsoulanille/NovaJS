@@ -30,6 +30,7 @@ import { hashSimulationState } from '../nova_plugin/simulation_digest.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { FinishJumpEvent, JUMP_DISTANCE } from '../nova_plugin/travel/index.js';
 import { breaksDown, callsOf, engineForSpec, trapped } from './built_engine_for_specs.js';
+import { EngineSaysNo } from './engine_calls.js';
 import { EngineRefusal, RustCore, RustEngine, rustCoreFactory } from './rust_core.js';
 
 /** Without asteroids or traffic: what a spec puts in is all there is. */
@@ -227,8 +228,11 @@ describe('the Rust engine behind the host\'s interface', () => {
         both(core => { core.setInputs(25, [late]); steps(core, 40); });
         both(core => core.setInputs(21, [odd]));
         expect(rust.rollbackTo(20)).toBeFalse();
-        expectRefusedBefore(21, NOT_PLAYED);
-        expect([...rust.futureInputs()]).toEqual([[odd], [late]]);
+        // (Of the way it left, on which `late` was played. That way is the standard's still.)
+        expect(rust.refusal).toBe(NOT_PLAYED);
+        expect(rust.tick).toBe(40);
+        expect(answers(rust, UUIDS)).toEqual(answers(standard, UUIDS));
+        expect([...rust.futureInputs()]).toEqual([[odd]]);
     });
 
     it('refuses in a fast forward', async () => {
@@ -496,8 +500,185 @@ describe('the Rust engine behind the host\'s interface', () => {
             both(core => core.setInputs(36, [record(36, ME, { kind: 'setTarget', target: 'stranger' })]));
             const asked = breaksDown(rust, () => rust.tick === 37);
             expect(rust.rollbackTo(35)).toBeFalse();
-            expectBroken(asked, 35);
-            expect(comingTicks()).toEqual([36, 38]);
+            expectBroken(asked, 40);
+            expect(comingTicks()).toEqual([36]);
+        });
+
+        it('in a rollback: where it stood before, whatever it goes back to', async () => {
+            await fleet();
+            // (As many ticks as that were lost, by where the engine gave up.)
+            const ages: Record<'playing' | 'before', number[]> = { playing: [], before: [] };
+            let seed = 1;
+            const draw = (least: number, most: number) => {
+                seed = (seed * 48271) % 2147483647;
+                return least + seed % (most - least + 1);
+            };
+            for (let i = 0; i < 300; i++) {
+                if (i > 0) {
+                    rust.close();
+                    rust = (await rustCoreFactory(engine, world))(coreOptions([]));
+                    standard.restoreGenesis();
+                    await fleet();
+                }
+                const at = draw(3, 160), gone = draw(1, Math.min(at - 1, 58)), breaks = draw(0, gone - 1);
+                const what = `at ${at}, back ${gone}, ${breaks} ticks played`;
+                // (Some have gone back before, and some have joined at a later tick.)
+                if (draw(0, 2) === 0) {
+                    await rust.fastForward(at);
+                    await standard.fastForward(at);
+                } else {
+                    both(core => steps(core, at));
+                }
+                if (draw(0, 2) === 0) {
+                    const first = at - draw(1, gone);
+                    both(core => expect(core.rollbackTo(first)).withContext(what).toBeTrue());
+                }
+                const how = draw(0, 2);
+                if (how === 0) {
+                    // (In the very first call: there the answers are taken.)
+                    breaksDown(rust, () => rust['wayLeft'] !== undefined, ['answers', 'restore']);
+                } else if (how === 1) {
+                    breaksDown(rust, () => rust.tick === at - gone + breaks && rust['wayLeft'] !== undefined);
+                } else {
+                    const calls = rust['calls'], { step } = calls.exports, no = { step: () => {
+                        if (rust.tick === at - gone + breaks) { throw new EngineSaysNo('made up'); }
+                        return step();
+                    } };
+                    Object.defineProperty(calls, 'exports', { configurable: true,
+                        value: new Proxy(calls.exports, { get: (all, name) => Reflect.get(name === 'step' ? no : all, name) }) });
+                }
+                expect(rust.rollbackTo(at - gone)).withContext(what).toBeFalse();
+                expect(rust.refusal).withContext(what).toBeDefined();
+                expect(rust['wayLeft']).withContext(what).toBeUndefined();
+                ages[how === 0 ? 'before' : 'playing'].push(at - rust.tick);
+                if (standard.tick !== rust.tick) {
+                    expect(standard.rewindTo(rust.tick)).withContext(what).toBeTrue();
+                }
+                expect(answers(rust, UUIDS)).withContext(what).toEqual(answers(standard, UUIDS));
+            }
+            expect(new Set(ages.playing)).toEqual(new Set([0]));
+            expect(Math.min(...ages.before)).toBe(0);
+            expect(Math.max(...ages.before)).toBe(14);
+        }, 120_000);
+
+        it('in a rollback: a record of its own that it never played is still to come, one that was moved is not', async () => {
+            await fleet();
+            const moved = record(33, ME, { kind: 'setTarget', target: 'stranger' });
+            const later = record(50, ME, { kind: 'setTarget', target: 'escort' });
+            const unheard = record(36, ME, { kind: 'addEntity', uuid: 'late', entity: encode(world, await shipOf(world, ME, 500, 'ship')) });
+            await rust.staging.records([unheard]);
+            both(core => { core.setInputs(33, [moved]); core.setInputs(50, [later]); steps(core, 58); });
+            both(core => {
+                core.setInputs(33, []);
+                core.setInputs(38, [{ ...moved, tick: 38 }]);
+                core.setInputs(36, [unheard]);
+            });
+            breaksDown(rust, () => rust.tick === 34);
+            expect(rust.rollbackTo(32)).toBeFalse();
+            expect(rust.tick).toBe(58);
+            expect([...rust.futureInputs()]).toEqual([[unheard]]);
+        });
+
+        it('after a rollback: of the way it is on, and nothing of the other is kept', async () => {
+            await fleet();
+            both(core => steps(core, 50));
+            both(core => core.setInputs(21, [record(21, ME, { kind: 'jettisonCargo' })]));
+            both(core => expect(core.rollbackTo(20)).toBeTrue());
+            expect(rust['wayLeft']).toBeUndefined();
+            expect(rust['answers'].length).toBeLessThanOrEqual(5);
+            const asked = breaksDown(rust, () => rust.tick === 53);
+            steps(rust, 10);
+            both(core => steps(core, 3));
+            expectBroken(asked, 53);
+            expect(comingTicks()).toEqual([]);
+        });
+
+        it('after a deal: none from before it, also when it was played again', async () => {
+            await fleet();
+            const hired = record(33, ME, { kind: 'addEntity', uuid: 'hired', entity: encode(world, await shipOf(world, ME, 500, 'ship')) });
+            for (const core of [standard, rust]) { await core.staging.records([hired]); }
+            both(core => {
+                core.setInputs(33, [hired]);
+                steps(core, 29);
+                core.frame();
+                steps(core, 4);
+            });
+            expect(rust['answers'].at(-1)!.tick).toBe(29);
+            both(core => core.frame());
+            expect(rust['answers'].at(-1)!.tick).withContext('the tick whose frame had it').toBe(33);
+            steps(rust, 5);
+            expect(rust.rollbackTo(31)).toBeTrue();
+            expect(rust['answers'].at(-1)!.tick).withContext('after the rollback').toBe(38);
+            const asked = breaksDown(rust, () => rust.tick === 41);
+            steps(rust, 10);
+            both(core => steps(core, 5));
+            expectBroken(asked, 38);
+        });
+
+        it('after a deal whose answers it breaks down in: those before are still there', async () => {
+            await fleet();
+            both(core => { steps(core, 31); core.frame(); });
+            rust['booked'] = 31;
+            rust['keepBooked']();
+            steps(rust, 2);
+            rust['booked'] = 33;
+            breaksDown(rust, () => true, ['answers']);
+            rust['keepBooked']();
+            expect(rust.refusal).toBe(BROKE_DOWN);
+            expect(rust.tick).toBe(31);
+        });
+
+        it('at the end of a rollback, as it is asked for the deal in it: where it stood before', async () => {
+            await fleet();
+            const moved = record(33, ME, { kind: 'jettisonCargo' });
+            both(core => steps(core, 40));
+            rust.setInputs(33, [moved]);
+            rust['booked'] = 40;
+            // (Once it is back, and not before it goes.)
+            breaksDown(rust, () => rust.tick === 40 && rust['given'].get(33)?.[0] === moved, ['answers']);
+            expect(rust.rollbackTo(32)).toBeFalse();
+            expect(rust.refusal).toBe(BROKE_DOWN);
+            expect(rust.tick).toBe(40);
+            expect(rust['wayLeft']).toBeUndefined();
+            expect(answers(rust, UUIDS)).toEqual(answers(standard, UUIDS));
+            expect([...rust.futureInputs()]).toEqual([[moved]]);
+        });
+
+        it('after a deed of this peer\'s pilot or its escort, and not after another\'s', async () => {
+            await fleet();
+            both(core => { steps(core, 20); core.frame(); });
+            const frame = (uuid: string, name: string, gone = false) => ({ added: [], removed: [],
+                changed: [[uuid, { changed: gone ? [] : [[name, null]], removed: gone ? [name] : [] }]] }) as unknown as EntityFrame;
+            const books = (uuid: string, name: string, gone = false) => rust['books'](frame(uuid, name, gone));
+            for (const name of ['Missions', 'ControlBitsComponent', 'ActiveRanksComponent', 'SystemLegalRecords', 'CombatRating', 'StoredShips',
+                'CronStates', 'GameDate', 'DominatedStellars', 'PlayerNames', 'ShipPaint', 'PendingAutoAbortShips', 'PendingMissionNotices',
+                'PendingStellarSetStrings', 'ReinforcementCalls']) {
+                expect(rust['room'].componentNames).toContain(name);
+                expect([books('ship', name), books('ship', name, true), books('escort', name), books('stranger', name)])
+                    .withContext(name).toEqual([true, true, false, false]);
+            }
+            expect(['ship', 'escort', 'stranger'].map(uuid => books(uuid, 'OutfitsStateComponent'))).toEqual([true, true, false]);
+            for (const name of ['Credits', 'Cargo', 'Ship', 'PlayerEscort', 'Boarding']) {
+                expect(rust['room'].componentNames).toContain(name);
+                expect([books('stranger', name), books('stranger', name, true)]).withContext(name).toEqual([true, true]);
+            }
+            for (const name of ['MovementState', 'Shield', 'Fuel', 'WeaponsStateComponent']) {
+                expect(books('ship', name)).withContext(name).toBeFalse();
+            }
+        });
+
+        it('after many deals: some for every tick it may go back to, and never more than two in 15 ticks', async () => {
+            await fleet();
+            for (let i = 0; i < 300; i++) {
+                rust.step();
+                rust['booked'] = rust.tick;
+                rust['keepBooked']();
+                const ticks = rust['answers'].map(({ tick }) => tick);
+                expect(ticks.length).toBeLessThanOrEqual(2 * Math.ceil(60 / 15) + 2);
+                for (let back = rust.earliestTick; back <= rust.tick; back++) {
+                    expect(back - ticks.findLast(tick => tick <= back)!).toBeLessThan(15);
+                }
+            }
         });
 
         it('after it went back: those of the way it is on', async () => {
