@@ -20,7 +20,10 @@ import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { engineForSpec } from '../rust_engine/built_engine_for_specs.js';
 import { comparingCoreFactory } from '../rust_engine/comparing_core.js';
 import { rustCoreFactory } from '../rust_engine/rust_core.js';
-import { DataDeclaration, unwrapRollbackMessage } from './rollback_protocol.js';
+import {
+    DataDeclaration, RollbackProtocolMessage, unwrapRollbackMessage,
+    wrapRollbackMessage,
+} from './rollback_protocol.js';
 import { RollbackRelay } from './rollback_relay.js';
 import {
     MAX_UNCONFIRMED_TICKS, SimulationBridgeHost,
@@ -120,7 +123,8 @@ function refusedOn(engine: 'typescript' | 'rust' | 'both') {
         world.resources.set(CommunicatorResource, worker);
         const host = new SimulationBridgeHost(world, gameData,
             {
-                dataDeclaration: MINE, resyncRetryMs: 10,
+                dataDeclaration: MINE, resyncRetryMs: 10, stagingRetryMs: 10,
+                identityGraceMs: 100,
                 ...engine === 'typescript' ? {} : {
                     makeCore: engine === 'rust'
                         ? await rustCoreFactory(await engineForSpec(gameData), world)
@@ -228,6 +232,51 @@ function refusedOn(engine: 'typescript' | 'rust' | 'both') {
                     'Only the room has: Nuke',
                 ]);
                 await expectPlaysOn(page);
+            });
+    }
+
+    for (const staged of ['before', 'after', 'never'] as const) {
+        it('keeps nothing of what the room\'s others did while it asked: a ship '
+            + `whose data is there ${staged} the refusal`, async () => {
+                openRoom(THEIRS);
+                pass(5000);
+                const page = await makePage();
+                const { gameData, world, host } = page;
+                const theirs = makeShip((await gameData.data.Ship.get(SYNTHETIC.ships.skiff))!);
+                theirs.components.set(MultiplayerData, { owner: 'other' });
+                await completeEntity(world, theirs);
+                let arrive: () => void = () => { };
+                spyOn(host as unknown as { stageRecords(): Promise<void> }, 'stageRecords')
+                    .and.callFake(() => staged === 'before' ? Promise.resolve()
+                        : staged === 'never' ? Promise.reject(new Error('not there'))
+                            : new Promise(resolve => { arrive = resolve; }));
+                // As the relay sends them on, to everybody in the channel.
+                const say = (message: RollbackProtocolMessage) =>
+                    server.sendMessage(wrapRollbackMessage(message));
+                say({ kind: 'inputs', record: { tick: 40, seq: 1, peerId: 'other', inputs: [
+                    { kind: 'addEntity', uuid: 'theirs',
+                        entity: world.resources.get(SerializerResource)!.encode(theirs) }] } });
+                say({ kind: 'inputs', record: { tick: 40, seq: 2, peerId: 'other', inputs: [
+                    { kind: 'removeEntity', uuid: 'ship' }] } });
+                // To this page's line, about an id that it never hears of.
+                say({ kind: 'inputRefused', peer: 'nobody', uuid: 'theirs', tick: 40,
+                    input: 'addEntity', reason: 'made up' });
+                if (staged === 'before') {
+                    await new Promise(resolve => setTimeout(resolve));
+                }
+                const { joinRefusal } = await joinOrPlayAlone(page.host, page.worker);
+                expect(joinRefusal).toBeDefined();
+                arrive();
+                await enter(page);
+                frames(page, 30);
+                // Past the tries for the data, and the wait for the id.
+                await new Promise(resolve => setTimeout(resolve, 150));
+                frames(page, 60);
+                expect(host.status().tick).toBeGreaterThan(80);
+                expect(world.entities.has('theirs')).toBeFalse();
+                expect(world.entities.has('ship')).toBeTrue();
+                expect(host.status().resyncFailed).toBeUndefined();
+                expect(host.status().rollbackEvents).toEqual({ inputRefused: 1 });
             });
     }
 
