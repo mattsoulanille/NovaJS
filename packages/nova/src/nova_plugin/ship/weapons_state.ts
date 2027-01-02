@@ -118,7 +118,9 @@ export function quickWeaponsState(encoded: unknown): WeaponsState | undefined {
     for (let i = 0; i < encoded.length; i++) {
         const entry: unknown = encoded[i];
         if (!Array.isArray(entry) || typeof entry[0] !== 'string'
-            || !WeaponState.is(entry[1])) {
+            || !WeaponState.is(entry[1])
+            // (`is` passes over a hole in an array, decode does not.)
+            || entry[1].ammoOutfits?.includes(undefined as never)) {
             return undefined;
         }
         weapons.set(entry[0], entry[1]);

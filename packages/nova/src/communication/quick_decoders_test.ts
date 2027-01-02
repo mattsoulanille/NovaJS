@@ -12,7 +12,8 @@ const armed = [
 describe('the quick decoders', () => {
     const refused = [undefined, null, 3, 'text', {}, [], [1], [[]], [['a']], [['a', {}]], [[1, { count: 1, firing: true }]],
         { ...full, max: '30' }, { current: 1, recharge: 1, max: 1 }, [['a', { count: 1, firing: true, reach: 'far' }]],
-        [['a', { count: 1, firing: true, ammoOutfits: [1] }]], [['a', { count: 1 }]]];
+        [['a', { count: 1, firing: true, ammoOutfits: [1] }]], [['a', { count: 1 }]],
+        Object.assign([], full), [['a', { count: 1, firing: true, ammoOutfits: new Array(1) }]]];
 
     const cases: [string, { decode(encoded: unknown): Either<unknown, unknown> }, (encoded: unknown) => unknown, unknown[]][] = [
         ['a Stat', stat, quickStat, [full, { ...full, current: NaN, more: 1 }, new Stat(full)]],

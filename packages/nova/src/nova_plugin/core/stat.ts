@@ -182,7 +182,8 @@ export const stat = new t.Type('Stat',
  * codec makes some ten objects on the way to each Stat.
  */
 export function quickStat(encoded: unknown): Stat | undefined {
-    if (typeof encoded !== 'object' || encoded === null) {
+    if (typeof encoded !== 'object' || encoded === null
+        || Array.isArray(encoded)) {
         return undefined;
     }
     const contents = encoded as Record<string, unknown>;
