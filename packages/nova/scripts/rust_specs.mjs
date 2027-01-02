@@ -35,6 +35,7 @@ const CANNOT = [
     ['reconnect_reentry', 'takes the references inside the fleet along', ['both'], BY_HAND],
     ['reconnect_reentry', 'on the same timeline puts the prize back under its own id', ['both'], BY_HAND],
     ['reconnect_reentry', 're-enters on a refusal of an entity it holds under a stale id', ['both'], BY_HAND],
+    ['reconnect_reentry', 'starts the jump of a jump key held through the arrival', ['both'], BY_HAND],
     ['reconnect_reentry', 'shows the client one copy, and books nothing lost', ['both', 'replay'],
         NO_CLIENT + 'a bay\'s fighter that has only half of what makes it one'],
     ['reconnect_reentry', 'leaves the timers of a fleet the same room takes back', ['both', 'replay'],

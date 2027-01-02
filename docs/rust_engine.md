@@ -68,8 +68,7 @@ Safari. Your own game files (instead of the server's) are never played on Rust.
 
 **What can be lost** if the engine breaks down AND your connection breaks off before the
 room is back (a second or so): up to 14 ticks (a quarter of a second) of flying. The ship is then where it
-was, a jump that you began in them is not begun, a key that was let go in them may still be held (and a gun
-go on firing) until you press one, and fuel that was flowing in stops a little earlier.
+was, a jump that you began in them is not begun, and fuel that was flowing in stops a little earlier.
 
 What you **did** in them is kept, once: money, cargo, a hull, escorts and fighters that come, go, are released
 or are to be sold, rounds that were fired (your escorts' too), outfits, what you took from a ship you boarded (its fuel too),
