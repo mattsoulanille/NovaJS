@@ -584,8 +584,13 @@ function watchCore(make: (options: CoreOptions) => SimulationCore, options: Core
             row('futureInputs', lists);
             const later = [...inputs].filter(([tick]) => tick > core.tick)
                 .sort(([a], [b]) => a - b);
-            if (lists.length !== later.length
-                || lists.some((list, i) => list !== later[i]![1])) {
+            // (Before them, of a core that has refused, those records that the state
+            // it hands over has not seen: SimulationCore.refusal.)
+            const ahead = core.refusal === undefined ? 0 : Math.max(0, lists.length - later.length);
+            const past = new Set([...inputs].filter(([tick]) => tick <= core.tick).flatMap(([, records]) => records as InputRecord[]));
+            if (lists.length !== ahead + later.length
+                || lists.slice(ahead).some((list, i) => list !== later[i]![1])
+                || lists.slice(0, ahead).some(list => list.some(record => !past.has(record)))) {
                 contract('futureInputs() are not the arrays that were set');
             }
         },
@@ -745,7 +750,8 @@ export async function playFeed(feed: HostFeed,
         const { rollbackEvents, desyncCount, joined } = host.status();
         row('status', { rollbackEvents, desyncCount, joined });
         row('hashes', host.entityHashes());
-        if (world.resources.get(TimeResource)?.frame) {
+        // (After a refusal the standard core does, for this one.)
+        if (!rollbackEvents?.coreRefused && world.resources.get(TimeResource)?.frame) {
             row('CONTRACT', 'the core has played on the world of the host');
         }
         for (const [event, n] of Object.entries(rollbackEvents ?? {})) {

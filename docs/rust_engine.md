@@ -68,13 +68,22 @@ Safari. Your own game files (instead of the server's) are never played on Rust.
 
 **What can be lost** if the engine breaks down AND your connection breaks off before the
 room is back (a second or so): up to 14 ticks (a quarter of a second) of flying. The ship is then where it
-was, a key that was let go in them may still be held until you press one, and fuel that
-was flowing in stops a little earlier. Deals are not lost or doubled, with two exceptions: one
-made in the very tick in which the engine breaks, or, when several ticks are played before the next picture,
-in those just before it; and what the late message that
-made the game go back does to your ship, such as another player plundering it. Such a deal is then half done:
-the victim's cargo gone and not in your hold, a captured ship gone and still owed
-to you, or a fighter's round both flying and in the bay. While the connection holds nothing of this happens.
+was, a jump that you began in them is not begun, a key that was let go in them may still be held (and a gun
+go on firing) until you press one, and fuel that was flowing in stops a little earlier.
+
+What you **did** in them is kept, once: money, cargo, a hull, escorts and fighters that come, go, are released
+or are to be sold, rounds that were fired (your escorts' too), outfits, what you took from a ship you boarded (its fuel too),
+missions, control bits, ranks, legal record, combat rating, stored ships, and what else your saved game has of the ship. Not so:
+
+- what was done in the very tick in which the engine breaks, or, when several ticks are played before the
+  next picture, in those just before it;
+- what the late message that made the game go back does to your ship, such as another player plundering it;
+- a deal that this late message makes void (somebody else had been quicker to take the cargo): you keep what
+  you had seen yourself take, and so does the other.
+
+Such a deal is then half done: the victim's cargo gone and not in your hold, or in two holds at once; a captured
+ship gone and still owed to you; a fighter's round both flying and in the bay. While the connection holds nothing of this
+happens.
 
 ### What sends you back to the standard engine
 

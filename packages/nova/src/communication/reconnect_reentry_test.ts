@@ -36,7 +36,7 @@ import {
 } from '../nova_plugin/npc/index.js';
 import {
     CreditsComponent, ControlledByComponent, EscortCommandComponent, EscortIdentityComponent,
-    escortIdentityOf, isOriginalOf, MissionShipComponent, NO_DEAL,
+    escortIdentityOf, isOriginalOf, MissionsComponent, MissionShipComponent, NO_DEAL,
     PlayerEscortComponent,
 } from '../nova_plugin/player/index.js';
 import {
@@ -48,6 +48,9 @@ import { applySimulationFrame } from './apply_simulation_frame.js';
 import { CommunicatorMessage, MessageType } from './communicator_message.js';
 import { InputRecord, SimulationInput } from './simulation_input.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
+import { FinishJumpEvent } from '../nova_plugin/travel/index.js';
+import { FighterDockedEvent } from '../nova_plugin/escorts/index.js';
+import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 import { ActiveSecondaryWeapon } from '../nova_plugin/combat/index.js';
 import { CommunicatorClient } from './communicator_client.js';
 import { CommunicatorServer } from './communicator_server.js';
@@ -675,6 +678,7 @@ describe('a socket reconnect mid-game (#354)', () => {
                         fleet.noteDeath(uuid);
                     }
                 }
+                if (event.name === FighterDockedEvent.name) { event.entityUuids?.forEach(uuid => { fleet.noteDocked(uuid); }); }
             }
             held.beforeFrame(display);
             applySimulationFrame(frame, serializer, display, {
@@ -3055,11 +3059,12 @@ describe('a socket reconnect mid-game (#354)', () => {
                     hull: ship.get(ShipComponent)!.id, credits: ship.get(CreditsComponent)!.credits,
                     cargo: cargoOf(world, uuid), fuel: ship.get(FuelComponent)!.current,
                     disabled: ship.has(DisabledComponent),
+                    missions: [...ship.get(MissionsComponent)?.keys() ?? []].sort(), bits: [...ship.get(ControlBitsComponent) ?? []].sort(),
                     outfits: [...ship.get(OutfitsStateComponent)!].map(([id, { count }]) => [id, count]).sort(),
                     escorts: [...world.entities].filter(([, { components }]) =>
                         components.get(PlayerEscortComponent)?.player === uuid)
                         .map(([id, { components }]) => [id, components.get(ShipComponent)!.id,
-                            components.has(BayFighterComponent)]).sort(),
+                            components.has(BayFighterComponent), components.get(PlayerEscortComponent)!.deal.kind]).sort(),
                 };
             };
             const count = (outfits: ReturnType<typeof has>['outfits']) => outfits.reduce((sum, [, n]) => sum + Number(n), 0);
@@ -3107,9 +3112,10 @@ describe('a socket reconnect mid-game (#354)', () => {
             };
             const NPC = `${SYSTEM}:npc:`;
             const someNpc = (world: World) => {
-                const id = [...world.entities.keys()].find(uuid => uuid.startsWith(NPC))!;
+                const id = [...world.entities].find(([uuid, { components }]) => uuid.startsWith(NPC)
+                    && !components.has(PlayerEscortComponent))?.[0];
                 expect(id).withContext('an NPC').toBeDefined();
-                return id;
+                return id!;
             };
             /** An NPC that waits to be boarded, with cargo and money in it. */
             async function prey({ a, display }: Scene) {
@@ -3130,6 +3136,16 @@ describe('a socket reconnect mid-game (#354)', () => {
                     await step(10);
                 }
                 throw new Error('never captured');
+            }
+            /** An escort that it captured. */
+            async function prize(scene: Scene) {
+                const { a, display } = scene;
+                await taken(scene);
+                a.client.captureShip({ name: '', escort: true });
+                await confirmed(a);
+                await step(30);
+                return [...display.entities].find(([, { components }]) =>
+                    components.get(PlayerEscortComponent)?.player === a.shipUuid)![0];
             }
             /** A ship beside a's, which `needs` its help and can pay. (One that is
              * friendly repairs nobody; one that a has bought off does, for money.) */
@@ -3157,6 +3173,10 @@ describe('a socket reconnect mid-game (#354)', () => {
                 ready(scene: Scene): Promise<{ act(): Promise<unknown>, other?: string }>,
                 /** The ticks until it is all done. */
                 lasts?: number,
+                /** It takes its time, more than there is between two answers. */
+                flies?: boolean,
+                /** The trigger of it may be held since then, and has fired once more. */
+                fires?: boolean,
             }
             const DEEDS: Record<string, Deed> = {
                 'the money of a boarded ship': { hull: ships.hulk, async ready(scene) {
@@ -3200,6 +3220,51 @@ describe('a socket reconnect mid-game (#354)', () => {
                     const { max } = components.get(FuelComponent)!;
                     components.set(FuelComponent, new Stat({ current: 0, max, min: 0, recharge: 0 }));
                 }) },
+                'the fuel of a boarded ship': { hull: ships.hulk, async ready(scene) {
+                    await putBeside(scene.a.shipUuid, scene.a.shipUuid, ({ components }) => {
+                        const { max } = components.get(FuelComponent)!;
+                        components.set(FuelComponent, new Stat({ current: 0, max, min: 0, recharge: 0 }));
+                    });
+                    const other = await prey(scene);
+                    await board(scene.a, other);
+                    return { other, act: () => press(scene.a, 'plunderFuel') };
+                } },
+                'a mission taken in flight, and its control bit': { hull: ships.hulk, async ready({ a }) {
+                    await putBeside(a.shipUuid, a.shipUuid, ({ components }) => {
+                        components.set(MissionsComponent, new Map());
+                        components.set(ControlBitsComponent, new Set());
+                    });
+                    return { act: async () => a.client.acceptMission({ missionId: 'nova:128', bitsSet: [4242], mission: {
+                        id: 'nova:128', acceptedDay: 1, acceptedAt: 'nova:128', travelPlanet: null, returnPlanet: null,
+                        cargoType: -1, cargoQty: 0, cargoLoaded: false, travelDone: false, deadlineDay: null } }) };
+                } },
+                'an escort less that it released': { hull: ships.hulk, async ready(scene) {
+                    const target = await prize(scene);
+                    return { act: async () => scene.a.client.escortAction({ kind: 'releaseEscort', target }) };
+                } },
+                'an escort that is for sale': { hull: ships.hulk, async ready(scene) {
+                    const target = await prize(scene);
+                    return { act: async () => scene.a.client.escortAction({ kind: 'queueSale', target }) };
+                } },
+                'a round less that it fired': { hull: ships.corsair, fires: true, async ready({ a, display }) {
+                    for (let i = 0; i < 9 && display.entities.get(a.shipUuid)!.components
+                        .get(ActiveSecondaryWeapon)?.secondary !== 'nova:129'; i++) {
+                        await press(a, 'nextSecondary');
+                    }
+                    await step(90);
+                    return { act: () => press(a, 'fireSecondary', 1) };
+                } },
+                'a fighter that came back to its bay': { hull: ships.warden, flies: true, async ready(scene) {
+                    const { a, display } = scene;
+                    await (await DEEDS['a fighter that left its bay'].ready(scene)).act();
+                    await step(30);
+                    const fighter = [...display.entities].find(([, { components }]) => components.has(BayFighterComponent)
+                        && components.get(PlayerEscortComponent)?.player === a.shipUuid)![0];
+                    return { act: async () => {
+                        await press(a, 'returnToBay', 1);
+                        for (let i = 0; i < 600 && display.entities.has(fighter); i++) { await step(1); }
+                    } };
+                } },
                 'the repair it bought': { hull: ships.hulk, ready: scene => helper(scene, shotUp, true) },
             };
 
@@ -3211,7 +3276,7 @@ describe('a socket reconnect mid-game (#354)', () => {
             /** `back`: where between two ticks whose answers are always kept
              * (ANSWERS_EVERY) the deed comes, just before the engine gives up;
              * none: longer before than those are apart. */
-            async function expectHad({ hull, ready, lasts = 0 }: Deed, how: How, rust: boolean, back?: number, lineHolds = false) {
+            async function expectHad({ hull, ready, lasts = 0, flies = false, fires = false }: Deed, how: How, rust: boolean, back?: number, lineHolds = false) {
                 await stopServer();
                 npcs = true;
                 roomSeed = 1234;
@@ -3230,7 +3295,7 @@ describe('a socket reconnect mid-game (#354)', () => {
                 await confirmed(a);
                 await confirmed(b);
                 if (back === undefined) { await step(Math.max(40, lasts)); }
-                if (back === 1) {
+                if (back === 1 && !flies) {
                     expect(a.host['core'].tick - goesBackTo).withContext('no answers in between').toBeLessThan(14);
                 }
                 await archive.update();
@@ -3262,8 +3327,9 @@ describe('a socket reconnect mid-game (#354)', () => {
                     expect(now).toEqual(rest);
                     expect(had - fuel).toBeLessThan(7);
                     expect(escorts).toEqual(jasmine.arrayContaining(fighters));
-                    expect(count(outfits) + escorts.length).withContext('a round is in the bay or flies')
-                        .toBe(count(rounds) + fighters.length);
+                    const least = count(rounds) + fighters.length;
+                    expect(fires ? [least, least - 1] : [least]).withContext('a round is in the bay or flies')
+                        .toContain(count(outfits) + escorts.length);
                 }
                 // (A boarded ship may blow itself up for it: tripPlunderSelfDestruct.)
                 if (other !== undefined && (other === b.shipUuid || theRoom.entities.has(other))) {
@@ -3277,6 +3343,157 @@ describe('a socket reconnect mid-game (#354)', () => {
                 expect(a.host.status().coreRefusal).toMatch(!rust ? /^It cannot$/
                     : how.startsWith('breaks') ? /^The Rust engine broke down/ : / is new to the Rust engine$/);
                 expect(desyncs).toEqual([]);
+            }
+            /** a has just taken a boarded ship's cargo, with an escort that it has captured. */
+            async function plundered(rust: boolean, how: How) {
+                await stopServer();
+                npcs = true;
+                roomSeed = 1234;
+                await startServer();
+                const { at, core } = refusing(rust, how);
+                const a = await makePeer('a', 0, { ship: ships.hulk, core, hostOptions: { resyncRetryMs: 10 } });
+                const b = await makePeer('b', 2000, { ship: ships.hulk });
+                const scene = { a, b, ...mirror(a) };
+                await step(60);
+                const escort = await prize(scene);
+                const other = await prey(scene);
+                await board(a, other);
+                const goesBackTo = a.host['core'].tick;
+                return { ...scene, at, escort, other, goesBackTo };
+            }
+            const nothingOwed = ({ lost, lostFighters }: FleetLedger) => {
+                expect(lost.map(({ uuid }) => uuid)).toEqual([]);
+                expect(lostFighters).toEqual([]);
+            };
+
+            for (const rust of [true, false]) for (const how of ['breaks in a rollback', 'says no in a rollback'] as const) {
+                it(`has what it took when a late record is what makes it go back: ${rust ? `Rust ${how}` : `another core ${how}`}`, async () => {
+                    const { a, b, at, display, fleet, other } = await plundered(rust, how);
+                    // What the server says from now on comes late: one ship fewer, before a takes the cargo.
+                    const host = a.host as unknown as { integrateStaged(record: InputRecord): void };
+                    const take = host.integrateStaged.bind(a.host), late: InputRecord[] = [];
+                    host.integrateStaged = record => { if (record.peerId === 'server') { late.push(record); } else { take(record); } };
+                    const gone = [...display.entities.keys()].find(uuid => uuid.startsWith(NPC) && uuid !== other
+                        && !display.entities.get(uuid)!.components.has(PlayerEscortComponent))!;
+                    serverInputs([{ kind: 'removeEntity', uuid: gone }]);
+                    await step(3);
+                    await press(a, 'plunderCargo');
+                    await confirmed(a);
+                    expect(late.length).toBe(1);
+                    expect(display.entities.has(gone)).toBeTrue();
+                    const mine = has(display, a.shipUuid);
+                    expect(mine.cargo).toEqual([['cargo:1', 7]]);
+                    goOffline(a, { halfOpen: false });
+                    at.now = true;
+                    host.integrateStaged = take;
+                    late.forEach(take);
+                    const engine = a.host['core'], before = engine.tick;
+                    a.host.step();
+                    expect(before - late[0]!.tick).withContext('ticks late').toBeGreaterThan(2);
+                    expect(engine.tick).withContext('it stands where it stood').toBe(before);
+                    expect(resyncing(a)).toBeTrue();
+                    await reconnect(a);
+                    await until(() => !resyncing(a), 'the room');
+                    await step(120);
+                    await archive.update();
+                    for (const world of [display, archive.archiveWorld!, b.world]) {
+                        expect(has(world, a.shipUuid)).toEqual(mine);
+                        expect(world.entities.has(gone)).toBeFalse();
+                        if (world.entities.has(other)) { expect(cargoOf(world, other)).toEqual([]); }
+                    }
+                    nothingOwed(fleet);
+                    expect(desyncs).toEqual([]);
+                }, SPEC_MS);
+            }
+
+            /** What comes between the failure and the answer, and what there is of a's then. */
+            const BETWEEN: Record<string, { lineHolds: boolean, act(scene: Awaited<ReturnType<typeof plundered>>): Promise<unknown>, ship: boolean }> = {
+                'a landing, offline': { lineHolds: false, ship: false, act: async ({ a }) => a.client.removeEntity(a.shipUuid) },
+                'a landing': { lineHolds: true, ship: false, act: async ({ a }) => a.client.removeEntity(a.shipUuid) },
+                'its death in the room': { lineHolds: true, ship: false, act: async ({ a }) =>
+                    serverInputs([{ kind: 'removeEntity', uuid: a.shipUuid }]) },
+                // (As the first answer is there, and not taken yet.)
+                ...Object.fromEntries([false, true].map(unheard => [`the line going once more${unheard ? ', unheard' : ''}`, { lineHolds: false, ship: true,
+                    act: async ({ a }: { a: Peer }) => {
+                        const host = a.host as unknown as { reconstructFromRoom(...args: unknown[]): Promise<boolean> };
+                        const rebuild = host.reconstructFromRoom.bind(host);
+                        let answered = false, go = () => { };
+                        const hold = new Promise<void>(resolve => { go = resolve; });
+                        host.reconstructFromRoom = async (...args) => {
+                            host.reconstructFromRoom = rebuild;
+                            answered = true;
+                            await hold;
+                            return await rebuild(...args);
+                        };
+                        await reconnect(a);
+                        await until(() => answered, 'the answer');
+                        goOffline(a, { halfOpen: unheard });
+                        go();
+                        await sleep(30);
+                        expect(resyncing(a)).toBeTrue();
+                    } }])),
+            };
+            for (const [what, { lineHolds, act, ship }] of Object.entries(BETWEEN)) for (const rust of [true, false]) {
+                it(`has all once after ${what} before the room is back: ${rust ? 'Rust breaks' : 'another core says no'}`, async () => {
+                    const scene = await plundered(rust, 'breaks in a rollback'), { a, b, at, display, fleet, escort, other, goesBackTo } = scene;
+                    await press(a, 'plunderCargo');
+                    await confirmed(a);
+                    const mine = has(display, a.shipUuid);
+                    expect(mine.cargo).toEqual([['cargo:1', 7]]);
+                    if (!lineHolds) { goOffline(a, { halfOpen: false }); }
+                    at.now = true;
+                    expect(a.host['core'].rollbackTo(goesBackTo)).toBeFalse();
+                    a.host.step();
+                    expect(resyncing(a)).toBeTrue();
+                    await act(scene);
+                    if (!lineHolds) { await reconnect(a); }
+                    await until(() => !resyncing(a), 'the room');
+                    await step(200);
+                    await archive.update();
+                    for (const world of [display, archive.archiveWorld!, b.world]) {
+                        expect(world.entities.has(a.shipUuid)).toBe(ship);
+                        if (ship) { expect(has(world, a.shipUuid)).toEqual(mine); }
+                        expect([...world.entities.values()].filter(({ components }) =>
+                            components.get(PlayerEscortComponent)?.player === a.shipUuid).length).withContext('escorts').toBe(1);
+                        if (world.entities.has(other)) { expect(cargoOf(world, other)).toEqual([]); }
+                    }
+                    expect(escort).toBeDefined();
+                    nothingOwed(fleet);
+                    expect(desyncs).toEqual([]);
+                }, SPEC_MS);
+            }
+            for (const rust of [true, false]) for (const lineHolds of [true, false]) {
+                it(`jumps on, once, when ${rust ? 'Rust breaks' : 'another core says no'} in it${lineHolds ? '' : ', and the line goes'}`, async () => {
+                    const { a, b, at } = await plundered(rust, 'breaks in the next tick');
+                    const snapshot = a.client.snapshot.bind(a.client), jumped: unknown[] = [];
+                    a.client.snapshot = () => {
+                        const frame = snapshot();
+                        jumped.push(...frame.events.filter(({ name }) => name === FinishJumpEvent.name));
+                        return frame;
+                    };
+                    await putBeside(a.shipUuid, a.shipUuid, ({ components }) => {
+                        components.set(MovementStateComponent, { ...components.get(MovementStateComponent)!, position: new Position(5000, 0) });
+                    });
+                    a.client.setPlayerJumpRoute(['nova:129']);
+                    await press(a, 'hyperjump');
+                    await step(40);
+                    if (!lineHolds) { goOffline(a, { halfOpen: false }); }
+                    at.now = true;
+                    a.host.step();
+                    relay.advanceTicks(30);
+                    if (!lineHolds) { await reconnect(a); }
+                    await until(() => !resyncing(a), 'the room');
+                    expect(jumped).toEqual([]);
+                    await step(400);
+                    await archive.update();
+                    expect(jumped.length).toBe(1);
+                    for (const world of [a.world, archive.archiveWorld!, b.world]) {
+                        expect(world.entities.has(a.shipUuid)).toBeFalse();
+                        expect([...world.entities.values()].filter(({ components }) =>
+                            components.get(PlayerEscortComponent)?.player === a.shipUuid)).toEqual([]);
+                    }
+                    expect(desyncs).toEqual([]);
+                }, SPEC_MS);
             }
             for (const how of HOWS) for (const what of ['the cargo of a boarded ship', 'a captured ship to fly']) {
                 it(`has ${what} while the line holds: Rust ${how}`, () => expectHad(DEEDS[what], how, true, 1, true), SPEC_MS);

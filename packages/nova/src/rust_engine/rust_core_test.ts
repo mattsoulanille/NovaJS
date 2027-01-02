@@ -628,6 +628,45 @@ describe('the Rust engine behind the host\'s interface', () => {
             expect(rust.tick).toBe(31);
         });
 
+        it('at the end of a rollback, as it is asked for the deal in it: where it stood before', async () => {
+            await fleet();
+            const moved = record(33, ME, { kind: 'jettisonCargo' });
+            both(core => steps(core, 40));
+            rust.setInputs(33, [moved]);
+            rust['booked'] = 40;
+            // (Once it is back, and not before it goes.)
+            breaksDown(rust, () => rust.tick === 40 && rust['given'].get(33)?.[0] === moved, ['answers']);
+            expect(rust.rollbackTo(32)).toBeFalse();
+            expect(rust.refusal).toBe(BROKE_DOWN);
+            expect(rust.tick).toBe(40);
+            expect(rust['wayLeft']).toBeUndefined();
+            expect(answers(rust, UUIDS)).toEqual(answers(standard, UUIDS));
+            expect([...rust.futureInputs()]).toEqual([[moved]]);
+        });
+
+        it('after a deed of this peer\'s pilot or its escort, and not after another\'s', async () => {
+            await fleet();
+            both(core => { steps(core, 20); core.frame(); });
+            const frame = (uuid: string, name: string, gone = false) => ({ added: [], removed: [],
+                changed: [[uuid, { changed: gone ? [] : [[name, null]], removed: gone ? [name] : [] }]] }) as unknown as EntityFrame;
+            const books = (uuid: string, name: string, gone = false) => rust['books'](frame(uuid, name, gone));
+            for (const name of ['Missions', 'ControlBitsComponent', 'ActiveRanksComponent', 'SystemLegalRecords', 'CombatRating', 'StoredShips',
+                'CronStates', 'GameDate', 'DominatedStellars', 'PlayerNames', 'ShipPaint', 'PendingAutoAbortShips', 'PendingMissionNotices',
+                'PendingStellarSetStrings', 'ReinforcementCalls']) {
+                expect(rust['room'].componentNames).toContain(name);
+                expect([books('ship', name), books('ship', name, true), books('escort', name), books('stranger', name)])
+                    .withContext(name).toEqual([true, true, false, false]);
+            }
+            expect(['ship', 'escort', 'stranger'].map(uuid => books(uuid, 'OutfitsStateComponent'))).toEqual([true, true, false]);
+            for (const name of ['Credits', 'Cargo', 'Ship', 'PlayerEscort', 'Boarding']) {
+                expect(rust['room'].componentNames).toContain(name);
+                expect([books('stranger', name), books('stranger', name, true)]).withContext(name).toEqual([true, true]);
+            }
+            for (const name of ['MovementState', 'Shield', 'Fuel', 'WeaponsStateComponent']) {
+                expect(books('ship', name)).withContext(name).toBeFalse();
+            }
+        });
+
         it('after many deals: some for every tick it may go back to, and never more than two in 15 ticks', async () => {
             await fleet();
             for (let i = 0; i < 300; i++) {

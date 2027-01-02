@@ -73,7 +73,7 @@ if (!files.length) {
 /** The files of which one takes most of the time go in parts, by the names of
  * their specs: [file, the pattern of the names]. */
 const PARTS = {
-    reconnect_reentry: ['#499', '#501', '^(?!.*(#499|#501))'],
+    reconnect_reentry: ['#499', '#501', '#529.* once: Rust breaks', '#529(?!.* once: Rust breaks)', '^(?!.*(#499|#501|#529))'],
     late_inputs: ['^the settle window (holds|leaves)', '^the settle window (?!holds|leaves)',
         '^with direct', '^(?!the settle window|with direct)'],
 };

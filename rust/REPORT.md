@@ -50,7 +50,17 @@ In Chrome, with the whole game's data, medians. A step must fit into 16.7 ms.
 
 Real fights gain about as much.
 
-**In the game a rollback costs a little more than that.** Before it the game takes out what the player has, in case the engine breaks down on the way (1 January, in Node). In the made-up fight of 110 ships that is 0.4 ms for each rollback, whatever its length: one of 10 steps takes 1.7 ms instead of 1.3, one of a second about a twentieth more. In a small room it is under 0.1 ms. The same is done after a picture with a deal in it (money, cargo, a hull, a new escort or fighter); if that were so in every single step, a step of the large made-up fight would take 0.4 ms longer.
+**In the game a rollback costs a little more than that.** Before it the game takes out what the players have, in case the engine breaks down on the way. What that costs goes by how many ships belong to a player (their own, escorts, fighters), not by how many there are, and not by the length of the rollback. Measured in Node, 1 January (`packages/nova/scripts/rust_core_benchmark.mjs`, on a computer that had other work too):
+
+| Room | each time | a rollback of 10 steps, with it |
+|---|---|---|
+| four pilots and the system's traffic | 0.1 ms | 0.4 ms |
+| 110 ships of the room's own, four pilots, some 20 fighters | 0.35 ms | 1.6 ms |
+| the same, all 110 called in by one player (`--owned`) | 1.1 ms | 2.9 ms |
+
+All three are made-up rooms. In a game the ships around you are the room's own, as in the first two rows; the third is the worst there can be.
+
+The same is done every 15 steps, and after a picture in which a player did something that must not be lost (money, cargo, a mission, a kill, a round fired). In the second room, with one pilot made to kill 14 ships in 13 seconds, that came 20 times more, and its mean step was not measurably longer.
 
 Real fights give the same picture, in proportion rather less.
 

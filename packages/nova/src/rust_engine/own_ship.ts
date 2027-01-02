@@ -1,14 +1,15 @@
 import type { EncodedEntity } from 'nova_ecs/plugins/serializer_plugin';
 import type { EncodedSimulationBridgeEvent } from '../communication/simulation_bridge_events.js';
 import type { EntityDelta, EntityFrame } from '../communication/simulation_frame.js';
-import { ControlledByComponent, PlayerShipSelector } from '../nova_plugin/player/index.js';
+import { ControlledByComponent, PlayerEscortComponent, PlayerShipSelector } from '../nova_plugin/player/index.js';
 
-const MARK = PlayerShipSelector.name!, CONTROLLED_BY = ControlledByComponent.name!;
+const MARK = PlayerShipSelector.name!, CONTROLLED_BY = ControlledByComponent.name!, ESCORT = PlayerEscortComponent.name!;
 
 /** As the codec of a marker gives it. */
 const marker = (): [string, unknown] => [MARK, null];
 
 const peerOf = (value: unknown) => (value as { peerId?: string } | null | undefined)?.peerId;
+const playerOf = (value: unknown) => (value as { player?: string } | null | undefined)?.player;
 
 /**
  * Which ship is this peer's own (PlayerShipSelector). The display lives by
@@ -23,6 +24,8 @@ export class OwnShip {
     private readonly pilots = new Map<string, string | undefined>();
     /** Those of them with the mark, as the display has it. */
     private readonly marked = new Set<string>();
+    /** The escorts that the display has, and whose ship they belong to. */
+    private readonly escorts = new Map<string, string | undefined>();
 
     /** A step was played while the room called this peer `peer`. (While it has
      * no name the marks stay as they are.) */
@@ -38,11 +41,18 @@ export class OwnShip {
     /** The display has nothing. */
     clear() {
         this.pilots.clear();
+        this.escorts.clear();
         this.marked.clear();
     }
 
     isMarked(uuid: string) {
         return this.marked.has(uuid);
+    }
+
+    /** Whether `uuid` is an escort of the ship with the mark. */
+    isEscort(uuid: string) {
+        const player = this.escorts.get(uuid);
+        return player !== undefined && this.marked.has(player);
     }
 
     private isOwn(peer: string | undefined) {
@@ -53,6 +63,7 @@ export class OwnShip {
     frame({ added, changed, removed, ...rest }: EntityFrame): EntityFrame {
         for (const uuid of removed) {
             this.pilots.delete(uuid);
+            this.escorts.delete(uuid);
             this.marked.delete(uuid);
         }
         for (const [uuid, { components }] of added) {
@@ -60,8 +71,18 @@ export class OwnShip {
             if (controlled) {
                 this.pilots.set(uuid, peerOf(controlled[1]));
             }
+            const escort = components.find(([name]) => name === ESCORT);
+            if (escort) {
+                this.escorts.set(uuid, playerOf(escort[1]));
+            }
         }
         for (const [uuid, delta] of changed) {
+            const escort = delta.changed.find(([name]) => name === ESCORT);
+            if (escort) {
+                this.escorts.set(uuid, playerOf(escort[1]));
+            } else if (delta.removed.includes(ESCORT)) {
+                this.escorts.delete(uuid);
+            }
             const controlled = delta.changed.find(([name]) => name === CONTROLLED_BY);
             if (controlled) {
                 this.pilots.set(uuid, peerOf(controlled[1]));

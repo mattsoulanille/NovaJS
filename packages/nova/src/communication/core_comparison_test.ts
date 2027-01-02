@@ -397,6 +397,33 @@ describe('Two simulation cores under one bridge host', () => {
         expect(rust.counts['wire forms']).toBeGreaterThan(20);
     }, 60_000);
 
+    for (const planted of [false, true]) {
+        it(planted ? 'finds a record that a core which refused makes up' : 'has nothing against what a core says of its records that refuses in a rollback', async () => {
+            const gameData = await getSyntheticGameData();
+            const engine = await engineForSpec(gameData);
+            let handed = 0;
+            const trace = await playFeed(feed, { makeWorld: () => makeSystem(SYSTEM, gameData, 'worker'), gameData, states: false,
+                prepareCore: async world => {
+                    const make = await rustCoreFactory(engine, world);
+                    return options => {
+                        const core = make(options);
+                        // (In a rollback that brings a record: the way that was left had not seen it.)
+                        breaksDown(core, () => (core['wayLeft']?.changed.length ?? 0) > 0);
+                        const future = core.futureInputs.bind(core);
+                        core.futureInputs = () => {
+                            const lists = future(), { unplayed } = core as unknown as { unplayed: InputRecord[][] };
+                            handed = Math.max(handed, unplayed.length);
+                            return planted && unplayed.length > 0 ? [[structuredClone(unplayed[0]![0]!)], ...lists.slice(1)] : lists;
+                        };
+                        return core;
+                    };
+                } });
+            expect(trace.counts['host:coreRefused']).toBe(1);
+            expect(handed).toBeGreaterThan(0);
+            expect((trace.counts['CONTRACT'] ?? 0) > 0).withContext(trace.rows.find(({ what }) => what === 'CONTRACT')?.value ?? '').toBe(planted);
+        }, 60_000);
+    }
+
     it('takes the events of a core that holds them until its frame', async () => {
         type Event = Parameters<CoreOptions['listener']['event']>[0];
         let held: Event[] = [];

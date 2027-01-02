@@ -15,8 +15,14 @@ import type { InputRecord } from '../communication/simulation_input.js';
 import { systemOrderHash } from '../communication/system_order.js';
 import { TypeScriptStaging } from '../communication/typescript_core.js';
 import { SimulationGameDataResource, SystemIdResource } from '../nova_plugin/core/index.js';
-import { CreditsComponent, PlayerEscortComponent } from '../nova_plugin/player/index.js';
-import { CargoComponent, OutfitsStateComponent, ShipComponent } from '../nova_plugin/ship/index.js';
+import { ActiveRanksComponent, ControlBitsComponent } from '../nova_plugin/ncb/index.js';
+import {
+    CreditsComponent, CronStatesComponent, DominatedComponent, GameDateComponent, MissionsComponent, PendingAutoAbortShipsComponent,
+    PendingMissionNoticesComponent, PendingStellarSetStringsComponent, PlayerEscortComponent, PlayerNamesComponent,
+    ReinforcementCallsComponent, ShipPaintComponent, StoredShipsComponent,
+} from '../nova_plugin/player/index.js';
+import { CombatRatingComponent, LegalRecordsComponent } from '../nova_plugin/reputation/index.js';
+import { BoardingComponent, CargoComponent, OutfitsStateComponent, ShipComponent } from '../nova_plugin/ship/index.js';
 import { EngineCalls, EngineSaysNo } from './engine_calls.js';
 import { recordsJson } from './engine_json.js';
 import { engineLoader } from './engine_loader.js';
@@ -287,8 +293,16 @@ interface WayLeft {
 }
 
 /** What changes in a deal: its other half is with somebody else, or the page
- * has booked it (FleetLedger). */
-const BOOKED = new Set([CreditsComponent, CargoComponent, ShipComponent, PlayerEscortComponent].map(({ name }) => name));
+ * has booked it (FleetLedger). (Of what was taken, Boarding has the fuel: how
+ * much there is of that changes by itself.) */
+const BOOKED = new Set([BoardingComponent, CargoComponent, CreditsComponent, PlayerEscortComponent, ShipComponent]
+    .map(({ name }) => name));
+/** What a pilot's saved game has of the ship besides (extractSaveData). None of
+ * it changes with the time alone. */
+const OF_THE_PILOT = new Set([ActiveRanksComponent, CombatRatingComponent, ControlBitsComponent, CronStatesComponent,
+    DominatedComponent, GameDateComponent, LegalRecordsComponent, MissionsComponent, OutfitsStateComponent,
+    PendingAutoAbortShipsComponent, PendingMissionNoticesComponent, PendingStellarSetStringsComponent, PlayerNamesComponent,
+    ReinforcementCallsComponent, ShipPaintComponent, StoredShipsComponent].map(({ name }) => name));
 
 /** The simulation in Rust. */
 export class RustCore implements SimulationCore {
@@ -563,8 +577,9 @@ export class RustCore implements SimulationCore {
         while (went && this.tick < present && !this.stopped) {
             this.step();
         }
-        this.wayLeft = undefined;
+        // (Until these are taken the way that was left is the better one to hand over.)
         this.keepBooked();
+        this.wayLeft = undefined;
         return went && !this.stopped;
     }
 
@@ -712,12 +727,16 @@ export class RustCore implements SimulationCore {
     }
 
     /** Whether `frame` has a deal in it: money, cargo or a hull that changes, an
-     * escort (or a fighter) that is new, something that this peer's ship spends
-     * or is given. */
+     * escort (or a fighter) that is new or released, something that this peer's
+     * ship spends or is given, or that its pilot has done. */
     private books({ added, changed }: EntityFrame) {
         return added.some(([, { components }]) => components.some(([name]) => name === PlayerEscortComponent.name))
-            || changed.some(([uuid, delta]) => delta.changed.some(([name]) => BOOKED.has(name)
-                || name === OutfitsStateComponent.name && this.ownShip.isMarked(uuid)));
+            || changed.some(([uuid, delta]) => {
+                const counts = (name: string) => BOOKED.has(name)
+                    || OF_THE_PILOT.has(name) && this.ownShip.isMarked(uuid)
+                    || name === OutfitsStateComponent.name && this.ownShip.isEscort(uuid);
+                return delta.changed.some(([name]) => counts(name)) || delta.removed.some(counts);
+            });
     }
 
     /** No answers are from before the last deal: whoever goes on with them
