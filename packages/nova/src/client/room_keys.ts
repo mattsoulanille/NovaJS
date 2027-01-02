@@ -82,6 +82,18 @@ export function describeJoinRefusal(reason: string): string[] {
     ];
 }
 
+/**
+ * What the lost-sync dialog says when the relay refused this page as it came
+ * BACK to a room it had been in: the server was started again with other
+ * files, or as another version (`reason`: as for describeJoinRefusal).
+ */
+export function describeReturnRefusal(reason: string): string {
+    return (reason.startsWith('wire schema')
+        ? 'The server now runs a different version of the game.'
+        : 'The server now runs different game files.')
+        + '\n\nReload the page to continue from your last save.';
+}
+
 /** At most this many plug-ins' resource lists are fetched for one notice. */
 const MAX_DETAIL_FETCHES = 8;
 

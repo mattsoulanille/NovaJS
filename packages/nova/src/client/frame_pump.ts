@@ -772,7 +772,7 @@ export class FramePump {
                     // for good (#333): save, freeze, offer a reload. The
                     // frame carries no state; nothing is applied, and the
                     // `desynced` state stops this pump from here on.
-                    onResyncFailed(runtime, live);
+                    onResyncFailed(runtime, live, frame.resyncRefusal);
                     return;
                 }
                 this.stepRequests.set(frame, request);
@@ -898,7 +898,7 @@ export class FramePump {
         try {
             for (const frame of live.entryFrames ?? []) {
                 if (frame.resyncFailed) {
-                    onResyncFailed(this.runtime, live);
+                    onResyncFailed(this.runtime, live, frame.resyncRefusal);
                     return;
                 }
                 this.applyFrame(live, frame, {

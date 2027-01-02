@@ -31,7 +31,7 @@ import {
 } from "../nova_plugin/missions/index.js";
 import { canonicalDesyncHash, DesyncDump, RollbackLogEntry, SpeedVote, STATE_HASH_INTERVAL, wrapRollbackMessage, DataDeclaration } from "./rollback_protocol.js";
 import { InputRefusedNotice, JoinRequestPace, relayServer, requestCatchUp, subscribeRollbackMessages } from "./rollback_messages.js";
-import { encodedEntityStamps, entityStamps, restampEncodedEntity } from "./peer_identity.js";
+import { encodedEntityStamps, entityStamps, restampEncodedEntity, restampEntity } from "./peer_identity.js";
 import { classifyPeerDeparture } from "./peer_departure.js";
 import { roomCouldMint, withFreshIds } from "./reentry_ids.js";
 import { leaveRestartedRoom } from "../nova_plugin/pilot/index.js";
@@ -1460,11 +1460,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      */
     protected async reconstructFromRoom(timeoutMs: number,
         { fresh }: { fresh: boolean }): Promise<boolean> {
+        // Before anything can end this one: it is this join's refusal that
+        // counts, not an earlier one's.
+        this.joinRefusal = undefined;
         const communicator = this.world.resources.get(CommunicatorResource);
         if (!communicator?.uuid) {
             return false;
         }
-        this.joinRefusal = undefined;
         // Carry this peer's Caps Lock vote inside joinRequest so a joiner
         // with Caps Lock already on (or a reconnecting peer) votes yes
         // atomically with its join without ever flipping a 2x room to 1x (#371).
@@ -2562,6 +2564,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * one. While a resync rebuilds the world that waits for its end
      * (`rebuilt`): only then is it known on which connection the room
      * answered, and so which fleet is the one to put back.
+     *
+     * A world that is in no room (the relay refused it, WorkerRoomCommunicator
+     * detach) has nothing to re-enter: its ships are given the new id where
+     * they are. They have to follow it all the same, since the client goes
+     * by the new id at once: under the old one the player's ship would be
+     * somebody else's to it, and the one it puts back after a landing would
+     * be refused here as somebody else's.
      */
     private noteIdentity(rebuilt = false) {
         const current = this.world.resources.get(CommunicatorResource)?.uuid;
@@ -2578,6 +2587,14 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         this.logRollbackEvent('identityChanged');
+        if (relayServer(this.world.resources.get(CommunicatorResource))
+            === undefined) {
+            for (const entity of this.world.entities.values()) {
+                restampEntity(entity,
+                    id => this.isStaleOwnId(id, current), current);
+            }
+            return;
+        }
         // Answered while the connection that had the fleet was still up, the
         // rebuilt world has it as the room did: without what the room had
         // lost by then.
@@ -2704,6 +2721,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 this.world.resources.get(CommunicatorResource)?.uuid;
             if (this.lostPeerId !== undefined) {
                 this.ownPeerIds.add(this.lostPeerId);
+            }
+            if (relayServer(this.world.resources.get(CommunicatorResource))
+                === undefined) {
+                // No re-entry follows, and what dies here is dead.
+                this.wasConnected = false;
+                return;
             }
             // What died after an earlier drop that no re-entry has followed
             // yet comes back all the same: it is kept as it was then.
@@ -3563,6 +3586,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return {
                 added: [], changed: [], removed: [], events: [],
                 ...(announce ? { resyncFailed: true } : {}),
+                ...(announce && this.joinRefusal !== undefined
+                    ? { resyncRefusal: this.joinRefusal } : {}),
             };
         }
         if (this.resyncing) {

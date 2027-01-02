@@ -7,11 +7,14 @@ import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import { CommunicatorResource, MultiplayerData } from 'nova_ecs/plugins/multiplayer_plugin';
 import { SerializerResource } from 'nova_ecs/plugins/serializer_plugin';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
+import { BehaviorSubject } from 'rxjs';
 import { advanceSimulationDebt } from '../client/frame_pump.js';
-import { describeJoinRefusal } from '../client/room_keys.js';
+import { describeJoinRefusal, describeReturnRefusal } from '../client/room_keys.js';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { makeSystem, SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
-import { ControlledByComponent } from '../nova_plugin/player/index.js';
+import {
+    ControlledByComponent, NO_DEAL, PlayerEscortComponent, PlayerShipSelector,
+} from '../nova_plugin/player/index.js';
 import { makeShip } from '../nova_plugin/ship/index.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
 import { DataDeclaration, unwrapRollbackMessage } from './rollback_protocol.js';
@@ -42,7 +45,7 @@ describe('a page the room refuses', () => {
     let now: number;
     let timers: { due: number, ms: number, fire: () => void }[];
     let server: MockCommunicator;
-    let me: MockCommunicator;
+    let me: MockCommunicator & { identity: BehaviorSubject<string | undefined> };
     let relay: RollbackRelay | undefined;
 
     beforeEach(() => {
@@ -52,7 +55,8 @@ describe('a page the room refuses', () => {
         now = 1000;
         spyOn(performance, 'now').and.callFake(() => now);
         server = new MockCommunicator('server');
-        me = new MockCommunicator('me');
+        me = Object.assign(new MockCommunicator('me'),
+            { identity: new BehaviorSubject<string | undefined>('me') });
         const all = new Map([['server', server], ['me', me]]);
         for (const peer of all.values()) {
             peer.mockPeers = all;
@@ -98,16 +102,17 @@ describe('a page the room refuses', () => {
         });
         world.resources.set(CommunicatorResource, worker);
         const host = new SimulationBridgeHost(world, gameData,
-            { dataDeclaration: MINE });
+            { dataDeclaration: MINE, resyncRetryMs: 10 });
         return { gameData, world, worker, host };
     }
     type Page = Awaited<ReturnType<typeof makePage>>;
 
-    /** As a system entry puts the player in. */
-    async function enter({ gameData, world, host }: Page) {
+    /** As a system entry, or a lift-off, puts the player in: under the id
+     * the page has by then. */
+    async function enter({ gameData, world, host }: Page, escorted = false) {
         const ship = makeShip((await gameData.data.Ship.get(SYNTHETIC.ships.skiff))!);
-        ship.components.set(ControlledByComponent, { peerId: 'me' });
-        ship.components.set(MultiplayerData, { owner: 'me' });
+        ship.components.set(ControlledByComponent, { peerId: me.uuid! });
+        ship.components.set(MultiplayerData, { owner: me.uuid! });
         const movement = ship.components.get(MovementStateComponent)!;
         movement.position = new Position(0, 50);
         movement.rotation = new Angle(1);
@@ -115,6 +120,19 @@ describe('a page the room refuses', () => {
         await completeEntity(world, ship);
         await host.addEntity('ship',
             world.resources.get(SerializerResource)!.encode(ship));
+        if (escorted) {
+            const escort = makeShip((await gameData.data.Ship.get(SYNTHETIC.ships.skiff))!);
+            escort.components.set(MultiplayerData, { owner: me.uuid! });
+            escort.components.set(PlayerEscortComponent, {
+                player: 'ship', parent: 'ship', provenance: 'hired',
+                deal: NO_DEAL,
+            });
+            escort.components.get(MovementStateComponent)!.position =
+                new Position(100, 50);
+            await completeEntity(world, escort);
+            await host.addEntity('escort',
+                world.resources.get(SerializerResource)!.encode(escort));
+        }
         await host.catchUpToRoomClock();
     }
 
@@ -228,6 +246,103 @@ describe('a page the room refuses', () => {
             expect(await page.host.resync(true)).toBeFalse();
             expect(kindsSent().filter(kind => kind === 'joinRequest').length)
                 .toBe(1);
-            expect(page.host.snapshot().resyncFailed).toBeTrue();
+            const { resyncFailed, resyncRefusal } = page.host.snapshot();
+            expect(resyncFailed).toBeTrue();
+            expect(describeReturnRefusal(resyncRefusal!)).toBe(
+                'The server now runs different game files.\n\n'
+                + 'Reload the page to continue from your last save.');
+            expect(describeReturnRefusal('wire schema differs')).toBe(
+                'The server now runs a different version of the game.\n\n'
+                + 'Reload the page to continue from your last save.');
         });
+
+    /** The line goes, and the next one gives the page another id. */
+    function newLine(uuid: string) {
+        me.connected.next(false);
+        me.uuid = uuid;
+        me.connected.next(true);
+        me.identity.next(uuid);
+    }
+
+    for (const [drops, lines] of [
+        ['one drop', [['b']]],
+        ['several', [['b'], ['c'], ['d']]],
+        ['two between one frame and the next', [['b', 'c'], ['d', 'e']]],
+    ] as [string, string[][]][]) {
+        it(`plays on under the page's new id after ${drops}: flies, lands, `
+            + 'lifts off, with its escort', async () => {
+                openRoom(THEIRS);
+                pass(5000);
+                const page = await makePage();
+                await joinOrPlayAlone(page.host, page.worker);
+                server.allMessages.length = 0;
+                await enter(page, true);
+                frames(page, 30);
+                const { world, host } = page;
+                const part = (uuid: string) => world.entities.get(uuid)?.components;
+                const angle = () =>
+                    part('ship')!.get(MovementStateComponent)!.rotation.angle;
+                const expectMine = () => {
+                    expect(part('ship')?.get(ControlledByComponent))
+                        .toEqual({ peerId: me.uuid! });
+                    expect(part('ship')?.has(PlayerShipSelector)).toBeTrue();
+                    for (const uuid of ['ship', 'escort']) {
+                        expect(part(uuid)?.get(MultiplayerData)?.owner)
+                            .withContext(uuid).toBe(me.uuid!);
+                    }
+                };
+                expectMine();
+                for (const ids of lines) {
+                    // A key held through it goes on working, and is let go.
+                    host.controlEvents([{ action: 'turnLeft', state: 'start' }]);
+                    frames(page, 5);
+                    ids.forEach(newLine);
+                    const before = angle();
+                    frames(page, 5);
+                    expect(angle()).not.toBe(before);
+                    host.controlEvents([{ action: 'turnLeft', state: false }]);
+                    frames(page, 60);
+                    const still = angle();
+                    frames(page, 10);
+                    expect(angle()).toBe(still);
+                    expectMine();
+
+                    // A landing takes the ships out; the lift-off brings
+                    // them back under the page's id.
+                    host.removeEntity('ship');
+                    host.removeEntity('escort');
+                    frames(page, 10);
+                    expect(part('ship')).toBeUndefined();
+                    expect(part('escort')).toBeUndefined();
+                    if (ids.length > 1) {
+                        // Under an id that is gone before the next frame.
+                        newLine(ids[0] + ids[0]);
+                        await enter(page, true);
+                        newLine(ids[1] + ids[1]);
+                    } else {
+                        await enter(page, true);
+                    }
+                    frames(page, 10);
+                    expectMine();
+                }
+                expect(host.status().rollbackEvents).toEqual({
+                    identityChanged: lines.flat().length,
+                });
+                expect(kindsSent()).toEqual([]);
+            });
+    }
+
+    it('and that asks again is not ended by the earlier refusal', async () => {
+        openRoom(THEIRS);
+        const page = await makePage();
+        expect(await page.host.joinRoom()).toBeFalse();
+        expect(page.host.joinRefusal).toBeDefined();
+        // The right files by now, and a first try that fails for want of an id.
+        openRoom(MINE);
+        page.worker.uuid = undefined;
+        const asked = page.host.resync(true);
+        page.worker.uuid = 'me';
+        expect(await asked).toBeTrue();
+        expect(page.host.status().resyncFailed).toBeUndefined();
+    });
 });

@@ -49,19 +49,19 @@ export class WorkerRoomCommunicator implements Communicator {
     }
 
     updateRoomState(state: WorkerRoomState) {
-        if (this.detached) {
-            return;
-        }
         if ('uuid' in state && state.uuid !== undefined) {
             this.uuid = state.uuid;
+            if (this.detached) {
+                this.peers.current.next(new Set([state.uuid]));
+            }
         }
-        if (state.peers) {
+        if (state.peers && !this.detached) {
             this.peers.current.next(new Set(state.peers));
         }
         if (typeof state.connected === 'boolean') {
             this.connected.next(state.connected);
         }
-        if (state.servers) {
+        if (state.servers && !this.detached) {
             this.servers.next(new Set(state.servers));
         }
     }
@@ -86,6 +86,9 @@ export class WorkerRoomCommunicator implements Communicator {
      * Cuts this world off from the room for good: nothing more is
      * received or sent, and the room shows no server, so the world plays
      * on alone (a join the relay refused, e.g. for different game data).
+     * It still hears of its own line, and of the new id a reconnect brings:
+     * the page it belongs to goes by that one (simulation_bridge_host.ts
+     * noteIdentity).
      */
     detach() {
         this.detached = true;

@@ -117,6 +117,11 @@ export interface SimulationFrame {
      * freezes the universe and offers a reload (client/resync_failure.ts).
      */
     resyncFailed?: boolean;
+    /**
+     * With `resyncFailed`: the relay's reason, when it refused this peer as
+     * it came back (rollback_relay.ts joinRefused). Worker to page only.
+     */
+    resyncRefusal?: string;
 }
 
 /** The entity part of a frame: everything but time, events and pacing. */

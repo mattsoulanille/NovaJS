@@ -34,7 +34,7 @@ describe('the lost-sync dialog (#333)', () => {
         }
     });
 
-    function raise() {
+    function raise(text?: string) {
         const stage = new PIXI.Container();
         const controlEvents = new Subject<ControlEvent>();
         const reload = jasmine.createSpy('reload');
@@ -44,7 +44,7 @@ describe('the lost-sync dialog (#333)', () => {
         owner.bind();
         const notice = showDesyncNotice({
             displayAssets: displayAssets(), stage,
-            centre: { x: 400, y: 300 }, controlEvents, reload,
+            centre: { x: 400, y: 300 }, controlEvents, reload, text,
         });
         const press = (action: ControlEvent['action']) =>
             controlEvents.next({ action, state: 'start' });
@@ -83,6 +83,14 @@ describe('the lost-sync dialog (#333)', () => {
         expect(notice.popup.container.visible).toBeTrue();
         expect(reload).not.toHaveBeenCalled();
         expect(underneath).not.toHaveBeenCalled();
+    });
+
+    it('says what the server is now, when that is why', () => {
+        const { notice } = raise('The server now runs different game files.');
+        const shown = texts(notice.popup.container);
+        expect(shown).toContain('The server now runs different game files.');
+        expect(shown).toContain(DESYNC_NOTICE_BUTTON);
+        expect(shown.some(text => text.includes('lost sync'))).toBeFalse();
     });
 
     it('accept reloads', () => {
