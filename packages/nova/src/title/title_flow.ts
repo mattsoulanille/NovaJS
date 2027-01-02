@@ -24,6 +24,7 @@ import {
 } from '../client/client_state.js';
 import { displayPlayerJumping } from '../client/frame_pump.js';
 import { shipGivenUp } from '../client/lost_transfer.js';
+import { isEntryLeft } from '../client/server_wait.js';
 import { waitForPlayerShip } from '../client/ship_arrival.js';
 import {
     isLegalRecordsUnavailableError, LEGAL_RECORDS_UNAVAILABLE_NOTICE,
@@ -674,6 +675,11 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             // (the plug-in has since been reinstalled) is over.
             releaseActivePilotQuarantine();
         } catch (e) {
+            if (isEntryLeft(e)) {
+                // Nothing failed: the player would not wait for the server.
+                showTitle();
+                return;
+            }
             console.error('Failed to enter game:', e);
             notice = quarantineOnEntryFailure(e);
             showTitle();
