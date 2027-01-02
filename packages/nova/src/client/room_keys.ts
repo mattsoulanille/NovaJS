@@ -64,6 +64,24 @@ export function describeRoomDataMismatch(mine: DataDeclaration,
     ];
 }
 
+/**
+ * What the player is told when the relay itself refused the join (`reason`:
+ * rollback_relay.ts joinRefused), and the page plays on alone in the system.
+ * Of the reason only the plug-ins that differ; the rest is for the console.
+ */
+export function describeJoinRefusal(reason: string): string[] {
+    if (reason.startsWith('wire schema')) {
+        return ['The server runs a different version of the game, so you are '
+            + 'flying here alone. Reload the page to play with others.'];
+    }
+    const at = reason.indexOf('): ');
+    return [
+        'This system is being played with different game files from yours, '
+        + 'so you are flying here alone.',
+        ...(at >= 0 ? reason.slice(at + 3).split('; ') : []),
+    ];
+}
+
 /** At most this many plug-ins' resource lists are fetched for one notice. */
 const MAX_DETAIL_FETCHES = 8;
 

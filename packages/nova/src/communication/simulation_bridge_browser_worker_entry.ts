@@ -34,7 +34,7 @@ import { StepResult } from "./simulation_bridge_api.js";
 import { SimulationFrame } from "./simulation_frame.js";
 import { BrowserSimulationBridgeWorkerApi, BrowserWorkerRoomState } from "./simulation_bridge_browser_worker.js";
 import { EncodedEntity } from "nova_ecs/plugins/serializer_plugin";
-import { WorkerRoomCommunicator } from "./worker_room_communicator.js";
+import { joinOrPlayAlone, WorkerRoomCommunicator } from "./worker_room_communicator.js";
 import { Subject } from "rxjs";
 import type { DataDeclaration } from "./rollback_protocol.js";
 
@@ -109,16 +109,7 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         // Join the room's shared timeline by replaying its input log.
         // joinRequest carries initialSpeedVote atomically so a joiner with
         // Caps Lock already on never momentarily drops a 2x room to 1x (#371).
-        await this.bridge.joinRoom();
-        const joinRefusal = this.bridge.joinRefusal;
-        if (joinRefusal !== undefined) {
-            // The relay will not have this peer (its game data differs
-            // from the room's, docs/byo_data.md): stop listening to the
-            // room and play on alone rather than apply the inputs of a
-            // room whose data this world does not have.
-            communicator.detach();
-        }
-        return joinRefusal !== undefined ? { joinRefusal } : {};
+        return joinOrPlayAlone(this.bridge, communicator);
     }
 
     async updateRoomState(state: BrowserWorkerRoomState) {

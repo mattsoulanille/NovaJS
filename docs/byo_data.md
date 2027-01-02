@@ -517,8 +517,13 @@ schema-only change under protocol 8); a joiner whose fingerprint differs from
 the room's is refused (`joinRefused`, the reason naming the plug-ins and
 resource types) and kept out of the
 room's votes, hashes and inputs. The refused client's simulation worker
-detaches from the room and plays on alone (the rare race where two
-different players enter an empty room in the same instant). A joiner that
+detaches from the room, forgets its clock and plays on alone until its next
+jump, and the player is told so (the rare race where two
+different players enter an empty room in the same instant, or a page that
+could not ask `/roomData`). One refused when it comes BACK to a room (the
+server started again with other files) has no world to play on in: it saves
+and shows the lost-sync dialog at once, and its Reload button brings a page
+with the right files or the right room. A joiner that
 declares nothing (the node tools, an older client) is taken to run the
 server's files.
 

@@ -452,7 +452,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * The room's clock: the server's canonical tick from its periodic
      * tickSync, and when it arrived — extrapolated between syncs.
      */
-    private readonly roomClock: RoomClock;
+    private roomClock: RoomClock;
     /** When the round-trip probe in flight was sent, if one is, and when
      * the last one was. */
     private probeSentAt?: number;
@@ -725,9 +725,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
 
     private readonly dataDeclaration?: DataDeclaration;
     /**
-     * Why the relay last refused this peer's join (its wire schema, or
-     * bring-your-own data that differs from the room's), until a join
-     * succeeds. The browser worker reports it to the page.
+     * Why the relay refused this peer's last join (its wire schema, or
+     * bring-your-own data that differs from the room's), if it did. The
+     * browser worker reports it to the page.
      */
     joinRefusal?: string;
 
@@ -1389,6 +1389,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             if (this.resyncFailed) {
                 return false;
             }
+            if (this.joinRefusal !== undefined) {
+                this.forgetRoom();
+            }
             if (!serverKnown() || this.joinRefusal !== undefined) {
                 console.warn('No room to join; starting at tick 0');
                 return false;
@@ -1397,6 +1400,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 return false;
             }
         }
+    }
+
+    /**
+     * The room would not have this peer, which plays on alone. The relay
+     * told it the time all the same while it asked to join. Kept, that
+     * settled tick would be the last one ever confirmed, and step() would
+     * hold for good MAX_UNCONFIRMED_TICKS after it; and until then the world
+     * would run after the clock of a room it is not in.
+     */
+    private forgetRoom() {
+        this.relayConfirmedTick = undefined;
+        this.forgetOpenTicks();
+        this.roomClock = new RoomClock(this.roomClock.lead);
     }
 
     /** Puts the world back to its genesis, for a reconstruction to start
@@ -1448,6 +1464,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         if (!communicator?.uuid) {
             return false;
         }
+        this.joinRefusal = undefined;
         // Carry this peer's Caps Lock vote inside joinRequest so a joiner
         // with Caps Lock already on (or a reconnecting peer) votes yes
         // atomically with its join without ever flipping a 2x room to 1x (#371).
@@ -2509,6 +2526,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     // Reconstruction staging can fail on a flaky
                     // link; the retry refetches.
                     console.error('Resync reconstruction failed:', error);
+                }
+                if (this.joinRefusal !== undefined) {
+                    // The room changed while this peer was away (a server
+                    // started again with other game files, say). It won't
+                    // have this peer however often it asks, and the relay
+                    // does not even answer a second time: every further
+                    // attempt would stand still for its whole timeout.
+                    this.failTerminally({ attempts: attempt, cause: 'refused' });
+                    return false;
                 }
                 if (!await this.mayRetry(attempt, 'resync')) {
                     return false;

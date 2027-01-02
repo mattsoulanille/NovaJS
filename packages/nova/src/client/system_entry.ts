@@ -104,6 +104,7 @@ import {
 import { applyDisplaySpeed } from './frame_pump.js';
 import { FrameBudget, FrameSliceResource } from './frame_slice.js';
 import { onResyncFailed } from './resync_failure.js';
+import { describeJoinRefusal } from './room_keys.js';
 import { ClientRuntime, SERVER_PEER_TIMEOUT_MS } from './runtime.js';
 import { isSessionEnded, TransitionScope } from './session_transitions.js';
 
@@ -746,9 +747,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
             // The relay would not have this peer (bring-your-own data
             // that differs from the room's, a race the room check above
             // could not see): the worker plays on alone.
-            showDataNotice([
-                'This system\'s players are running different game files, '
-                + 'so you are flying here without them.', joinRefusal]);
+            showDataNotice(describeJoinRefusal(joinRefusal));
         }
         return await bridge.snapshot();
     })();

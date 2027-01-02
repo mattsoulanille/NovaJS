@@ -94,6 +94,24 @@ export class WorkerRoomCommunicator implements Communicator {
     }
 }
 
+/**
+ * Joins the room, or, if its relay will not have this peer (its game data
+ * differs from the room's, docs/byo_data.md), cuts the world off from it:
+ * it plays on alone rather than apply the inputs of a room whose data it
+ * does not have. Returns the relay's reason then.
+ */
+export async function joinOrPlayAlone(
+    bridge: { joinRoom(): Promise<boolean>, joinRefusal?: string },
+    communicator: WorkerRoomCommunicator): Promise<{ joinRefusal?: string }> {
+    await bridge.joinRoom();
+    const { joinRefusal } = bridge;
+    if (joinRefusal === undefined) {
+        return {};
+    }
+    communicator.detach();
+    return { joinRefusal };
+}
+
 /** Where the main thread forwards the room (the worker's API, or a spec's
  * WorkerRoomCommunicator directly). */
 export interface WorkerRoomSink {
