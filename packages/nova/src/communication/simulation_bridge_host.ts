@@ -13,7 +13,7 @@ import {
     loadWireSnapshotGameData,
 } from "../nova_plugin/spawn/index.js";
 import {
-    deriveEntityComponents, ControlEvent, stageEncodedComponentsGameData,
+    deriveEntityComponents, ControlAction, ControlEvent, stageEncodedComponentsGameData,
     SystemIdResource,
 } from '../nova_plugin/core/index.js';
 import {
@@ -35,14 +35,15 @@ import { encodedEntityStamps, entityStamps, restampEncodedEntity } from "./peer_
 import { classifyPeerDeparture } from "./peer_departure.js";
 import { roomCouldMint, withFreshIds } from "./reentry_ids.js";
 import { leaveRestartedRoom } from "../nova_plugin/pilot/index.js";
-import { DeathEvent } from "../nova_plugin/ship/index.js";
+import { DeathEvent, holdFire } from "../nova_plugin/ship/index.js";
 import { systemOrderHash } from "./system_order.js";
 import { hashSimulationState } from "../nova_plugin/simulation_digest.js";
 import {
     makeNpc, scatterShip, stellarPositions, systemScatterExtent,
 } from "../nova_plugin/npc/index.js";
 import {
-    PEER_LOCAL_COMPONENTS, AnalogControlState, ControlledByComponent,
+    AnalogControlState, AUTOPILOT_CANCEL_ACTIONS, AutopilotComponent,
+    ControlledByComponent, PEER_LOCAL_COMPONENTS,
 } from '../nova_plugin/player/index.js';
 import { EncodedSimulationBridgeEvent, getRegisteredSimulationBridgeEvents } from "./simulation_bridge_events.js";
 import {
@@ -356,6 +357,13 @@ function emptyPerfWindow(startedAt: number): PerfWindow {
         events: Object.create(null) as Record<string, number>,
     };
 }
+
+/** The keys that do something for as long as they are down: each leaves a mark
+ * on the ship (a weapon's `firing`, its turning, its thrust) that only the
+ * ship's controls take off again. */
+const LASTING_ACTIONS: readonly ControlAction[] = ['accelerate', 'reverse',
+    'turnLeft', 'turnRight', 'pointTo', 'afterburner', 'firePrimary',
+    'fireSecondary', 'hyperjump'];
 
 /** Whether the steering of the player's ship is all that `inputs` holds. */
 function onlySteering(inputs: readonly SimulationInput[]): boolean {
@@ -683,6 +691,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * ran at, so that neither 2x nor a page that stood still for a while (and
      * has yet to hear what the room did meanwhile) cuts it short. */
     private oldConnectionHeld = { ms: 0, tick: -Infinity };
+    /** What the player holds down, as the page has told this host: the keys
+     * and the joystick. For a ship that is put back (tellHeldControls). */
+    private readonly held = new Set<ControlAction>();
+    private heldStick?: AnalogControlState;
+    /** The player's ship that was put back, and has not been told these yet. */
+    private owedControls?: string;
     /** The identity changed while a resync was running: run another once
      * it ends, so the rejoin happens under the new id. */
     private resyncAgain = false;
@@ -1046,6 +1060,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 break;
             }
             this.holdingForRelay = false;
+            this.tellHeldControls();
             // One tick's share of the queue: a press and its release
             // (a quick tap) never share a record, nor do two presses of
             // one key (tick_inputs.ts); the rest waits for the next tick.
@@ -3047,12 +3062,66 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     orderedShip(order) === captured
                         ? orderTo(order, uuid) : order);
             }
+            const own = entity.components.some(([name]) =>
+                name === ControlledByComponent.name);
+            if (own) {
+                this.owedControls = uuid;
+            }
+            const ship = own ? this.withFireHeld(entity) : entity;
             this.schedule({ kind: 'addEntity', uuid, entity: restarted
-                ? this.offOldClock(entity, restarted.leftAt) : entity });
+                ? this.offOldClock(ship, restarted.leftAt) : ship });
         }
         // Behind the ships, and before whatever is asked of them next.
         this.pendingInputs.push(...this.freedOrders());
         this.logRollbackEvent('reinserted', { entities: batch.length });
+    }
+
+    /** The player's ship as it is put back: its triggers are for what the
+     * player holds then (tellHeldControls), not for what was held when it was
+     * captured. (Escorts fire by their own orders, which they keep.) */
+    private withFireHeld(ship: EncodedEntity): EncodedEntity {
+        const decoded = this.serializer.decode(structuredClone(ship));
+        if (isLeft(decoded)) {
+            return ship;
+        }
+        holdFire(decoded.right);
+        return this.serializer.encode(decoded.right);
+    }
+
+    /**
+     * Tells the player's ship that was put back what the player holds down
+     * now. A captured ship has the marks of the keys (LASTING_ACTIONS), but
+     * not the keys. So it went on firing, turning or thrusting until the next
+     * key, when the release was for a tick that the room never had, or came
+     * while the ship was in no world; and what was still held stopped with
+     * the next key.
+     *
+     * A tick after the ship is in the world: on the tick that brings it, its
+     * weapons do not listen yet. Before whatever else waits: that is newer.
+     */
+    private tellHeldControls() {
+        const ship = this.owedControls === undefined ? undefined
+            : this.world.entities.get(this.owedControls)?.components;
+        if (!ship || ship.get(ControlledByComponent)?.peerId
+            !== this.world.resources.get(CommunicatorResource)?.uuid) {
+            return;
+        }
+        this.owedControls = undefined;
+        // An autopilot steers, whatever the keys say, and ends with any of
+        // those that are the player's own hand on the helm.
+        const flown = ship.has(AutopilotComponent);
+        const controls: SimulationInput[] = [{
+            kind: 'control', events: LASTING_ACTIONS
+                .filter(action => !flown || !AUTOPILOT_CANCEL_ACTIONS.has(action))
+                .map(action => ({
+                    // (A held key is no fresh press.)
+                    action, state: this.held.has(action) ? 'repeat' : false,
+                })),
+        }];
+        if (this.heldStick && !flown) {
+            controls.push({ kind: 'analogControl', ...this.heldStick });
+        }
+        this.pendingInputs.unshift(...controls);
     }
 
     /**
@@ -3256,10 +3325,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     }
 
     controlEvents(events: ControlEvent[]) {
+        for (const { action, state } of events) {
+            if (state === false) {
+                this.held.delete(action);
+            } else {
+                this.held.add(action);
+            }
+        }
         this.schedule({ kind: 'control', events });
     }
 
     analogControl(control: AnalogControlState) {
+        this.heldStick = control.heading === null && control.throttle === null
+            ? undefined : { heading: control.heading, throttle: control.throttle };
         this.schedule({
             kind: 'analogControl',
             heading: control.heading,

@@ -131,6 +131,15 @@ export const WeaponsStateComponent = new Component<WeaponsState>('WeaponsStateCo
  * last really left, for the weapon-glow overlay) is kept.
  */
 export function leaveCombat(entity: Entity): void {
+    holdFire(entity);
+    if (entity.components.get(TargetComponent)?.target !== undefined) {
+        entity.components.set(TargetComponent, { target: undefined });
+    }
+}
+
+/** The guns' half of {@link leaveCombat}: no trigger is held, and no weapon
+ * has an aim of its own. */
+export function holdFire(entity: Entity): void {
     const weapons = entity.components.get(WeaponsStateComponent);
     if (weapons) {
         const cold: WeaponsState = new Map();
@@ -138,8 +147,5 @@ export function leaveCombat(entity: Entity): void {
             cold.set(id, { ...state, firing: false });
         }
         entity.components.set(WeaponsStateComponent, cold);
-    }
-    if (entity.components.get(TargetComponent)?.target !== undefined) {
-        entity.components.set(TargetComponent, { target: undefined });
     }
 }

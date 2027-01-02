@@ -25,7 +25,7 @@ import { freezeOnResyncFailure } from '../client/resync_failure.js';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { connectUrlWithVersion } from '../common/version_handshake.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
-import { ControlEvent, GovtComponent } from '../nova_plugin/core/index.js';
+import { ControlAction, ControlEvent, GovtComponent } from '../nova_plugin/core/index.js';
 import { StellarBribesComponent } from '../nova_plugin/travel/index.js';
 import {
     CarriedClockComponent, prepareCarriedEntitiesForFreshWorld,
@@ -35,7 +35,7 @@ import {
     AggressionComponent, DeathAIComponent, FormationComponent, NpcComponent,
 } from '../nova_plugin/npc/index.js';
 import {
-    CreditsComponent, ControlledByComponent, EscortCommandComponent, EscortIdentityComponent,
+    AutopilotComponent, CreditsComponent, ControlledByComponent, EscortCommandComponent, EscortIdentityComponent,
     escortIdentityOf, isOriginalOf, MissionShipComponent, NO_DEAL,
     PlayerEscortComponent,
 } from '../nova_plugin/player/index.js';
@@ -2949,6 +2949,135 @@ describe('a socket reconnect mid-game (#354)', () => {
                 }
             }, SPEC_MS);
         }
+
+        describe('and the keys', () => {
+            /** What the keys left on a's ship. */
+            const marks = (peer: Peer) => [archive.archiveWorld, peer.world].map(world => {
+                const { components } = world!.entities.get(peer.shipUuid)!;
+                const { turning, accelerating, turnTo } = components.get(MovementStateComponent)!;
+                return {
+                    firing: [...components.get(WeaponsStateComponent)!]
+                        .filter(([, { firing }]) => firing).map(([id]) => id),
+                    turning, accelerating, steered: turnTo !== null && turnTo !== undefined,
+                };
+            });
+            const press = (peer: Peer, state: 'start' | false, ...actions: ControlAction[]) =>
+                peer.client.controlEvents(actions.map(action => ({ action, state })));
+            const still = { firing: [], turning: 0, accelerating: 0, steered: false };
+            const all = ['firePrimary', 'turnLeft', 'accelerate'] as const;
+            const busy = { firing: ['nova:128'], turning: -1, accelerating: 1, steered: false };
+
+            /** a holds `all` down and loses the line. */
+            const begin = async () => {
+                const a = await makePeer('a', 0);
+                await makePeer('b', 2000);
+                await step(60);
+                press(a, 'start', ...all);
+                await step(60);
+                expect(marks(a)).toEqual([busy, busy]);
+                return a;
+            };
+            const lose = async (a: Peer) => {
+                goOffline(a, { halfOpen: false });
+                await reconnect(a);
+                a.host.step();
+                expect(resyncing(a)).toBeTrue();
+            };
+            const back = async (a: Peer) => {
+                await until(() => !resyncing(a), 'the room');
+                await step(300);
+            };
+
+            it('lets go of what is let go while the room is asked for', async () => {
+                const a = await begin();
+                await lose(a);
+                press(a, false, ...all);
+                await back(a);
+                expect(marks(a)).toEqual([still, still]);
+            }, SPEC_MS);
+
+            it('lets go of what was let go without a line', async () => {
+                const a = await begin();
+                goOffline(a, { halfOpen: false });
+                press(a, false, ...all);
+                for (let i = 0; i < 5; i++) { a.host.step(); }
+                await reconnect(a);
+                await back(a);
+                expect(marks(a)).toEqual([still, still]);
+            }, SPEC_MS);
+
+            it('fires nothing on the way back that is not asked for', async () => {
+                const a = await begin();
+                goOffline(a, { halfOpen: false });
+                press(a, false, ...all);
+                // (Captured with the trigger down, as by an engine that lost
+                // the ticks of the release.)
+                for (const [, state] of a.world.entities.get(a.shipUuid)!
+                    .components.get(WeaponsStateComponent)!) { state.firing = true; }
+                await reconnect(a);
+                a.host.step();
+                await until(() => !resyncing(a), 'the room');
+                const firing = new Set<boolean>();
+                for (let i = 0; i < 300; i++) {
+                    await step(1);
+                    const weapons = a.world.entities.get(a.shipUuid)?.components.get(WeaponsStateComponent);
+                    for (const [, state] of weapons ?? []) { firing.add(state.firing); }
+                }
+                expect([...firing]).toEqual([false]);
+            }, SPEC_MS);
+
+            it('goes on with what is still held, whatever other key comes next', async () => {
+                const a = await begin();
+                await lose(a);
+                await back(a);
+                expect(marks(a)).toEqual([busy, busy]);
+                press(a, 'start', 'nextTarget');
+                await step(60);
+                expect(marks(a)).toEqual([busy, busy]);
+                press(a, false, ...all);
+                await step(60);
+                expect(marks(a)).toEqual([still, still]);
+            }, SPEC_MS);
+
+            it('begins what is pressed while the room is asked for', async () => {
+                const a = await begin();
+                press(a, false, ...all);
+                await step(5);
+                await lose(a);
+                press(a, 'start', ...all);
+                await back(a);
+                expect(marks(a)).toEqual([busy, busy]);
+            }, SPEC_MS);
+
+            it('follows the joystick', async () => {
+                const a = await begin();
+                press(a, false, ...all);
+                a.client.analogControl({ heading: 1, throttle: 0.5 });
+                await step(5);
+                await lose(a);
+                await back(a);
+                const held = { ...still, accelerating: 0.5, steered: true };
+                expect(marks(a)).toEqual([held, held]);
+                await lose(a);
+                a.client.analogControl({ heading: null, throttle: null });
+                await back(a);
+                expect(marks(a)).toEqual([still, still]);
+            }, SPEC_MS);
+
+            it('leaves the helm to the autopilot', async () => {
+                const a = await begin();
+                press(a, false, ...all);
+                a.client.autopilot(`planet ${SYNTHETIC.planets.port}`);
+                await step(60);
+                const flown = () => [archive.archiveWorld, a.world].map(world =>
+                    world!.entities.get(a.shipUuid)!.components.has(AutopilotComponent));
+                expect(flown()).toEqual([true, true]);
+                await lose(a);
+                await until(() => !resyncing(a), 'the room');
+                await step(30);
+                expect(flown()).toEqual([true, true]);
+            }, SPEC_MS);
+        });
 
         it('keeps the order of a sale and its cancelling while the ships load', async () => {
             const { a, prize } = await prizeReturns();
