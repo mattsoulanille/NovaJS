@@ -50,6 +50,10 @@ In Chrome, with the whole game's data, medians. A step must fit into 16.7 ms.
 
 Real fights gain about as much.
 
+**In the game a rollback costs a little more than that.** Before it the game takes out what the player has, in case the engine breaks down on the way (1 January, in Node). In the made-up fight of 110 ships that is 0.4 ms for each rollback, whatever its length: one of 10 steps takes 1.7 ms instead of 1.3, one of a second about a twentieth more. In a small room it is under 0.1 ms. The same is done after a picture with a deal in it (money, cargo, a hull, a new escort or fighter); if that were so in every single step, a step of the large made-up fight would take 0.4 ms longer.
+
+Real fights give the same picture, in proportion rather less.
+
 **Loading.** The first load of a system is slower in Rust, mostly because it reads the game's tables once. A kept engine is no slower from then on. Joining the fight in wings one second behind, tables loaded, takes Rust 113 ms until caught up, TypeScript 280.
 
 **Memory** with six seconds of saved states: less than TypeScript in large fights and in the ordinary stock room, more in ordinary rooms with plug-ins.

@@ -66,6 +66,16 @@ bought there took up what came out.
 players in a room; an evening of more than two hours; a graphics card, a phone, Firefox and
 Safari. Your own game files (instead of the server's) are never played on Rust.
 
+**What can be lost** if the engine breaks down AND your connection breaks off before the
+room is back (a second or so): up to 14 ticks (a quarter of a second) of flying. The ship is then where it
+was, a key that was let go in them may still be held until you press one, and fuel that
+was flowing in stops a little earlier. Deals are not lost or doubled, with two exceptions: one
+made in the very tick in which the engine breaks, or, when several ticks are played before the next picture,
+in those just before it; and what the late message that
+made the game go back does to your ship, such as another player plundering it. Such a deal is then half done:
+the victim's cargo gone and not in your hold, a captured ship gone and still owed
+to you, or a fighter's round both flying and in the bay. While the connection holds nothing of this happens.
+
 ### What sends you back to the standard engine
 
 Something that the Rust engine does not know, a fault in it, or a page that cannot have
@@ -332,14 +342,22 @@ played again too.
 - **It says no.** An input that TypeScript drops too is dropped, and the log says
   so. One that this engine alone would drop is a refusal *before* that tick is
   played (`apply_as_ts`): silence there would be a desync.
-- **It breaks down** (a trap). Nothing in that wasm is asked any more. Every 15
-  ticks the core takes out what the host may ask for (stamps and wire forms of all
-  entities), and answers from there: `tick` is then up to 15 ticks earlier, and
-  the records after it are all still to come. Ships that died in between are left
+- **It breaks down** (a trap). Nothing in that wasm is asked any more. The core takes
+  out what the host may ask for (stamps and wire forms of all entities) and answers
+  from there: `tick` is then that of the last time, and the records after it are all
+  still to come. It does so every 15 ticks; before a rollback, while the engine is
+  whole; and after a frame with a deal in it (money, cargo, a hull, a new escort or
+  fighter, an outfit of the player's own ship), for the other half of a deal is with
+  somebody else, or booked by the page. Ships that died in between are left
   out. While nothing is kept yet the answers are the genesis world's, or the
   baseline's that the room was loaded from: never an empty fleet, which would lose the
-  player's ships. A rollback goes back in what is kept first, so that a trap in it
-  never answers from the way that is left. The next room gets a new instance.
+  player's ships. The next room gets a new instance.
+- **It gives up in a rollback**, either way: the answers are those of the tick that the
+  rollback began at, not of the one it went back to, or all that the player gained in
+  between would be lost with the connection. They are of the way that was left, so the
+  late record is not in them; `futureInputs` has those of its ticks that were never
+  played. They are good for one thing alone: the player's own ships, for the host puts
+  the standard engine in the core's place in the same call, and takes the room anew.
 - **It throws all the same** (a fault of the wrapper). `communication/guarded_core.ts` stands
   between the host and every such core: whatever it throws is a refusal as in a
   breakdown, and it is played no more. Every 15 ticks, and whenever one comes, goes or

@@ -25,7 +25,7 @@ import { freezeOnResyncFailure } from '../client/resync_failure.js';
 import { resetWarnThrottle } from '../common/log_throttle.js';
 import { connectUrlWithVersion } from '../common/version_handshake.js';
 import { makeSystem } from '../nova_plugin/make_system.js';
-import { ControlEvent, GovtComponent } from '../nova_plugin/core/index.js';
+import { ControlEvent, GovtComponent, Stat } from '../nova_plugin/core/index.js';
 import { StellarBribesComponent } from '../nova_plugin/travel/index.js';
 import {
     CarriedClockComponent, prepareCarriedEntitiesForFreshWorld,
@@ -40,14 +40,15 @@ import {
     PlayerEscortComponent,
 } from '../nova_plugin/player/index.js';
 import {
-    ArmorComponent, BayFighterComponent, BoardingComponent, DeathEvent, DisabledComponent, FiringGroupComponent, makeShip,
-    SourceComponent, TargetComponent, WeaponsStateComponent,
+    ArmorComponent, BayFighterComponent, BoardingComponent, CargoComponent, DeathEvent, DisabledComponent, FiringGroupComponent, FuelComponent, makeShip,
+    OutfitsStateComponent, ShipComponent, SourceComponent, TargetComponent, WeaponsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { applySimulationFrame } from './apply_simulation_frame.js';
 import { CommunicatorMessage, MessageType } from './communicator_message.js';
 import { InputRecord, SimulationInput } from './simulation_input.js';
 import { completeEntity } from '../nova_plugin/spawn/index.js';
+import { ActiveSecondaryWeapon } from '../nova_plugin/combat/index.js';
 import { CommunicatorClient } from './communicator_client.js';
 import { CommunicatorServer } from './communicator_server.js';
 import { MultiRoom } from './multi_room_communicator.js';
@@ -56,6 +57,7 @@ import { DesyncInfo, RollbackRelay } from './rollback_relay.js';
 import { RoomArchive } from './room_archive.js';
 import { SimulationBridgeClient } from './simulation_bridge_client.js';
 import { newHost, SPEC_CORE } from './host_for_specs.js';
+import { EngineSaysNo } from '../rust_engine/engine_calls.js';
 import { breaksDown, engineForSpec } from '../rust_engine/built_engine_for_specs.js';
 import { rustCoreFactory } from '../rust_engine/rust_core.js';
 import type { SimulationCoreFactory } from './simulation_core.js';
@@ -2955,8 +2957,9 @@ describe('a socket reconnect mid-game (#354)', () => {
             }, SPEC_MS);
         }
 
-        /** a's core cannot play the first tick that it is to once `now`. */
-        const refusing = (rust: boolean) => {
+        /** a's core cannot play the first tick that it is to once `now`: it
+         * breaks, also as it goes back if `how` says so; or it says no, and is sound. */
+        const refusing = (rust: boolean, how = 'breaks') => {
             const at = { now: false };
             const core = async (world: World): Promise<SimulationCoreFactory> => {
                 const gameData = await getSyntheticGameData();
@@ -2964,7 +2967,17 @@ describe('a socket reconnect mid-game (#354)', () => {
                     const make = await rustCoreFactory(await engineForSpec(gameData), world);
                     return options => {
                         const made = make(options);
-                        breaksDown(made, () => at.now);
+                        if (how.startsWith('breaks')) {
+                            breaksDown(made, () => at.now, how === 'breaks as it goes back' ? ['answers', 'restore'] : ['step']);
+                            return made;
+                        }
+                        const calls = made['calls'], real = calls.exports;
+                        Object.defineProperty(calls, 'exports', { configurable: true, value: new Proxy({}, {
+                            get(_, name) {
+                                if (name === 'step' && at.now) { throw new EngineSaysNo('made up'); }
+                                return Reflect.get(real, name);
+                            },
+                        }) });
                         return made;
                     };
                 }
@@ -2975,6 +2988,12 @@ describe('a socket reconnect mid-game (#354)', () => {
                     Object.defineProperty(made, 'refusal', { get: () => refusal });
                     made.step = () => {
                         if (at.now) { refusal = 'It cannot'; } else { play(); }
+                    };
+                    // (As the Rust one: it is where it was before it went back.)
+                    const back = made.rollbackTo.bind(made);
+                    made.rollbackTo = tick => {
+                        if (at.now) { refusal = 'It cannot'; }
+                        return refusal === undefined && back(tick);
                     };
                     return made;
                 };
@@ -3019,6 +3038,260 @@ describe('a socket reconnect mid-game (#354)', () => {
                 expect(desyncs).toEqual([]);
             }, SPEC_MS);
         }
+
+        /**
+         * a's engine gives up, and the line goes before the room has answered: the
+         * room takes a's ships out with the connection, and has those back that a
+         * brings. What a has done is in the room's log, with what it did to others:
+         * a brings its ships as they are after it, or it would be half done.
+         */
+        describe('whose engine gives up (#529)', () => {
+            const { ships } = SYNTHETIC;
+            interface Scene { a: Peer, b: Peer, display: World }
+            /** What a player has, as the client sees it. */
+            const has = (world: World, uuid: string) => {
+                const ship = world.entities.get(uuid)!.components;
+                return {
+                    hull: ship.get(ShipComponent)!.id, credits: ship.get(CreditsComponent)!.credits,
+                    cargo: cargoOf(world, uuid), fuel: ship.get(FuelComponent)!.current,
+                    disabled: ship.has(DisabledComponent),
+                    outfits: [...ship.get(OutfitsStateComponent)!].map(([id, { count }]) => [id, count]).sort(),
+                    escorts: [...world.entities].filter(([, { components }]) =>
+                        components.get(PlayerEscortComponent)?.player === uuid)
+                        .map(([id, { components }]) => [id, components.get(ShipComponent)!.id,
+                            components.has(BayFighterComponent)]).sort(),
+                };
+            };
+            const count = (outfits: ReturnType<typeof has>['outfits']) => outfits.reduce((sum, [, n]) => sum + Number(n), 0);
+            const cargoOf = (world: World, uuid: string) =>
+                [...world.entities.get(uuid)?.components.get(CargoComponent) ?? []].sort();
+            const copyOf = (world: World, uuid: string): Entity => {
+                const serializer = world.resources.get(SerializerResource)!;
+                const copy = serializer.decode(structuredClone(serializer.encode(world.entities.get(uuid)!)));
+                if (isLeft(copy)) { throw new Error(`Failed to copy ${uuid}`); }
+                return copy.right;
+            };
+            /** The server puts `uuid`, as `change` leaves it, beside the ship `by`. */
+            async function putBeside(uuid: string, by: string, change: (ship: Entity) => void) {
+                await archive.update();
+                const world = archive.archiveWorld!, ship = copyOf(world, uuid);
+                const { position, rotation } = world.entities.get(by)!.components.get(MovementStateComponent)!;
+                ship.components.set(MovementStateComponent, { ...ship.components.get(MovementStateComponent)!,
+                    position, rotation, velocity: new Vector(0, 0) });
+                change(ship);
+                serverInputs([{ kind: 'addEntity', uuid, entity: world.resources.get(SerializerResource)!.encode(ship) }]);
+                await step(10);
+            }
+            const press = async (peer: Peer, action: ControlEvent['action'], held = 3) => {
+                peer.client.controlEvents([{ action, state: 'start' }]);
+                await step(held);
+                peer.client.controlEvents([{ action, state: false }]);
+                await step(1);
+            };
+            const board = async (peer: Peer, target: string) => {
+                await step(10);
+                peer.client.setTarget(target);
+                await step(5);
+                await press(peer, 'board');
+                await confirmed(peer);
+            };
+            const freight = (ship: Entity) => { ship.components.set(CargoComponent, new Map([['cargo:1', 7]])); };
+            const hulk = (ship: Entity) => {
+                freight(ship);
+                ship.components.set(DisabledComponent, { repairAt: null, hulk: true });
+            };
+            /** (A ship that somebody flies is disabled by its armor alone.) */
+            const shotUp = (ship: Entity) => {
+                const { max } = ship.components.get(ArmorComponent)!;
+                ship.components.set(ArmorComponent, new Stat({ current: max / 100, max, min: 0, recharge: 0 }));
+            };
+            const NPC = `${SYSTEM}:npc:`;
+            const someNpc = (world: World) => {
+                const id = [...world.entities.keys()].find(uuid => uuid.startsWith(NPC))!;
+                expect(id).withContext('an NPC').toBeDefined();
+                return id;
+            };
+            /** An NPC that waits to be boarded, with cargo and money in it. */
+            async function prey({ a, display }: Scene) {
+                const id = someNpc(display);
+                await putBeside(id, a.shipUuid, hulk);
+                return id;
+            }
+            /** a's crew takes it, and the client is asked what it is to be. */
+            async function taken(scene: Scene) {
+                const { a, display } = scene;
+                const session = () => display.entities.get(a.shipUuid)!.components.get(BoardingComponent);
+                for (let attempt = 0; attempt < 40; attempt++) {
+                    await board(a, await prey(scene));
+                    await press(a, 'plunderCapture');
+                    await confirmed(a);
+                    if (session()?.capture === 'succeeded') { return; }
+                    if (session()) { await press(a, 'plunderDone'); }
+                    await step(10);
+                }
+                throw new Error('never captured');
+            }
+            /** A ship beside a's, which `needs` its help and can pay. (One that is
+             * friendly repairs nobody; one that a has bought off does, for money.) */
+            async function helper({ a, display }: Scene, needs: (ship: Entity) => void, boughtOff = false) {
+                const id = someNpc(display);
+                // (None is left to keep it busy with a fight.)
+                serverInputs([...display.entities.keys()].filter(uuid => uuid.startsWith(NPC) && uuid !== id)
+                    .map(uuid => ({ kind: 'removeEntity', uuid })));
+                await putBeside(a.shipUuid, a.shipUuid, ship => {
+                    ship.components.set(CreditsComponent, { credits: 50_000 });
+                    needs(ship);
+                });
+                await putBeside(id, a.shipUuid, ({ components }) => {
+                    components.set(GovtComponent, { id: boughtOff ? 'nova:129' : 'nova:130' });
+                    components.set(NpcComponent, { aiType: boughtOff ? 3 : 1, mode: 'travel',
+                        ...boughtOff ? { pacifiedFrom: a.shipUuid } : {} });
+                    components.set(TargetComponent, { target: undefined });
+                });
+                return { act: async () => a.client.hail({ kind: 'requestAssistance', target: id }) };
+            }
+
+            interface Deed {
+                hull: string,
+                /** What comes before it. Gives what the player does, and to whom. */
+                ready(scene: Scene): Promise<{ act(): Promise<unknown>, other?: string }>,
+                /** The ticks until it is all done. */
+                lasts?: number,
+            }
+            const DEEDS: Record<string, Deed> = {
+                'the money of a boarded ship': { hull: ships.hulk, async ready(scene) {
+                    const other = await prey(scene);
+                    await board(scene.a, other);
+                    return { other, act: () => press(scene.a, 'plunderCredits') };
+                } },
+                'the cargo of a boarded ship': { hull: ships.hulk, async ready(scene) {
+                    const other = await prey(scene);
+                    await board(scene.a, other);
+                    return { other, act: () => press(scene.a, 'plunderCargo') };
+                } },
+                'the cargo of another player': { hull: ships.hulk, async ready({ a, b }) {
+                    await putBeside(b.shipUuid, a.shipUuid, ship => { freight(ship); shotUp(ship); });
+                    await board(a, b.shipUuid);
+                    return { other: b.shipUuid, act: () => press(a, 'plunderCargo') };
+                } },
+                'the cargo that another player takes': { hull: ships.hulk, async ready({ a, b }) {
+                    await putBeside(a.shipUuid, b.shipUuid, ship => { freight(ship); shotUp(ship); });
+                    await board(b, a.shipUuid);
+                    return { other: b.shipUuid, act: () => press(b, 'plunderCargo') };
+                } },
+                'a captured ship': { hull: ships.hulk, async ready(scene) {
+                    await taken(scene);
+                    return { act: async () => scene.a.client.captureShip({ name: '', escort: true }) };
+                } },
+                'a captured ship to fly': { hull: ships.hulk, async ready(scene) {
+                    await taken(scene);
+                    return { act: async () => scene.a.client.captureShip({ name: 'Prize' }) };
+                } },
+                'a fighter that left its bay': { hull: ships.warden, async ready({ a, display }) {
+                    for (let i = 0; i < 9 && display.entities.get(a.shipUuid)!.components
+                        .get(ActiveSecondaryWeapon)?.secondary !== SYNTHETIC.weapons.skiffBay; i++) {
+                        await press(a, 'nextSecondary');
+                    }
+                    // (Until the bay lets one go at once.)
+                    await step(90);
+                    return { act: () => press(a, 'fireSecondary', 1) };
+                } },
+                'the fuel it bought': { hull: ships.hulk, lasts: 220, ready: scene => helper(scene, ({ components }) => {
+                    const { max } = components.get(FuelComponent)!;
+                    components.set(FuelComponent, new Stat({ current: 0, max, min: 0, recharge: 0 }));
+                }) },
+                'the repair it bought': { hull: ships.hulk, ready: scene => helper(scene, shotUp, true) },
+            };
+
+            /** Where the engine gives up, and how: `no` says so, and is sound. */
+            const HOWS = ['breaks in a rollback', 'says no in a rollback', 'breaks in the next tick',
+                // (While it is asked how things are, or to go back: before any tick.)
+                'breaks as it goes back'] as const;
+            type How = typeof HOWS[number];
+            /** `back`: where between two ticks whose answers are always kept
+             * (ANSWERS_EVERY) the deed comes, just before the engine gives up;
+             * none: longer before than those are apart. */
+            async function expectHad({ hull, ready, lasts = 0 }: Deed, how: How, rust: boolean, back?: number, lineHolds = false) {
+                await stopServer();
+                npcs = true;
+                roomSeed = 1234;
+                await startServer();
+                const { at, core } = refusing(rust, how);
+                const a = await makePeer('a', 0, { ship: hull, core, hostOptions: { resyncRetryMs: 10 } });
+                const b = await makePeer('b', 2000, { ship: ships.hulk });
+                const { display, fleet } = mirror(a);
+                await step(60);
+                const { act, other } = await ready({ a, b, display });
+                await confirmed(a);
+                await confirmed(b);
+                while (back !== undefined && a.host['core'].tick % 15 !== back) { await step(1); }
+                const before = has(display, a.shipUuid), goesBackTo = a.host['core'].tick;
+                await act();
+                await confirmed(a);
+                await confirmed(b);
+                if (back === undefined) { await step(Math.max(40, lasts)); }
+                if (back === 1) {
+                    expect(a.host['core'].tick - goesBackTo).withContext('no answers in between').toBeLessThan(14);
+                }
+                await archive.update();
+                expect(a.host.status().coreRefusal).toBeUndefined();
+                const theRoom = archive.archiveWorld!, mine = has(display, a.shipUuid);
+                const theirs = other === undefined ? undefined : cargoOf(theRoom, other);
+                expect(mine).withContext('it was done').not.toEqual(before);
+
+                if (!lineHolds) { goOffline(a, { halfOpen: false }); }
+                at.now = true;
+                if (how !== 'breaks in the next tick') {
+                    expect(a.host['core'].rollbackTo(goesBackTo)).toBeFalse();
+                }
+                a.host.step();
+                expect(resyncing(a)).toBeTrue();
+                if (!lineHolds) { await reconnect(a); }
+                await until(() => !resyncing(a), 'the room');
+                await step(120);
+                await archive.update();
+                for (const world of [display, theRoom, b.world]) {
+                    const { fuel, outfits, escorts, ...now } = has(world, a.shipUuid);
+                    if (how.endsWith('in a rollback') || back === undefined || lineHolds) {
+                        expect({ fuel, outfits, escorts, ...now }).toEqual(mine);
+                        continue;
+                    }
+                    // (Since the deed's own tick it has only flown, and that is lost:
+                    // fuel that flowed in, and a trigger that was let go.)
+                    const { fuel: had, outfits: rounds, escorts: fighters, ...rest } = mine;
+                    expect(now).toEqual(rest);
+                    expect(had - fuel).toBeLessThan(7);
+                    expect(escorts).toEqual(jasmine.arrayContaining(fighters));
+                    expect(count(outfits) + escorts.length).withContext('a round is in the bay or flies')
+                        .toBe(count(rounds) + fighters.length);
+                }
+                // (A boarded ship may blow itself up for it: tripPlunderSelfDestruct.)
+                if (other !== undefined && (other === b.shipUuid || theRoom.entities.has(other))) {
+                    expect(cargoOf(theRoom, other)).toEqual(theirs!);
+                }
+                // And the client owes nothing of it, nor has it in what it saves.
+                expect(fleet.escortsToSave(a.shipUuid, display).map(({ uuid }) => uuid).sort())
+                    .toEqual(has(display, a.shipUuid).escorts.map(([uuid]) => String(uuid)));
+                expect(fleet.lost.map(({ uuid }) => uuid)).toEqual([]);
+                expect(fleet.lostFighters).toEqual([]);
+                expect(a.host.status().coreRefusal).toMatch(!rust ? /^It cannot$/
+                    : how.startsWith('breaks') ? /^The Rust engine broke down/ : / is new to the Rust engine$/);
+                expect(desyncs).toEqual([]);
+            }
+            for (const how of HOWS) for (const what of ['the cargo of a boarded ship', 'a captured ship to fly']) {
+                it(`has ${what} while the line holds: Rust ${how}`, () => expectHad(DEEDS[what], how, true, 1, true), SPEC_MS);
+            }
+            for (const [what, deed] of Object.entries(DEEDS)) {
+                for (const how of HOWS) {
+                    for (const back of [1, 8, undefined]) {
+                        it(`has ${what} once: Rust ${how}, ${back === undefined ? 'long after it' : `at once, ${back}`}`,
+                            () => expectHad(deed, how, true, back), SPEC_MS);
+                    }
+                }
+                it(`has ${what} once: another core says no in a rollback, at once`,
+                    () => expectHad(deed, 'says no in a rollback', false, 1), SPEC_MS);
+            }
+        });
 
         it('keeps the order of a sale and its cancelling while the ships load', async () => {
             const { a, prize } = await prizeReturns();

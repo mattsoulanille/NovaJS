@@ -41,6 +41,10 @@ export class OwnShip {
         this.marked.clear();
     }
 
+    isMarked(uuid: string) {
+        return this.marked.has(uuid);
+    }
+
     private isOwn(peer: string | undefined) {
         return peer !== undefined && peer === this.peer;
     }
