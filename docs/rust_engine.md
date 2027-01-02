@@ -140,7 +140,9 @@ closed. A click on the label brings it back. If it happens at the start (no
 engine in the build, no tables, the player's own files, a pilot that can't be copied, no
 room to join) the session begins on the standard engine. (A room that does not let the
 page in, docs/byo_data.md, is none either: the page flies alone, on the standard
-engine, and the notice about that says both; the other one is behind the label.) If it happens in the
+engine, and the notice about that says both; the other one is behind the label. It stays
+on that engine in the systems after it too, also in one whose room would let it in:
+reload the page to be on Rust again.) If it happens in the
 middle of a flight the game goes back into its room, which takes a moment. The
 picture stands still meanwhile, and the notice says what it waits for: the server's
 state of the system, or, for as long as that is down, the connection. From

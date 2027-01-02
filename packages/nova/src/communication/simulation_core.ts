@@ -330,3 +330,8 @@ export interface CoreOptions {
  * itself, at tick 0.
  */
 export type SimulationCoreFactory = (options: CoreOptions) => SimulationCore;
+
+/** Why a host went on on the standard core although its own could go on: it is
+ * in no room, and a core that may have to be replaced needs one. */
+export const NO_ROOM = 'There was no room to join';
+export const NOT_LET_IN = 'The room did not let you in';

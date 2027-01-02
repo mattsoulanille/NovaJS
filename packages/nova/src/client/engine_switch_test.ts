@@ -224,10 +224,8 @@ describe('the switch between the engines', () => {
                 expect(engine.entered(undefined, true)).toBeUndefined();
             }
             const said = engine.entered('The room did not let you in', true);
-            expect(said).toBe(played
-                ? 'The Rust engine can\'t play this: the room did not let you in. '
-                    + 'You are now on the standard engine. Nothing was lost.'
-                : 'You are on the standard engine: the room did not let you in.');
+            expect(said).toBe('You are on the standard engine: the room did not let you in.'
+                + (played ? ' Nothing was lost.' : ''));
             // (The label brings it up.)
             expect(notices).toEqual([said!]);
             expect(closed).toEqual([true]);
@@ -238,6 +236,33 @@ describe('the switch between the engines', () => {
             engine.coreLeft({ reason: 'The room did not let you in', back: true }, world);
             expect(notices.length).toBe(1);
             engine.endSession();
+        }
+    });
+
+    it('goes on on Rust at the next load after a room that did not let it in, and says nothing of it', async () => {
+        const first = make();
+        await first.beginSession(KEY);
+        first.entered('The room did not let you in', true);
+        for (const saved of [false, true]) {
+            // (The standard engine plays on, and saves or does not. The mark is
+            // still there: of what the pilot was as the session began.)
+            if (saved) { clientStorage()!.setItem(KEY, save(200)); }
+            expect(rustMarkFits(store.getItem(rustMarkKey(KEY)), pilotTexts(KEY, store))).toBe(!saved);
+            first.endSession();
+            [notices, lines] = [[], []];
+            const next = make();
+            await next.beginSession(KEY);
+            expect(next.forEntry()).toBeDefined();
+            next.entered(undefined);
+            next.live(world);
+            await tick();
+            expect(notices).toEqual([]);
+            expect(lines).toEqual([]);
+            expect(labels.at(-1)).toBe('Rust engine');
+            // What the standard engine saved is copied before Rust plays it.
+            expect((await rustCopies(store, KEY)).map(({ copy }) => copy!.save))
+                .toEqual(saved ? [save(100), save(200)] : [save(100)]);
+            next.endSession();
         }
     });
 

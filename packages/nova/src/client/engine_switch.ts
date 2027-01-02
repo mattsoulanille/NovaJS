@@ -1,6 +1,7 @@
 import type { World } from 'nova_ecs/world';
 import { DID_NOT_AGREE } from '../communication/convictions.js';
 import type { EngineRequest } from '../communication/engine_cores.js';
+import { NO_ROOM, NOT_LET_IN } from '../communication/simulation_core.js';
 import type { CoreDifference } from '../rust_engine/comparing_core.js';
 import { fetchEngine } from '../rust_engine/fetch_engine.js';
 import type { PilotRecord } from '../title/pilot_registry.js';
@@ -122,6 +123,13 @@ export function within(reason: string): string {
  * the engine can play. */
 function why(reason: string): string {
     return reason === DID_NOT_AGREE ? `${reason}.` : `The Rust engine can't play this: ${within(reason)}.`;
+}
+
+/** Reasons that say nothing of what the engine can play. */
+const NO_FAULT: ReadonlySet<string> = new Set([NO_ROOM, NOT_LET_IN]);
+
+function onStandard(reason: string): string {
+    return `You are on the standard engine: ${within(reason)}.`;
 }
 
 const LABELS: Record<EngineKind, string> = {
@@ -342,13 +350,13 @@ export class EngineSwitch {
     private back(reason: string, closed = false): void {
         this.toStandard();
         this.leaving = undefined;
-        this.say(`${why(reason)} `
-            + 'You are now on the standard engine. Nothing was lost.', closed);
+        this.say(NO_FAULT.has(reason) ? `${onStandard(reason)} Nothing was lost.`
+            : `${why(reason)} You are now on the standard engine. Nothing was lost.`, closed);
     }
 
     private stayOnStandard(reason: string, closed = false): void {
         this.toStandard();
-        this.say(`You are on the standard engine: ${within(reason)}.`, closed);
+        this.say(onStandard(reason), closed);
     }
 
     private toStandard(): void {

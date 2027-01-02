@@ -33,7 +33,7 @@ import {
 } from "./simulation_bridge_api.js";
 import { SimulationFrame } from "./simulation_frame.js";
 import {
-    SimulationCore, SimulationCoreFactory, SimulationTimeline,
+    NO_ROOM, NOT_LET_IN, SimulationCore, SimulationCoreFactory, SimulationTimeline,
 } from "./simulation_core.js";
 import { Convictions, DID_NOT_AGREE } from "./convictions.js";
 import type { CoreDifference } from "../rust_engine/comparing_core.js";
@@ -1358,11 +1358,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 // Whatever the core: to go round once more with another would
                 // be to ask a relay that does not answer a second time.
                 this.forgetRoom();
-                this.playAlone('The room did not let you in');
+                this.playAlone(NOT_LET_IN);
                 return false;
             }
             if (this.core.refusal === undefined && !serverKnown()) {
-                this.playAlone('There was no room to join');
+                this.playAlone(NO_ROOM);
                 return false;
             }
             const next = await this.nextAttempt(attempt, 'join');
@@ -1387,11 +1387,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         this.recoveringSince = undefined;
     }
 
-    /** Whether this world is in no room (playAlone). A core that needs one is
-     * in one, also while no server is known. */
+    /** Whether this world is in no room (playAlone). (The page's line does not
+     * forget a server that it has heard of: in a room, one is known.) */
     private get alone() {
-        return this.onStandardCore
-            && relayServer(this.communicator) === undefined;
+        return relayServer(this.communicator) === undefined;
     }
 
     /** The standard core in the place of the one there is, whose timeline is
