@@ -108,6 +108,7 @@ import { getActivePilot } from '../title/pilot_registry.js';
 import { preparePlayerStart, PlayerStartOptions } from './player_start.js';
 import { ClientRuntime, sendToBridge } from './runtime.js';
 import { enhancementEnabled, onEnhancementsChanged } from '../enhancements.js';
+import { ServerWaitHost, waitForServer } from './server_wait.js';
 import { jumpTo, teardownLiveSystem, WorldWiring } from './system_entry.js';
 import {
     followGateTransit, followHyperspaceJump, followMissionSystemMove,
@@ -125,6 +126,8 @@ export interface SessionHost {
     applyScaleControl(event: ControlEvent): boolean;
     /** The global display scale, for the tap hit test. */
     globalScale(): number;
+    /** What an entry shows while the server has not answered yet. */
+    readonly serverWait: ServerWaitHost;
 }
 
 // Tap/click targeting and the touch controls live on the persistent
@@ -470,11 +473,11 @@ function wireWorld(runtime: ClientRuntime, pump: FramePump,
 
 /**
  * Enters the game. Resolves to the teardown that leaves it again. If the
- * entry fails (the startup transit rejected, the socket never got a
- * uuid, ...), everything it had installed is released and the state is
- * back at the title before the rejection reaches the caller — so a
- * failed Enter Ship can be retried, and a half-entered session can never
- * be "exited".
+ * entry fails (the startup transit rejected, the player left while it
+ * waited for the server, ...), everything it had installed is released and
+ * the state is back at the title before the rejection reaches the caller —
+ * so a failed Enter Ship can be retried, and a half-entered session can
+ * never be "exited".
  */
 export async function startGame(runtime: ClientRuntime, host: SessionHost,
     options: PlayerStartOptions = {}): Promise<() => Promise<void>> {
@@ -498,6 +501,10 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     Promise<() => Promise<void>> {
     const { app, gameData, communicator, multiRoom, state, fleet, saves } =
         runtime;
+    // The server's first message names this page, and nothing can be entered
+    // before it. Waited for FIRST: the player may go back to the title
+    // meanwhile, and there is then nothing to undo (client/server_wait.ts).
+    await waitForServer(communicator, host.serverWait);
     // Before anything of the pilot is read or written.
     await runtime.engine?.beginSession(getActiveSaveKey(), getActivePilot());
     // "Which ShipDoneTexts has the player already read in flight" belongs
@@ -528,9 +535,6 @@ async function enterSession(runtime: ClientRuntime, host: SessionHost,
     window.world = world;
 
     // Make the player's ship
-    while (!communicator.uuid) {
-        await new Promise(resolve => setTimeout(resolve, 10));
-    }
     const query = new URLSearchParams(window.location.search);
     // The owner is READ, not captured: the server assigns a uuid per
     // socket, and a reconnect changes it mid-game (#354).

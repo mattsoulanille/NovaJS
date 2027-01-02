@@ -33,7 +33,7 @@ import {
 } from "./simulation_bridge_api.js";
 import { SimulationFrame } from "./simulation_frame.js";
 import {
-    SimulationCore, SimulationCoreFactory, SimulationTimeline,
+    NO_ROOM, NOT_LET_IN, SimulationCore, SimulationCoreFactory, SimulationTimeline,
 } from "./simulation_core.js";
 import { Convictions, DID_NOT_AGREE } from "./convictions.js";
 import type { CoreDifference } from "../rust_engine/comparing_core.js";
@@ -440,7 +440,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * The room's clock: the server's canonical tick from its periodic
      * tickSync, and when it arrived — extrapolated between syncs.
      */
-    private readonly roomClock: RoomClock;
+    private roomClock: RoomClock;
     /** When the round-trip probe in flight was sent, if one is, and when
      * the last one was. */
     private probeSentAt?: number;
@@ -706,9 +706,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
 
     private readonly dataDeclaration?: DataDeclaration;
     /**
-     * Why the relay last refused this peer's join (its wire schema, or
-     * bring-your-own data that differs from the room's), until a join
-     * succeeds. The browser worker reports it to the page.
+     * Why the relay refused this peer's last join (its wire schema, or
+     * bring-your-own data that differs from the room's), if it did. The
+     * browser worker reports it to the page.
      */
     joinRefusal?: string;
 
@@ -1354,14 +1354,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             if (this.resyncFailed) {
                 return false;
             }
-            if (this.core.refusal === undefined
-                && (!serverKnown() || this.joinRefusal !== undefined)) {
-                console.warn('No room to join; starting at tick 0');
-                if (!this.onStandardCore && this.rollback.tick === 0) {
-                    this.coreRefusal = 'There was no room to join';
-                    this.takeStandardCore();
-                }
-                this.recoveringSince = undefined;
+            if (this.joinRefusal !== undefined) {
+                // Whatever the core: to go round once more with another would
+                // be to ask a relay that does not answer a second time.
+                this.forgetRoom();
+                this.playAlone(NOT_LET_IN);
+                return false;
+            }
+            if (this.core.refusal === undefined && !serverKnown()) {
+                this.playAlone(NO_ROOM);
                 return false;
             }
             const next = await this.nextAttempt(attempt, 'join');
@@ -1370,6 +1371,26 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             }
             attempt = next;
         }
+    }
+
+    /**
+     * The join ends without a room, before anything was played: this world
+     * plays on alone, and always on the standard core, which alone can do
+     * without a room (SimulationCore.restamp).
+     */
+    private playAlone(why: string) {
+        console.warn('No room to join; starting at tick 0');
+        if (!this.onStandardCore) {
+            this.coreRefusal = this.core.refusal ?? why;
+            this.takeStandardCore();
+        }
+        this.recoveringSince = undefined;
+    }
+
+    /** Whether this world is in no room (playAlone). (The page's line does not
+     * forget a server that it has heard of: in a room, one is known.) */
+    private get alone() {
+        return relayServer(this.communicator) === undefined;
     }
 
     /** The standard core in the place of the one there is, whose timeline is
@@ -1390,6 +1411,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             await firstValueFrom(this.communicator.connected.pipe(
                 filter(connected => connected)));
         }
+    }
+
+    /**
+     * The room would not have this peer, which plays on alone. The relay
+     * told it the time all the same while it asked to join. Kept, that
+     * settled tick would be the last one ever confirmed, and step() would
+     * hold for good MAX_UNCONFIRMED_TICKS after it; and until then the world
+     * would run after the clock of a room it is not in.
+     */
+    private forgetRoom() {
+        this.relayConfirmedTick = undefined;
+        this.forgetOpenTicks();
+        this.roomClock = new RoomClock(this.roomClock.lead);
     }
 
     /** Puts the world back to its genesis, for a reconstruction to start
@@ -1425,6 +1459,16 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         if (this.closed) {
             return undefined;
         }
+        if (this.joinRefusal !== undefined) {
+            // (Of a resync: a join ends with playAlone.) The room changed
+            // while this peer was away (a server started again with other
+            // game files, say). It won't have this peer however often it
+            // asks, and on whichever core, and the relay does not even answer
+            // a second time: every further attempt would stand still for its
+            // whole timeout.
+            this.failTerminally({ attempts: attempt, cause: 'refused' });
+            return undefined;
+        }
         if (this.core.refusal !== undefined) {
             // At once, and no failure of the room's: the standard core takes
             // over (restoreGenesis).
@@ -1458,6 +1502,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      */
     protected async reconstructFromRoom(timeoutMs: number,
         { fresh }: { fresh: boolean }): Promise<boolean> {
+        // Before anything can end this one: it is this join's refusal that
+        // counts, not an earlier one's.
+        this.joinRefusal = undefined;
         const communicator = this.communicator;
         if (!communicator?.uuid) {
             return false;
@@ -2600,6 +2647,13 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * one. While a resync rebuilds the world that waits for its end
      * (`rebuilt`): only then is it known on which connection the room
      * answered, and so which fleet is the one to put back.
+     *
+     * A world that is in no room (the relay refused it, WorkerRoomCommunicator
+     * detach) has nothing to re-enter: its ships are given the new id where
+     * they are. They have to follow it all the same, since the client goes
+     * by the new id at once: under the old one the player's ship would be
+     * somebody else's to it, and the one it puts back after a landing would
+     * be refused here as somebody else's.
      */
     private noteIdentity(rebuilt = false) {
         const current = this.communicator?.uuid;
@@ -2616,6 +2670,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         this.logRollbackEvent('identityChanged');
+        if (this.alone) {
+            this.core.restamp?.(id => this.isStaleOwnId(id, current), current);
+            return;
+        }
         // Answered while the connection that had the fleet was still up, the
         // rebuilt world has it as the room did: without what the room had
         // lost by then.
@@ -2744,12 +2802,22 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
      * captured as it stands, for the un-destroyed return (disconnectFleet).
      */
     private noteConnected(connected: boolean) {
+        if (this.closed) {
+            // (The communicator of a system that was left still follows the
+            // page's line: WorkerRoomCommunicator.detach.)
+            return;
+        }
         if (!connected && this.wasConnected) {
             // An id that came and went between two steps is one too.
             this.lostPeerId =
                 this.communicator?.uuid;
             if (this.lostPeerId !== undefined) {
                 this.ownPeerIds.add(this.lostPeerId);
+            }
+            if (this.alone) {
+                // No re-entry follows, and what dies here is dead.
+                this.wasConnected = false;
+                return;
             }
             // What died after an earlier drop that no re-entry has followed
             // yet comes back all the same: it is kept as it was then.
@@ -3588,6 +3656,8 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return {
                 added: [], changed: [], removed: [], events: [],
                 ...(announce ? { resyncFailed: true, ...this.engineLeft(false) } : {}),
+                ...(announce && this.joinRefusal !== undefined
+                    ? { resyncRefusal: this.joinRefusal } : {}),
             };
         }
         if (this.resyncing) {

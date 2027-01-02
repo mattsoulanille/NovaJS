@@ -1,6 +1,7 @@
 import type { World } from 'nova_ecs/world';
 import { DID_NOT_AGREE } from '../communication/convictions.js';
 import type { EngineRequest } from '../communication/engine_cores.js';
+import { NO_ROOM, NOT_LET_IN } from '../communication/simulation_core.js';
 import type { CoreDifference } from '../rust_engine/comparing_core.js';
 import { fetchEngine } from '../rust_engine/fetch_engine.js';
 import type { PilotRecord } from '../title/pilot_registry.js';
@@ -91,8 +92,9 @@ export async function loadEngine(fetchImpl: typeof fetch = (...args) => fetch(..
 export interface EngineView {
     /** The small label. */
     label(text: string): void;
-    /** Stays until it is clicked away, and comes back by the label. */
-    notice(text: string, report?: CoreDifference): void;
+    /** Stays until it is clicked away, and comes back by the label. `closed`:
+     * only by the label. */
+    notice(text: string, report?: CoreDifference, closed?: boolean): void;
 }
 
 export interface EngineSwitchDeps {
@@ -121,6 +123,13 @@ export function within(reason: string): string {
  * the engine can play. */
 function why(reason: string): string {
     return reason === DID_NOT_AGREE ? `${reason}.` : `The Rust engine can't play this: ${within(reason)}.`;
+}
+
+/** Reasons that say nothing of what the engine can play. */
+const NO_FAULT: ReadonlySet<string> = new Set([NO_ROOM, NOT_LET_IN]);
+
+function onStandard(reason: string): string {
+    return `You are on the standard engine: ${within(reason)}.`;
 }
 
 const LABELS: Record<EngineKind, string> = {
@@ -264,15 +273,21 @@ export class EngineSwitch {
         return unfit !== undefined;
     }
 
-    /** That worker is in its room: on Rust, or not, and why. */
-    entered(refusal: string | undefined): void {
+    /** That worker is in its room: on Rust, or not, and why. With
+     * `alongside` the page has a notice of its own to show about this entry:
+     * it takes what is said here along, which is returned, so that the player
+     * has one notice to read. */
+    entered(refusal: string | undefined, alongside = false): string | undefined {
         if (refusal === undefined) {
             this.hasPlayed = true;
-        } else if (this.hasPlayed) {
-            this.back(refusal);
-        } else {
-            this.stayOnStandard(refusal);
+            return undefined;
         }
+        if (this.hasPlayed) {
+            this.back(refusal, alongside);
+        } else {
+            this.stayOnStandard(refusal, alongside);
+        }
+        return this.notice;
     }
 
     /** The host left Rust in the middle of a system (a frame says so). */
@@ -332,16 +347,16 @@ export class EngineSwitch {
         }
     }
 
-    private back(reason: string): void {
+    private back(reason: string, closed = false): void {
         this.toStandard();
         this.leaving = undefined;
-        this.say(`${why(reason)} `
-            + 'You are now on the standard engine. Nothing was lost.');
+        this.say(NO_FAULT.has(reason) ? `${onStandard(reason)} Nothing was lost.`
+            : `${why(reason)} You are now on the standard engine. Nothing was lost.`, closed);
     }
 
-    private stayOnStandard(reason: string): void {
+    private stayOnStandard(reason: string, closed = false): void {
         this.toStandard();
-        this.say(`You are on the standard engine: ${within(reason)}.`);
+        this.say(onStandard(reason), closed);
     }
 
     private toStandard(): void {
@@ -352,15 +367,15 @@ export class EngineSwitch {
         this.unmark = undefined;
     }
 
-    private say(text: string): void {
+    private say(text: string, closed = false): void {
         this.line = text;
-        this.show(text);
+        this.show(text, closed);
     }
 
-    private show(text: string): void {
+    private show(text: string, closed = false): void {
         console.info(text);
         this.notice = text;
         this.deps.view.label(STANDARD_LABEL);
-        this.deps.view.notice(text, this.report);
+        this.deps.view.notice(text, this.report, closed);
     }
 }

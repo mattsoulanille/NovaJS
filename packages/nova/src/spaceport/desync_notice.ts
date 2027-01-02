@@ -46,6 +46,8 @@ export interface DesyncNoticeHost {
     readonly controlEvents: Observable<ControlEvent>;
     /** location.reload() in the browser; a spy in the specs. */
     readonly reload: () => void;
+    /** What it says, when there is more to say than DESYNC_NOTICE_TEXT. */
+    readonly text?: string;
 }
 
 /**
@@ -68,7 +70,7 @@ export function showDesyncNotice(host: DesyncNoticeHost): {
     keys.bind();
     void (async () => {
         for (; ;) {
-            await popup.show(DESYNC_NOTICE_TEXT,
+            await popup.show(host.text ?? DESYNC_NOTICE_TEXT,
                 { accept: DESYNC_NOTICE_BUTTON },
                 { pict: null, style: 'briefing' });
             host.reload();

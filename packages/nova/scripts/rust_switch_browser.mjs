@@ -5,7 +5,7 @@
  *
  *   [PORT=8480] [OUT=<dir for pictures>] [SEED=51200] node scripts/rust_switch_browser.mjs
  *   (from packages/nova, after `npm run build` and `npm run build:rust`;
- *   takes PORT and the one after it; CHROME_PATH optional)
+ *   takes PORT and the two after it; CHROME_PATH optional)
  *
  *  1. OFF. A page without the switch asks for nothing of Rust, copies no
  *     pilot and shows nothing.
@@ -488,19 +488,22 @@ try {
         errorsOf(page, `as built, ${kind}`);
     }
 
-    /** Both, with a Rust engine that turns a ship a little too far from tick 1200 on. */
+    /** Both, with a Rust engine that turns a ship a little too far from tick 1200 on. On a
+     * server of its own: behind other scenarios the room may be past that tick already, and
+     * the difference is then found as the page joins, which is said in other words. */
     async function faulty() {
         if (!process.env.FAULTY) {
             console.log('SKIPPED faulty: no FAULTY=<file> (scripts/rust_faulty_engine.mjs makes one)');
             return;
         }
+        const young = await serve(work, PORT + 2);
         const context = await fresh();
         const page = await openPage(context, engineAnswers(process.env.FAULTY));
         await noteWords(page);
         const downloads = path.join(work.dir, 'downloads-faulty');
         await (await page.createCDPSession()).send('Browser.setDownloadBehavior',
             { behavior: 'allow', downloadPath: downloads, browserContextId: context.id });
-        await page.goto(`${server.url}/?mute=1&nointro&enter&engine=both`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`${young.url}/?mute=1&nointro&enter&engine=both`, { waitUntil: 'domcontentloaded' });
         await inSpace(page);
         const { label } = await words(page);
         await page.keyboard.down('ArrowLeft');
@@ -518,7 +521,7 @@ try {
         if (OUT && file) { fs.copyFileSync(file, path.join(OUT, 'faulty_report.json')); }
         const played = await playsOn(page, 120);
         check(played, `faulty: the game goes on (tick ${played?.join(' to ')})`);
-        check(!/desync/i.test(server.log()), 'faulty: the server noticed nothing');
+        check(!/desync/i.test(young.log()), 'faulty: the server noticed nothing');
         errorsOf(page, 'faulty');
     }
 

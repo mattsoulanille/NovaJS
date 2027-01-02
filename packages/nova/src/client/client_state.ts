@@ -351,7 +351,9 @@ export function isDockedForExit(state: ClientState): boolean {
  * latter as soon as the player is prepared, long before the world is up.
  * Admitting the startup transit let an Escape a moment after Enter Ship
  * re-show the title while the entry, which has no teardown to hand back
- * until it resolves, went on to mount the space view over it.
+ * until it resolves, went on to mount the space view over it. (While an
+ * entry still waits for the server, Escape does lead back to the title, but
+ * not by an exit: the entry itself gives up, client/server_wait.ts.)
  */
 export function canExitToTitle(state: ClientState,
     playerJumping = false): boolean {

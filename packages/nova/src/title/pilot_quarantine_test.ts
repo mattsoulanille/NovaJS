@@ -11,6 +11,7 @@ import {
 import { setCurrentDateAffixes, STOCK_DATE_AFFIXES } from '../client/date_affixes.js';
 import { FleetLedger } from '../client/fleet_ledger.js';
 import { preparePlayerStart } from '../client/player_start.js';
+import { EntryLeftError } from '../client/server_wait.js';
 import type { ClientRuntime } from '../client/runtime.js';
 import {
     decodeSave, describeMissingSaveContent, encodeSave,
@@ -220,6 +221,18 @@ describe('a save naming an uninstalled plug-in (issue #131)', () => {
             const fresh = createPilot(profile('New Pilot'), store);
             expect(getActivePilot(store)?.id).toBe(fresh.id);
             expect(pilotQuarantineNote(fresh)).toBeUndefined();
+        });
+
+    it('leaves the pilot of a player who would not wait for the server '
+        + 'alone (#536)', () => {
+            const { stranded, bytes } = pilots({ ship: MISSING_SHIP });
+            const before = getActivePilot(store);
+            expect(before?.id).toBe(stranded.id);
+            expect(quarantineOnEntryFailure(new EntryLeftError(), store))
+                .toBeUndefined();
+            expect(getActivePilot(store)).toEqual(before);
+            expect(getActivePilot(store)?.quarantine).toBeUndefined();
+            expect(store.getItem(stranded.saveKey)).toBe(bytes);
         });
 
     it('lifts the quarantine once the plug-in is back and the save flies '
