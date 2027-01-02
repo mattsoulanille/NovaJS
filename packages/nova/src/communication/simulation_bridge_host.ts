@@ -1505,6 +1505,9 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     // that changed while it joined needs no re-entry.
                     this.actingPeerId = communicator.uuid;
                     this.ownPeerIds.add(communicator.uuid);
+                    // And so none comes that would forget a connection lost
+                    // meanwhile. What dies from here on dies in the room.
+                    this.forgetDrop();
                 }
                 this.caughtUpOwn = {
                     through: reply.baseline?.tick ?? -Infinity,
@@ -2683,8 +2686,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                 fleet.set(uuid, captured);
             }
         }
-        this.disconnectFleet = undefined;
-        this.diedSinceDisconnect.clear();
+        this.forgetDrop();
         // A batch of the last re-entry that no tick has taken yet is in no
         // world, and was made for the room of that re-entry: it waits again,
         // as it was captured.
@@ -2729,6 +2731,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             return;
         }
         void this.resync(true);
+    }
+
+    /** The last drop is made good: see disconnectFleet. */
+    private forgetDrop() {
+        this.disconnectFleet = undefined;
+        this.diedSinceDisconnect.clear();
     }
 
     /**

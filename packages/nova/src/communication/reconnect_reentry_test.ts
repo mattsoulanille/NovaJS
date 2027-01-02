@@ -42,8 +42,9 @@ import {
     PlayerEscortComponent,
 } from '../nova_plugin/player/index.js';
 import {
-    ArmorComponent, BayFighterComponent, BoardingComponent, CargoComponent, DeathEvent, DisabledComponent, FiringGroupComponent, FuelComponent, makeShip,
-    OutfitsStateComponent, ShipComponent, SourceComponent, TargetComponent, WeaponsStateComponent,
+    ArmorComponent, BayFighterComponent, BoardingComponent, CargoComponent, DeathEvent,
+    DisabledComponent, FiringGroupComponent, FuelComponent, makeShip, OutfitsStateComponent,
+    ShipComponent, ShipDataComponent, SourceComponent, TargetComponent, WeaponsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
 import { applySimulationFrame } from './apply_simulation_frame.js';
@@ -482,13 +483,17 @@ describe('a socket reconnect mid-game (#354)', () => {
     }
 
     async function makePeer(name: string, x: number,
-        { forwardIdentity = true, hostOptions = {}, via, onSocket, ship = SYNTHETIC.ships.skiff, core }: {
+        { forwardIdentity = true, hostOptions = {}, via, onSocket, whileJoining,
+            ship = SYNTHETIC.ships.skiff, core }: {
             forwardIdentity?: boolean | IdentityGate,
             hostOptions?: ConstructorParameters<typeof SimulationBridgeHost>[2],
             /** Connect through this proxy instead of straight to the server. */
             via?: HalfOpenProxy,
             /** Sees every WebSocket the client creates, as it is created. */
             onSocket?: (webSocket: WebSocket) => void,
+            /** Happens once the host has asked for the room, before it has
+             * the answer. */
+            whileJoining?: (joining: Pick<Peer, 'socket' | 'communicator' | 'room'>) => Promise<void>,
             /** The hull the player ship goes in with at once; null: none. */
             ship?: string | null,
             /** Another core than TypeScript's, on a world of its own. */
@@ -522,7 +527,9 @@ describe('a socket reconnect mid-game (#354)', () => {
             ...ofCore ? { makeCore: await core!(ofCore) } : {} });
         const serializer = world.resources.get(SerializerResource)!;
         const client = new SimulationBridgeClient(host, serializer);
-        expect(await host.joinRoom()).toBeTrue();
+        const joined = host.joinRoom();
+        await whileJoining?.({ socket, communicator, room });
+        expect(await joined).toBeTrue();
         const shipUuid = `ship ${name}`;
         if (ship !== null) {
             const player = await makePlayerShip(world, communicator.uuid!, x,
@@ -2881,6 +2888,178 @@ describe('a socket reconnect mid-game (#354)', () => {
             await settle();
             expect(mineIn(archive.archiveWorld, a.communicator.uuid)).toEqual(['escort a', 'ship a']);
         }, SPEC_MS);
+
+        describe('a page whose line dropped while it joined', () => {
+            /** It has the room's answer on the new connection, under the new
+             * id, and never had anything in the room under the old one. */
+            const joinsThroughADrop = () => makePeer('a', 100, {
+                hostOptions: { resyncRetryMs: 10 },
+                whileJoining: async ({ socket, communicator, room }) => {
+                    const before = communicator.uuid;
+                    socket.reconnect();
+                    await until(() => retryClosed(socket) && communicator.uuid !== undefined
+                        && communicator.uuid !== before
+                        && room.peers.current.value.has(communicator.uuid), 'back while joining');
+                },
+            });
+            /** `uuid` dies, for the room as for a. */
+            const dies = async (a: Peer, uuid: string) => {
+                a.world.emit(DeathEvent, a.world.resources.get(TimeResource)!, [uuid]);
+                serverInputs([{ kind: 'removeEntity', uuid }]);
+                await step(60);
+                expect(a.world.entities.has(uuid)).withContext(`${uuid} died`).toBeFalse();
+            };
+            /** What is a's after another reconnect, in the room and for a. */
+            const afterAnother = async (a: Peer) => {
+                await reconnect(a);
+                await settle();
+                const mine = mineIn(archive.archiveWorld, a.communicator.uuid);
+                expect(mineIn(a.world, a.communicator.uuid)).toEqual(mine);
+                expect(desyncs).toEqual([]);
+                return mine;
+            };
+            /** `uuid` as `world` has it, changed: what the client puts in for
+             * it, or the room makes of it. */
+            const changed = (a: Peer, uuid: string, change: (ship: Entity) => void) => {
+                const serializer = a.world.resources.get(SerializerResource)!;
+                const decoded = serializer.decode(structuredClone(
+                    serializer.encode(a.world.entities.get(uuid)!)));
+                if (isLeft(decoded)) { throw new Error(`${uuid} did not decode`); }
+                change(decoded.right);
+                return decoded.right;
+            };
+
+            const gone: [string, (a: Peer) => Promise<void>][] = [
+                ['that died', a => dies(a, 'escort a')],
+                ['released, that died', async a => {
+                    await a.client.escortAction({ kind: 'releaseEscort', target: 'escort a' });
+                    await step(60);
+                    expect(a.world.entities.get('escort a')!.components
+                        .has(PlayerEscortComponent)).withContext('released').toBeFalse();
+                    await dies(a, 'escort a');
+                }],
+                ['another player took, that died', async a => {
+                    const serializer = a.world.resources.get(SerializerResource)!;
+                    serverInputs([{ kind: 'addEntity', uuid: 'escort a',
+                        entity: serializer.encode(changed(a, 'escort a', ship => {
+                            ship.components.set(MultiplayerData, { owner: 'another' });
+                            ship.components.delete(PlayerEscortComponent);
+                        })) }]);
+                    await step(60);
+                    await dies(a, 'escort a');
+                }],
+                ['in a new hull, that died', async a => {
+                    a.client.removeEntity('escort a');
+                    await step(60);
+                    await addEscort(a, 'escort a', 150);
+                    await step(60);
+                    await dies(a, 'escort a');
+                }],
+                ['that the player took in', async a => {
+                    a.client.removeEntity('escort a');
+                    await step(60);
+                }],
+                ['from a bay, that died', async a => {
+                    await a.client.addEntity('escort a', changed(a, 'escort a', ship => {
+                        ship.components.set(BayFighterComponent, { bayWeaponId: 'nova:128' });
+                        ship.components.set(SourceComponent, 'ship a');
+                    }));
+                    await step(60);
+                    await dies(a, 'escort a');
+                }],
+            ];
+            for (const [what, happens] of gone) {
+                it(`gets no escort back ${what}`, async () => {
+                    const a = await joinsThroughADrop();
+                    await addEscort(a, 'escort a', 150);
+                    await step(120);
+                    await happens(a);
+                    expect(await afterAnother(a)).toEqual(['ship a']);
+                }, SPEC_MS);
+            }
+
+            /** The player's ship is destroyed and respawns, on every world. */
+            const respawns = async (a: Peer) => {
+                let died = 0;
+                const sub = a.world.events.get(DeathEvent).subscribe(() => { died++; });
+                a.client.controlEvents([{ action: 'selfDestruct', state: 'start' }]);
+                for (let i = 0; i < 600 && died === 0; i++) { await step(1); }
+                sub.unsubscribe();
+                expect(died).withContext('deaths').toBeGreaterThan(0);
+                await step(30);
+            };
+            /** The player lifts off with another hull, and has 500 credits. */
+            const changesHull = async (a: Peer) => {
+                a.client.removeEntity('ship a');
+                await step(60);
+                const ship = await makePlayerShip(a.world, a.worker.uuid!, 100, SYNTHETIC.ships.warden);
+                ship.components.set(CreditsComponent, { credits: 500 });
+                await a.client.addEntity('ship a', ship);
+                await step(60);
+            };
+            const own = (world: World | undefined) => {
+                const ship = world!.entities.get('ship a')!.components;
+                return [ship.get(ShipDataComponent)!.id, ship.get(CreditsComponent)!.credits];
+            };
+
+            for (const order of ['before', 'after'] as const) {
+                it(`keeps the player's hull and money, changed ${order} a death`, async () => {
+                    const a = await joinsThroughADrop();
+                    await step(120);
+                    if (order === 'before') { await changesHull(a); }
+                    await respawns(a);
+                    if (order === 'after') { await changesHull(a); }
+                    expect(await afterAnother(a)).toEqual(['ship a']);
+                    for (const world of [archive.archiveWorld, a.world]) {
+                        expect(own(world)).toEqual([SYNTHETIC.ships.warden, 500]);
+                    }
+                }, SPEC_MS);
+            }
+
+            it('gets back what died offline after that, as anybody does', async () => {
+                const a = await joinsThroughADrop();
+                await addEscort(a, 'escort a', 150);
+                await step(120);
+                goOffline(a);
+                a.world.emit(DeathEvent, a.world.resources.get(TimeResource)!, ['escort a']);
+                await step(20);
+                expect(a.world.entities.has('escort a')).toBeFalse();
+                expect(await afterAnother(a)).toEqual(['escort a', 'ship a']);
+            }, SPEC_MS);
+
+            it('leaves a ship docked that had died and respawned', async () => {
+                const a = await joinsThroughADrop();
+                await step(120);
+                await respawns(a);
+                a.client.removeEntity('ship a');
+                await step(60);
+                expect(await afterAnother(a)).toEqual([]);
+            }, SPEC_MS);
+
+            it('keeps an escort that lives, its hull and its sale', async () => {
+                const a = await joinsThroughADrop();
+                await addEscort(a, 'escort a', 150);
+                await step(60);
+                a.client.removeEntity('escort a');
+                await step(60);
+                const ship = await makePlayerShip(a.world, a.worker.uuid!, 150, SYNTHETIC.ships.warden);
+                ship.components.delete(ControlledByComponent);
+                ship.components.set(PlayerEscortComponent, {
+                    player: 'ship a', parent: 'ship a', provenance: 'captured', deal: NO_DEAL });
+                ship.components.set(FormationComponent, { leader: 'ship a', slot: 0 });
+                ship.components.set(DeathAIComponent, undefined);
+                await a.client.addEntity('escort a', ship);
+                await step(60);
+                await a.client.escortAction({ kind: 'queueSale', target: 'escort a' });
+                await step(60);
+                expect(await afterAnother(a)).toEqual(['escort a', 'ship a']);
+                for (const world of [archive.archiveWorld, a.world]) {
+                    const { components } = world!.entities.get('escort a')!;
+                    expect(components.get(ShipDataComponent)!.id).toBe(SYNTHETIC.ships.warden);
+                    expect(components.get(PlayerEscortComponent)!.deal).toEqual({ kind: 'sale' });
+                }
+            }, SPEC_MS);
+        });
 
         /** The escort goes into a's world while a is offline, and then dies
          * there, or is taken in by the client. */
