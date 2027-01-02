@@ -3127,6 +3127,46 @@ describe('a socket reconnect mid-game (#354)', () => {
                 expect(a.host['owedControls']).toBe(a.shipUuid);
             };
 
+            it('says with each frame that the ship is queued to go in, until it is there', async () => {
+                const a = await begin();
+                await lose(a);
+                await putBack(a);
+                expect(a.host['reinsertions'].has(a.shipUuid)).toBeFalse();
+                expect(a.world.entities.has(a.shipUuid)).toBeFalse();
+                expect(a.host.snapshot().reentering).toBeTrue();
+                await step(60);
+                expect(a.world.entities.has(a.shipUuid)).toBeTrue();
+                expect(a.host.snapshot().reentering).toBeUndefined();
+            }, SPEC_MS);
+
+            // Keys that do something once, when they go down.
+            const once = ['selfDestruct', 'land', 'hail', 'board', 'cloak', 'nextSecondary',
+                'nearestTarget', 'returnToBay'] as const;
+            for (const [what, keys, released] of [
+                ['pressed once and let go', [...once, 'hyperjump', 'fireSecondary'], true],
+                ['still down that does something once', once, false],
+            ] as const) for (const offline of [false, true]) {
+                it(`presses no key again that was ${what}`
+                    + (offline ? ', while the line was down' : ''), async () => {
+                    const a = await makePeer('a', 0);
+                    await makePeer('b', 2000);
+                    await step(60);
+                    if (offline) { goOffline(a); }
+                    press(a, 'start', ...keys);
+                    await step(5);
+                    if (released) { press(a, false, ...keys); }
+                    await step(5);
+                    await lose(a);
+                    await back(a);
+                    expect(a.world.entities.has(a.shipUuid)).toBeTrue();
+                    const told = relay.inputLog.filter(({ peerId }) => peerId === a.communicator.uuid)
+                        .flatMap(({ inputs }) => inputs)
+                        .flatMap(input => input.kind === 'control' ? input.events : []);
+                    expect(told.length).withContext('told of its keys').toBeGreaterThan(0);
+                    expect(told.filter(({ state }) => state !== false)).toEqual([]);
+                }, SPEC_MS);
+            }
+
             it('lets go of what is let go while the room is asked for', async () => {
                 const a = await begin();
                 await lose(a);

@@ -3587,9 +3587,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         };
     }
 
-    /** Whether the player's own ship waits to be put back (reenter). */
+    /** Whether the player's own ship waits to be put back (reenter), or is
+     * queued for a tick that has not come: until that, it is in no world. */
     private ownShipWaits(): boolean {
-        return [...this.reinsertions.values()].some(({ entity }) =>
+        return this.owedControls !== undefined || [...this.reinsertions.values()].some(({ entity }) =>
             entity.components.some(([name]) =>
                 name === ControlledByComponent.name));
     }

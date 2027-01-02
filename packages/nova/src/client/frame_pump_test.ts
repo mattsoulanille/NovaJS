@@ -7,9 +7,13 @@ import { MAX_EXTRAPOLATION_DELTA_MS } from '../display/movement_extrapolation_pl
 import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { JumpComponent, JumpRouteComponent } from '../nova_plugin/travel/index.js';
+import type { SimulationFrame } from '../communication/simulation_frame.js';
+import type { LiveSystem } from './client_state.js';
+import type { LostTransferWatch } from './lost_transfer.js';
+import type { ClientRuntime } from './runtime.js';
 import {
     advanceSimulationDebt, applyDisplaySpeed, displayPlayerJumping,
-    displayPlayerNextHop, STEP_BATCH_BUDGET_MS, stepBatchCap,
+    displayPlayerNextHop, FramePump, STEP_BATCH_BUDGET_MS, stepBatchCap,
     updateWithoutDrawing,
 } from './frame_pump.js';
 import { Ticker, UPDATE_PRIORITY } from 'pixi.js';
@@ -274,5 +278,24 @@ describe('cached player ship queries in FramePump', () => {
         } as never);
         expect(displayPlayerNextHop(displayWorld)).toBe('nova:129');
         expect(displayPlayerJumping(displayWorld)).toBeFalse();
+    });
+});
+
+describe('FramePump and the watch for a lost ship', () => {
+    it('hands on what a frame says of a ship still to be put back', () => {
+        const said: (boolean | undefined)[] = [];
+        const pump = new FramePump({
+            state: { state: { kind: 'inSpace' } }, fleet: {},
+        } as unknown as ClientRuntime, new World('root'),
+            {} as ConstructorParameters<typeof FramePump>[2]);
+        pump.lostTransfers = {
+            endFrame: (reentering?: boolean) => { said.push(reentering); },
+        } as unknown as LostTransferWatch;
+        const live = { world: new World('display') } as LiveSystem;
+        const frame: SimulationFrame = { added: [], changed: [], removed: [], events: [] };
+        for (const next of [frame, { ...frame, reentering: true as const }, frame]) {
+            pump['applyFrame'](live, next, { pumpFrameMs: 0, debtMs: 0, rate: 1 });
+        }
+        expect(said).toEqual([undefined, true, undefined]);
     });
 });
