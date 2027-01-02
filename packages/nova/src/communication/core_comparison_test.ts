@@ -719,7 +719,7 @@ describe('Two simulation cores under one bridge host', () => {
                         if (refused || (name === call && performance.now() >= at)) {
                             return refuse(args[0] as number);
                         }
-                        return (core[name] as (...args: unknown[]) => unknown)
+                        return ((core as SimulationCore)[name] as (...args: unknown[]) => unknown)
                             .apply(core, args);
                     };
                 const refuse = () => { refused = true; };

@@ -84,6 +84,13 @@ export interface SimulationCore extends SimulationTimeline {
      * The TypeScript core never refuses.
      */
     readonly refusal: string | undefined;
+    /**
+     * The room says again that it has something else than this core, which was
+     * rebuilt for that before: `refusal` is `reason` from now on, and all is as
+     * after any other. Only for a core that plays what the standard one would
+     * not: one that TypeScript has confirmed would gain nothing by it.
+     */
+    giveUp?(reason: string): void;
 
     /** Loading and building, which touch no tick. */
     readonly staging: CoreStaging;

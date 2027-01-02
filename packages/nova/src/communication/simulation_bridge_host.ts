@@ -35,6 +35,8 @@ import { SimulationFrame } from "./simulation_frame.js";
 import {
     SimulationCore, SimulationCoreFactory, SimulationTimeline,
 } from "./simulation_core.js";
+import { Convictions, DID_NOT_AGREE } from "./convictions.js";
+import type { CoreDifference } from "../rust_engine/comparing_core.js";
 import { GuardedCore } from "./guarded_core.js";
 import { assertUnplayed, TypeScriptCore } from "./typescript_core.js";
 import { RoomClock } from "./room_clock.js";
@@ -688,6 +690,12 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     // (a proceeding resync refreshes this; a cooldown no-op leaves it).
     protected lastResyncTime = -Infinity;
 
+    private readonly convictions: Convictions;
+    private readonly onLeftConvicted?: (report: CoreDifference) => void;
+    /** Where the last resync ended: what the room says of an earlier tick is
+     * of the timeline before it. */
+    private rebuiltTick = -Infinity;
+
     private readonly resyncCooldownMs: number;
     private readonly resyncJoinTimeoutMs: number;
     private readonly resyncRetryMs: number;
@@ -719,7 +727,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             initialLeadMs,
             directLink,
             dataDeclaration,
-            makeCore }: {
+            makeCore, convictions = new Convictions(), onLeftConvicted }: {
                 resyncCooldownMs?: number,
                 resyncJoinTimeoutMs?: number,
                 resyncRetryMs?: number,
@@ -749,12 +757,19 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                  * world in a room (SimulationCoreFactory).
                  */
                 makeCore?: SimulationCoreFactory,
+                /** With `makeCore`: what the rooms before this one found its
+                 * engine to have played otherwise (leaveIfConvictedAgain), and
+                 * who is told if it is left for that. */
+                convictions?: Convictions,
+                onLeftConvicted?: (report: CoreDifference) => void,
             } = {},
     ) {
         this.dataDeclaration = dataDeclaration;
         this.directLink = directLink;
         this.roomClock = new RoomClock(new SendLead(initialLeadMs));
         this.identityGraceMs = identityGraceMs;
+        this.convictions = convictions;
+        this.onLeftConvicted = onLeftConvicted;
         this.resyncCooldownMs = resyncCooldownMs;
         this.resyncJoinTimeoutMs = resyncJoinTimeoutMs;
         this.resyncRetryMs = resyncRetryMs;
@@ -2377,7 +2392,30 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // Upload the evidence before resync discards it: the
             // pinned checkpoint states are this timeline's black box.
             this.sendDesyncDump(tick);
+            if (!this.onStandardCore && this.mayResync() && tick > this.rebuiltTick) {
+                this.leaveIfConvictedAgain(tick, mine, canonical!);
+            }
             void this.resync();
+        }
+    }
+
+    /**
+     * A resync cures a page that missed something. It cures no engine that
+     * plays otherwise than the room: that is rebuilt, differs again, and so on
+     * for good, while the player sees another world than all the others. So at
+     * the second time the resync that follows is the one that leaves it
+     * (restoreGenesis, SimulationCore.refusal).
+     */
+    private leaveIfConvictedAgain(tick: number, mine: string, room: string) {
+        const again = this.convictions.note({ at: Date.now(),
+            systemId: this.core.systemId, tick, hash: { mine, room } });
+        if (!again || this.core.refusal !== undefined) {
+            return;
+        }
+        const hashes = this.core.hashes();
+        this.core.giveUp?.(DID_NOT_AGREE);
+        if (this.core.refusal === DID_NOT_AGREE) {
+            this.onLeftConvicted?.(this.convictions.report(hashes));
         }
     }
 
@@ -2456,6 +2494,11 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             wrapRollbackMessage({ kind: 'desyncDump', dump }), server);
     }
 
+    private mayResync(force = false) {
+        return !this.resyncing && !this.resyncFailed && (force
+            || Date.now() - this.lastResyncTime >= this.resyncCooldownMs);
+    }
+
     /**
      * Full desync recovery: restore the deterministic genesis world
      * and rejoin the room, resimulating the relay's input log — the
@@ -2474,9 +2517,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
     // is fresh so the ordinary desync-detector callers are cooldown-gated
     // again. Not exposed on the public interface — internal callers only.
     async resync(force = false): Promise<boolean> {
-        if (this.resyncing || this.resyncFailed
-            || (!force
-                && Date.now() - this.lastResyncTime < this.resyncCooldownMs)) {
+        if (!this.mayResync(force)) {
             return false;
         }
         this.lastResyncTime = Date.now();
@@ -2520,6 +2561,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
                     }
                     if (rejoined) {
                         this.recoveringSince = undefined;
+                        this.rebuiltTick = this.rollback.tick;
                         return true;
                     }
                 } catch (error) {

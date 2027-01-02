@@ -763,7 +763,7 @@ async function enterSystem(runtime: ClientRuntime, plan: TransitPlan,
             }
             direct.send(bytes);
         }),
-        ...(engine?.kind === 'both' ? [Comlink.proxy(
+        ...(engine ? [Comlink.proxy(
             async (difference: CoreDifference) => {
                 runtime.engine?.difference(difference);
             })] as const : []),
