@@ -329,6 +329,8 @@ async function until(condition: () => boolean, what: string, ms = WAIT_MS) {
  */
 describe('a socket reconnect mid-game (#354)', () => {
     let httpServer: http.Server;
+    /** Every connection to it, the ones still in their handshake too. */
+    let serverSockets: Set<net.Socket>;
     let channel: SocketChannelServer;
     let relay: RollbackRelay;
     let archive: RoomArchive;
@@ -353,6 +355,11 @@ describe('a socket reconnect mid-game (#354)', () => {
 
     async function startServer(listenPort = 0) {
         httpServer = http.createServer();
+        const connections = serverSockets = new Set<net.Socket>();
+        httpServer.on('connection', socket => {
+            connections.add(socket);
+            socket.on('close', () => connections.delete(socket));
+        });
         channel = new SocketChannelServer({
             server: httpServer, buildVersion: BUILD, warn: () => undefined,
             timeout: 600_000,
@@ -394,11 +401,14 @@ describe('a socket reconnect mid-game (#354)', () => {
     async function stopServer() {
         relay.close();
         archive.close();
-        for (const client of channel.wss.clients) {
-            client.terminate();
-        }
         channel.wss.close();
-        await new Promise<void>(resolve => httpServer.close(() => resolve()));
+        const closed = new Promise<void>(resolve => httpServer.close(() => resolve()));
+        // Not only the channel's clients: a dial still in its handshake is
+        // none yet, and would keep the server from closing for good.
+        for (const socket of serverSockets) {
+            socket.destroy();
+        }
+        await closed;
     }
 
     beforeEach(async () => {
@@ -2752,8 +2762,8 @@ describe('a socket reconnect mid-game (#354)', () => {
                         a.host.step(1);
                     }
                 });
-                await until(() => !a.host['resyncing'], 'the room again');
                 await step(60);
+                await until(() => !resyncing(a), 'the room again');
                 expect(a.host['reinsertions'].size).toBe(docked ? 1 : 2);
                 expect(said()).toBe(!docked);
                 await close();
@@ -2775,6 +2785,8 @@ describe('a socket reconnect mid-game (#354)', () => {
                 await step(60);
                 const close = await backBeside(a);
                 await step(60);
+                // (Until then it is at tick 0, where the room was at 1x.)
+                await until(() => !resyncing(a), 'the room again');
                 expect(a.host['roomClock'].speedAt(a.host.status().tick)).toBe(2);
                 // Over the 60 s that the server may take to notice.
                 for (let i = 0; i < 74; i++) {
