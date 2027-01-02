@@ -34,7 +34,8 @@
 //   who land, go to another system and back on the engine they have, lose the line
 //   in the middle of it, and give up; each room is held against the same one on
 //   TypeScript alone. lib/mixed_rooms.mjs says how. --plant puts a fault into it
-//   and passes only if the fault is found; --report=<file> adds a line of JSON for
+//   and passes only if the fault is found (--every: tries all seeds); --draws=first
+//   leaves out what was added to the draws later, for the seeds of before; --report=<file> adds a line of JSON for
 //   each room, which mixed_rooms_totals.mjs adds up.)
 //
 // After each seed: every world against a clean replay of the whole log, the
@@ -153,6 +154,10 @@ const { hashSimulationState } = await load('nova_plugin/simulation_digest.js');
 const { DeathAIComponent } = await load('nova_plugin/npc/index.js');
 const { DeathEvent } = await load('nova_plugin/ship/index.js');
 const { completeEntity } = await load('nova_plugin/spawn/index.js');
+const { CreditsComponent, MissionsComponent, EscortIdentityComponent, PlayerEscortComponent, NO_DEAL } =
+    await load('nova_plugin/player/index.js');
+const { CargoComponent, DisabledComponent } = await load('nova_plugin/ship/index.js');
+const { FormationComponent } = await load('nova_plugin/npc/index.js');
 const { unwrapRollbackMessage, wrapRollbackMessage } =
     await load('communication/rollback_protocol.js');
 const { RollbackRelay } = await load('communication/rollback_relay.js');
@@ -344,6 +349,7 @@ function makeScenario(seed, mode = MODE) {
     }
     if (args.engines) {
         mixedRooms.drawMixed(scenario, rng(seed * 32452843 + 17));
+        if (args.draws !== 'first') { mixedRooms.drawMore(scenario, rng(seed * 49979687 + 23)); }
     }
     return scenario;
 }
@@ -430,9 +436,11 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
     clock.zeroTimerMs = scenario.zeroTimerMs ?? 0;
     installMutation(mutate);
     const failures = [];
-    const fail = (kind, detail) => {
-        if (!failures.some(f => f.kind === kind)) {
-            failures.push({ kind, detail: String(detail).slice(0, 600) });
+    // (`of`: who or what it is of. In a room of --engines each is a failure of its own, and
+    // what TypeScript alone fails at is told by it.)
+    const fail = (kind, detail, of) => {
+        if (!failures.some(f => f.kind === kind && (!scenario.engines || f.of === of))) {
+            failures.push({ kind, detail: String(detail).slice(0, 600), of });
         }
     };
     const errors = [];
@@ -743,6 +751,11 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 dropped = true;
                 continue;
             }
+            if (plant === 'noEcho' && engines.planted === uuid && clock.now > scenario.durationMs - 4000
+                && (rollback?.kind === 'inputs' && rollback.record.peerId === id || rollback?.kind === 'catchUp')) {
+                met('PLANT');
+                continue;
+            }
             const sentTo = sessions.get(uuid);
             const copy = structuredClone(message);
             const sentAt = clock.now;
@@ -857,11 +870,60 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             clock.at(clock.now + op.inMs, () => cut(session, op));
         }
     }
+    /** For a give-up that waits for it. */
+    function whereIs(session) {
+        const { host } = session;
+        return links.get(session.uuid).down ? 'offline' : host?.resyncing ? 'resync' : !host || host.joinInFlight ? 'join' : 'flight';
+    }
+    /** What is in an input, as its player's log is to have it: the host writes others' names
+     * into some, and puts keys of one moment apart. */
+    const keysOf = input => input.kind === 'control' ? input.events.map(({ action, state }) => `${action} ${state}`)
+        : [`${input.kind} ${input.uuid ?? ''}`];
+    /** What `session` was given to do, each input by its key. */
+    function keepGiven(session) {
+        const { host, given } = session, { schedule } = host;
+        host.schedule = function (input) {
+            for (const key of keysOf(input)) { given.set(key, (given.get(key) ?? 0) + 1); }
+            return schedule.call(this, input);
+        };
+    }
+    /** Nothing that somebody was given to do is lost on its way to the room, whatever
+     * became of their engine: each input is in the log as often as it was given, but for
+     * what a stay that was left had still to send. (Of whose line never went. What is
+     * under way then is lost, and the ships go back as they were without it.) */
+    function checkGiven() {
+        for (const { uuid } of scenario.peers) {
+            if (cuts.some(({ peer }) => peer === uuid)) { continue; }
+            for (const [system, { logged }] of rooms) {
+                const stays = allSessions.filter(one => one.uuid === uuid && one.room.system === system && one.host);
+                // (Nobody knows what was on its way then.)
+                if (stays.length === 0 || stays.some(({ leftOnTheWay }) => leftOnTheWay)) { continue; }
+                met(`every input of a player looked for${stays.some(({ gaveUpAt }) => gaveUpAt !== undefined) ? ', who gave up' : ''}`);
+                const there = new Map();
+                for (const { peerId, inputs } of logged) {
+                    if (peerId.split('~')[0] !== uuid) { continue; }
+                    for (const key of inputs.flatMap(keysOf)) { there.set(key, (there.get(key) ?? 0) + 1); }
+                }
+                const short = new Map();
+                for (const { given, unsent = [] } of stays) {
+                    for (const [key, n] of given) { short.set(key, (short.get(key) ?? 0) + n); }
+                    for (const key of unsent.flatMap(keysOf)) { short.set(key, (short.get(key) ?? 0) - 1); }
+                }
+                for (const [key, n] of short) {
+                    if (n > (there.get(key) ?? 0)) { fail('inputLost', `${uuid} in ${system}: ${key} ${n} times, ${there.get(key) ?? 0} in the log`, `${uuid} ${key}`); }
+                }
+            }
+        }
+    }
     /** Its core gives up in this very call. */
-    function givesUp(session) {
+    function givesUp(session, itself) {
         // (What a system that was left still played counts for nobody.)
         if (session.stock) { return; }
+        if (itself) { met('gave up by itself'); }
+        session.gaveUpItself = itself;
         session.gaveUpAt = clock.now;
+        session.quit = { at: clock.now, before: session.screen?.had.at(-1), shown: session.screen?.tick, landed: session.landed };
+        session.gaveUpTick = session.host?.core.tick;
         session.gaveUpIn = session.host?.resyncing ? 'resync'
             : session.host?.joinInFlight || !session.host ? 'join' : 'flight';
         session.gaveUpOffline = links.get(session.uuid).down;
@@ -875,8 +937,59 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             session.busyUntil = clock.now + giveUpMs;
         }
         reached(session, 'giveUp');
-        if (plant === 'resyncTwice' && engines.planted === session.uuid) {
-            clock.at(clock.now + 8000, () => { void session.host?.resync(true); });
+        const ofTheHost = mixedRooms.PLANTS[plant]?.ofTheHost && engines.planted;
+        if (!(ofTheHost || engines.planted === session.uuid) || !session.host) { return; }
+        const { host } = session;
+        if (plant === 'resyncTwice' || plant === 'bothTwice') {
+            met('PLANT');
+            clock.at(clock.now + 8000, () => { void host.resync(true); });
+        }
+        if (plant === 'dropsPending') {
+            const drop = () => {
+                if (host.pendingInputs.length > 0) { met('PLANT'); }
+                host.pendingInputs = [];
+                // (Until the room is there again: what is pressed in the meantime waits for that.)
+                clock.at(clock.now + 50, () => { if (host.resyncing && !session.left) { drop(); } });
+            };
+            drop();
+        }
+        if (plant === 'othersToo') {
+            const other = [...sessions.values()].find(one => one.room === session.room && one.ready && !one.left
+                && one.uuid !== session.uuid && one.gaveUpAt === undefined);
+            if (other) {
+                met('PLANT');
+                clock.at(clock.now + 1000, () => { void other.host.resync(true); });
+            }
+        }
+        if (plant === 'throwsCargo') {
+            met('PLANT');
+            host.jettisonCargo();
+        }
+        const fault = mixedRooms.PLANTS[plant]?.ofTheFleet?.(`ship ${session.uuid}`);
+        if (fault) {
+            const put = host.reinsertBatch;
+            host.reinsertBatch = function (batch) {
+                // (What is put back later is no cost of this.)
+                if (session.quit?.back !== undefined) { return put.call(this, batch); }
+                const one = batch.find(({ uuid, captured, entity }) => (fault.of === undefined || captured === fault.of || uuid === fault.of)
+                    && captured !== fault.not && entity.components.some(([name]) => name === fault.name));
+                if (!one) { return put.call(this, batch); }
+                delete host.reinsertBatch;
+                met('PLANT');
+                if (fault.leaveOut) {
+                    this.reinsertions.delete(one.captured);
+                    return put.call(this, batch.filter(other => other !== one));
+                }
+                if (fault.twice) {
+                    const id = `${one.captured} again`;
+                    this.reinsertions.set(id, this.reinsertions.get(one.captured));
+                    // (The room takes no second ship of one identity.)
+                    const components = one.entity.components.filter(([name]) => name !== EscortIdentityComponent.name);
+                    return put.call(this, [...batch, { ...one, captured: id, uuid: id, entity: { ...one.entity, components } }]);
+                }
+                const components = one.entity.components.map(([name, data]) => [name, name === fault.name ? fault.change(data) : data]);
+                return put.call(this, batch.map(other => other === one ? { ...one, entity: { ...one.entity, components } } : other));
+            };
         }
     }
 
@@ -896,7 +1009,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             parked: false, debt: 0, pacing: undefined, sent: [], held: new Set(),
             maxLatency: { up: 0, down: 0 }, maxHitch: 0, busyUntil: 0, busyQueue: [],
             forcedResyncs: 0, askedResyncs: 0, forcedLate: 0, slowDataMs: spec.slowDataMs, enteredAt: clock.now,
-            entities: new Set(), index: allSessions.length,
+            entities: new Set(), index: allSessions.length, heads: [], deals: [], gaveShip: [], triggers: [],
+            ...(engines ? { screen: new mixedRooms.Screen(`ship ${uuid}`, uuid), given: new Map() } : {}),
             direct: new Subject(), undelivered: new Set(),
             // Back within two seconds of leaving: its first record may be
             // moved after its own removal, which waits for the last record
@@ -981,7 +1095,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             scenario.direct ? session.direct : undefined, clock.zeroTimerMs);
         // (The engine's start takes the player's time, if that is drawn.)
         const other = await engines?.coreFor(session, spec, world, data,
-            () => givesUp(session));
+            itself => givesUp(session, itself), whereIs);
         if (engines && spec.startMs > 0 && spec.engine !== 'ts') {
             await vsleep(spec.startMs);
         }
@@ -1009,6 +1123,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         }
         const host = session.host = recorder ? recorder.watch(made) : made;
         session.feed = recorder?.feed;
+        if (engines) { keepGiven(session); mixedRooms.watchReturns(made, clock, session.returned = []); }
+        if (plant === 'quiet' && engines.planted === uuid) { host.engineLeft = () => ({}); }
         if (op.vote) {
             host.setSpeedVote(true, true);
         }
@@ -1025,13 +1141,20 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         if (session.left) { return; }
         session.ready = true;
         session.readyAt = clock.now;
+        session.readyTick = engines && host.core.tick;
         clock.at(clock.now, () => onFrame(session, SIMULATION_STEP_MS));
     }
 
     /** The player's own ship goes in: on entry, and with each lift-off. */
     async function putShip(session) {
         const { uuid, world, host } = session;
-        const ship = makeShip(await gameData.data.Ship.get(shipIds[0]));
+        const { hull } = links.get(uuid).peer;
+        const ship = makeShip(await gameData.data.Ship.get(shipIds[hull ?? 0]));
+        if (hull !== undefined) {
+            ship.components.set(CreditsComponent, { credits: 10_000 });
+            ship.components.set(CargoComponent, new Map([['cargo:0', 3]]));
+            ship.components.set(MissionsComponent, new Map());
+        }
         const peerId = session.comm.uuid;
         ship.components.set(ControlledByComponent, { peerId });
         ship.components.set(MultiplayerData, { owner: peerId });
@@ -1042,8 +1165,9 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         movement.velocity = new Vector(0, 0);
         await completeEntity(world, ship);
         if (session.left) { return; }
-        await host.addEntity(`ship ${uuid}`,
-            world.resources.get(SerializerResource).encode(ship));
+        const encoded = world.resources.get(SerializerResource).encode(ship);
+        if (engines) { session.gaveShip.push({ when: clock.now, what: mixedRooms.whatOfEncoded(`ship ${uuid}`, encoded) }); }
+        await host.addEntity(`ship ${uuid}`, encoded);
     }
 
     function leave(session, cut) {
@@ -1074,6 +1198,12 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         session.left = true;
         session.leftAt = clock.now;
         if (engines) {
+            if (session.host) {
+                const { host } = session;
+                session.leftOnTheWay = host.resyncing || host.reinsertions.size > 0 || links.get(uuid).down;
+                session.unsent = [...host.pendingInputs, ...host.heldOrders,
+                    ...[...session.undelivered].filter(() => cut).flatMap(({ inputs }) => inputs)];
+            }
             // As the kept worker does, whose engine the next system gets.
             takeStock(session);
             session.host?.close();
@@ -1100,6 +1230,30 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         }
     }
 
+    /** What the player sees in `frame`, and the state behind it. */
+    function look(session, frame) {
+        const { host, screen, uuid, quit } = session;
+        screen.show(frame, clock.now, host.core.tick);
+        if (links.get(uuid).peer.engine !== 'ts') {
+            const { tick, hash } = host.core.hashes();
+            session.heads.push(`${tick}:${hash}`);
+        }
+        if (!quit) { return; }
+        if (frame.events.some(({ name, entityUuids }) => name === DeathEvent.name && entityUuids?.includes(`ship ${uuid}`))) { quit.died = true; }
+        quit.landed ||= session.landed;
+        // (Back once the ships are, too, if the line went; or there is none any more.)
+        // (A picture of a tick before the last one that the player saw lacks what came in between.)
+        if (quit.back === undefined && host.core.tick >= (quit.before?.tick ?? 0) && !host.resyncing && !host.joinInFlight && host.reinsertions.size === 0 && !links.get(uuid).down
+            && session.comm.uuid === links.get(uuid).id && host.core.refusal === undefined) {
+            quit.since ??= clock.now;
+            const after = screen.now();
+            if (!after.what && clock.now - quit.since < 3000) { return; }
+            quit.back = clock.now;
+            quit.after = after;
+            quit.backTick = host.core.tick;
+        }
+    }
+
     function onFrame(session, elapsedMs) {
         if (session.left || session.parked || !session.ready) {
             return;
@@ -1114,6 +1268,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 const { frame: shown } = session.host.stepAndSnapshot(step.steps);
                 session.pacing = shown.pacing ?? session.pacing;
                 speeds.add(session.pacing?.speed ?? 1);
+                if (engines) { look(session, shown); }
             } catch (error) {
                 fail('stepThrew', error?.stack ?? error);
                 session.left = true;
@@ -1150,6 +1305,86 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         session.entities.add(op.entity);
     }
 
+    /** A key goes down, or up. (When the trigger was held says how many rounds may be gone.) */
+    function pressed(session, action, down) {
+        if (action !== 'fireSecondary') { return; }
+        if (down) { session.triggers.push({ from: clock.now, to: Infinity }); return; }
+        const last = session.triggers.at(-1);
+        if (last) { last.to = Math.min(last.to, clock.now); }
+    }
+
+    /** Something that changes what a player has. */
+    async function deal(session, { what, at }) {
+        const { host, uuid, world, comm } = session, own = `ship ${uuid}`;
+        const press = (after, action) => clock.at(clock.now + after, () => {
+            if (session.left || !session.ready) { return; }
+            host.controlEvents([{ action, state: 'start' }]);
+            pressed(session, action, true);
+            clock.at(clock.now + 60, () => {
+                if (session.left) { return; }
+                host.controlEvents([{ action, state: false }]);
+                pressed(session, action, false);
+            });
+        });
+        if (what === 'fire') {
+            press(0, 'nextSecondary');
+            press(150, 'fireSecondary');
+            return;
+        }
+        if (what === 'mission') {
+            session.deals.push({ when: clock.now, what });
+            await host.acceptMission({ missionId: 'nova:134', mission: { id: 'nova:134', acceptedDay: 0, acceptedAt: 'nova:128',
+                travelPlanet: null, returnPlanet: null, cargoType: -1, cargoQty: 0, cargoLoaded: false, travelDone: false, deadlineDay: null } });
+            return;
+        }
+        // (Beside the ship as it is now, and as fast.)
+        const encoded = host.core.encodedEntity(own);
+        const movement = encoded && world.resources.get(SerializerResource).decode(structuredClone(encoded)).right?.components.get(MovementStateComponent);
+        if (!movement) { return; }
+        session.deals.push({ when: clock.now, what });
+        const data = await gameData.data.Ship.get(shipIds[what === 'plunder' ? 4 : 0]);
+        const ship = what === 'plunder' ? makeNpc(data) : makeShip(data), id = `${what} ${uuid} ${at}`;
+        ship.components.set(MultiplayerData, { owner: comm.uuid });
+        ship.components.set(MovementStateComponent, { ...ship.components.get(MovementStateComponent),
+            position: movement.position, rotation: movement.rotation, velocity: movement.velocity });
+        if (what === 'plunder') {
+            ship.components.set(CargoComponent, new Map([['cargo:1', 7]]));
+            ship.components.set(DisabledComponent, { repairAt: null, hulk: true });
+        } else {
+            ship.components.set(PlayerEscortComponent, { player: own, parent: own, provenance: 'hired', deal: NO_DEAL });
+            ship.components.set(FormationComponent, { leader: own, slot: at % 6 });
+            ship.components.set(DeathAIComponent, undefined);
+        }
+        await completeEntity(world, ship);
+        if (session.left) { return; }
+        await host.addEntity(id, world.resources.get(SerializerResource).encode(ship));
+        if (session.left || what !== 'plunder') { return; }
+        clock.at(clock.now + 80, () => { if (!session.left) { host.setTarget(id); } });
+        press(180, 'board');
+        press(350, 'plunderCredits');
+        press(480, 'plunderCargo');
+        press(700, 'plunderDone');
+    }
+    /** What TypeScript plays and the Rust engine does not take: a ship that nobody sends so,
+     * or a throttle without an end. */
+    async function strange(session, { what, at }) {
+        const { host, world, comm } = session;
+        if (what === 'throttle') {
+            host.analogControl({ heading: 1, throttle: Infinity });
+            clock.at(clock.now + 500, () => { if (!session.left) { host.analogControl({ heading: null, throttle: null }); } });
+            return;
+        }
+        const ship = makeShip(await gameData.data.Ship.get(shipIds[0]));
+        ship.components.set(MultiplayerData, { owner: comm.uuid });
+        const movement = ship.components.get(MovementStateComponent);
+        movement.position = new Position(300, -300);
+        movement.rotation = new Angle(1);
+        movement.velocity = new Vector(0, 0);
+        await completeEntity(world, ship);
+        if (session.left) { return; }
+        await host.addEntity(`${mixedRooms.STRANGE} ${at}`, world.resources.get(SerializerResource).encode(ship));
+    }
+
     function perform(op) {
         const session = sessions.get(op.peer);
         const live = session && !session.left;
@@ -1174,6 +1409,13 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                     met(links.get(op.peer).down ? 'lifted off offline' : 'lifted off');
                     putShip(session).catch(error => fail('liftThrew', error?.stack ?? error));
                     reached(session, 'lift');
+                }
+                break;
+            case 'deal':
+            case 'strange':
+                if (live && session.ready && !session.landed && !session.host.resyncing && session.host.core.refusal === undefined) {
+                    met(`${op.kind} (${op.what})`);
+                    (op.kind === 'deal' ? deal : strange)(session, op).catch(error => fail('dealThrew', error?.stack ?? error));
                 }
                 break;
             case 'target':
@@ -1218,6 +1460,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             }
             case 'key':
                 if (live && session.ready) {
+                    pressed(session, op.action, !session.held.has(op.action));
                     if (session.held.delete(op.action)) {
                         session.host.controlEvents([{ action: op.action, state: false }]);
                     } else {
@@ -1228,6 +1471,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 break;
             case 'tap':
                 if (live && session.ready && !session.held.has(op.action)) {
+                    pressed(session, op.action, true);
+                    pressed(session, op.action, false);
                     session.host.controlEvents([
                         { action: op.action, state: 'start' },
                         { action: op.action, state: false }]);
@@ -1317,7 +1562,7 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 met('checkpoints compared');
                 if (truths.get(tick) !== hash) {
                     fail('checkpointDiffers', `${session.uuid} (${links.get(session.uuid).peer.engine}) `
-                        + `in ${system} at tick ${tick}`);
+                        + `in ${system} at tick ${tick}`, session.uuid);
                 }
             }
         }
@@ -1338,9 +1583,9 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             } else if (fired && !recovering) {
                 const resyncs = (counts.resync ?? 0) - session.resyncsBefore;
                 if (status.coreRefusal === undefined) {
-                    fail('refusalSwallowed', `${name} at ${session.gaveUpAt}`);
+                    fail('refusalSwallowed', `${name} at ${session.gaveUpAt}`, name);
                 } else if (!standard) {
-                    fail('notOnTypeScript', name);
+                    fail('notOnTypeScript', name, name);
                 }
                 // (Whoever's line went, who was asked to, or had inputs come too late
                 // has other reasons too.)
@@ -1349,11 +1594,18 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 const due = session.gaveUpIn === 'flight' ? 1 : 0;
                 if (!others && resyncs !== due) {
                     fail('giveUpCost', `${name} gave up in ${session.gaveUpIn}: `
-                        + `${resyncs} resyncs, ${due} due`);
+                        + `${resyncs} resyncs, ${due} due`, name);
                 }
                 if (!others) { met(`give-ups whose cost was checked (${session.gaveUpIn})`); }
             } else if (!fired && status.coreRefusal !== undefined) {
-                fail('unforcedRefusal', `${name}: ${status.coreRefusal}`);
+                fail('unforcedRefusal', `${name}: ${status.coreRefusal}`, name);
+            }
+            if (session.gaveUpItself && !scenario.ops.some(({ kind }) => kind === 'strange')) {
+                fail('unforcedRefusal', `${name} by itself: ${status.coreRefusal}`, name);
+            }
+            const { said } = session.screen;
+            if (session.quit?.back !== undefined && said.at(-1) !== 'back') {
+                fail('notTold', `${name} is back since ${Math.round(session.quit.back)}, and was told: ${said.join('; ') || 'nothing'}`, name);
             }
             if (session.neverTaken !== undefined) {
                 fail('unforcedRefusal', `${name} never taken: ${session.neverTaken}`);
@@ -1363,7 +1615,10 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
             }
             return { peer: uuid, name, counts, refusal: status.coreRefusal,
                 engine, standard, system: session.system, depth, asked: session.askedResyncs, forcedLate: session.forcedLate,
-                world: [session.endsAs ?? ''],
+                world: [session.endsAs ?? ''], heads: session.heads, said, screen: session.screen, deals: session.deals, triggers: session.triggers, returned: session.returned ?? [], given: session.gaveShip, books: books.get(session.system),
+                quit: session.quit, entered: session.enteredAt, desyncs: status.desyncCount,
+                // (From the first frame on, by the engine that it was on.)
+                from: session.readyTick, left: session.gaveUpTick,
                 resumed: session.onKept === true,
                 ticks: status.tick, rollbacks: status.rollbackDepth, joins: session.joins,
                 told: session.told.map(({ tick, hash }) => `${tick}:${hash}`),
@@ -1373,6 +1628,8 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         return { played, moments, cuts, depths: [...engines.depths].sort(([a], [b]) => a - b) };
     }
 
+    /** What the log says that the players have, by system (lib/mixed_rooms.mjs). */
+    const books = new Map();
     let result;
     try {
         const end = 1000 + scenario.durationMs;
@@ -1385,13 +1642,27 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         await run(unstalled + 6000);
         // (And every rebuild under way: a bad link's takes a while.)
         ending = true;
+        if (plant === 'stuck' && sessions.get(engines.planted)?.host) {
+            Object.defineProperty(sessions.get(engines.planted).host.unconfirmedRecords, 'size', { get: () => 1 });
+        }
         const rebuilding = () => [...sessions.values()].some(session =>
             !session.left && (!session.ready || links.get(session.uuid).down
                 || (engines && session.comm.uuid !== links.get(session.uuid).id)
                 || session.hitchMs > 0 || clock.now < session.busyUntil
                 || session.host.resyncing || session.host.joinInFlight));
-        for (let i = 0; i < 90 && rebuilding(); i++) {
+        /** What the room has yet to confirm of a player's: it may be in the log beyond where all stop. */
+        const open = ({ left, ready, host }) => left || !ready ? 0
+            : host.pendingInputs.length + host.unconfirmedRecords.size + host.heldOrders.length + host.reinsertions.size;
+        const unsettled = () => engines && [...sessions.values()].some(open);
+        for (let i = 0; i < 90 && (rebuilding() || unsettled()); i++) {
             await run(clock.now + 2000);
+        }
+        for (const session of engines ? sessions.values() : []) {
+            if (open(session) > 0) {
+                const { host, uuid } = session;
+                fail('neverSettled', `${uuid}: after three minutes ${host.pendingInputs.length} inputs wait to be sent, `
+                    + `${host.unconfirmedRecords.size} for the room's word, ${host.heldOrders.length} for a ship, ${host.reinsertions.size} ships to go back`, uuid);
+            }
         }
         // (Nobody gives up in the steps to the last tick: the room is not played on.)
         engines?.nobodyElse();
@@ -1404,12 +1675,13 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         for (const { system, archive, logged, ...room } of rooms.values()) {
             const parked = live.filter(session => session.ready
                 && session.room.system === system);
-            // (Where nobody is left, what they told while they were there.)
-            const toldTo = Math.max(0, ...allSessions.filter(s => s.room.system === system)
-                .flatMap(({ told }) => told.map(({ tick }) => tick)));
-            if (parked.length === 0 && !(engines && toldTo > 0)) { continue; }
+            // (Where nobody is left, what they told while they were there, and all that they did.)
+            const logTo = engines ? Math.max(0, ...logged.map(({ tick }) => tick), ...allSessions.filter(s => s.room.system === system)
+                .flatMap(({ told }) => told.map(({ tick }) => tick))) : 0;
+            if (parked.length === 0 && logTo === 0) { continue; }
+            // (To the end of the log, too: a record may be for a tick that none has come to.)
             const parkAt = parked.length > 0
-                ? Math.max(...parked.map(tickOf)) + 1 : toldTo;
+                ? Math.max(Math.max(...parked.map(tickOf)) + 1, ...(engines ? logged.map(({ tick }) => tick) : [])) : logTo;
             for (const session of parked) { session.parked = true; }
             for (const session of parked) {
                 const status = session.host.status();
@@ -1453,14 +1725,18 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 replay.events.get(DeathEvent).subscribe(({ entities: uuids }) => {
                     for (const of of uuids ?? []) { died.add(typeof of === 'string' ? of : of.uuid); }
                 });
+                books.set(system, new mixedRooms.Books(scenario.peers.map(({ uuid }) => `ship ${uuid}`), replay));
             }
+            const book = books.get(system);
             while (frame(replay) < parkAt) {
                 const at = frame(replay) + 1;
                 const records = byTick.get(at);
                 if (records) {
                     applyInputRecords(replay, records);
                 }
+                if (book) { book.tick = at; }
                 replay.step();
+                book?.note(replay, at, records ?? []);
                 if (engines && at % 60 === 0) {
                     truths.set(at, hashSimulationState(replay).hash);
                 }
@@ -1493,10 +1769,10 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
                 for (const { uuid, landed } of parked) {
                     const ship = `ship ${uuid}`;
                     if (!landed && !replay.entities.has(ship) && !died.has(ship)) {
-                        fail('shipLost', `${system}: ${ship} is in no world, and never died`);
+                        fail('shipLost', `${system}: ${ship} is in no world, and never died`, `${system} ${ship} gone`);
                     }
                     if (landed && replay.entities.has(ship)) {
-                        fail('shipLost', `${system}: ${ship} has landed, and is there`);
+                        fail('shipLost', `${system}: ${ship} has landed, and is there`, `${system} ${ship} there`);
                     }
                 }
             }
@@ -1618,7 +1894,10 @@ async function runScenario(scenario, { mutate, as, plant } = {}) {
         stats.events = events;
         stats.endTick = relay.tick;
         stats.errors = errors.length;
-        if (engines) { Object.assign(stats, judgeEngines()); }
+        if (engines) {
+            checkGiven();
+            Object.assign(stats, judgeEngines());
+        }
         result = { failures, stats, errors: errors.slice(0, 5), logged,
             logs: new Map([...rooms].map(([system, room]) => [system, room.logged])),
             feeds: allSessions.filter(session => session.feed)
@@ -1693,34 +1972,46 @@ async function compareCores({ failures, feeds = [] }) {
 /**
  * A scenario of --engines: on TypeScript as it is, on TypeScript with the same
  * players giving up, and on the engines drawn (lib/mixed_rooms.mjs). The failures
- * are those of the last that the others did not have; `standard` has what
- * TypeScript alone fails at.
+ * are those of the last two that the first does not have, of the same ship, player or
+ * system (`of`); `standard` has the first one's, which are no fault of an engine or a give-up,
+ * but leave the room without a proof: it does not count as passed.
  */
 async function runMixed(scenario, opts, measured) {
-    const quits = scenario.peers.some(({ givesUp }) => givesUp);
-    const like = measured?.like
-        ?? await runScenario(scenario, { ...opts, plant: undefined, as: 'like' });
-    const alone = measured?.alone ?? (quits ? await runScenario(mixedRooms.withCuts(scenario, like.stats.cuts ?? []), { ...opts, plant: undefined, as: 'alone' }) : like);
+    const quits = scenario.peers.some(({ givesUp }) => givesUp) || scenario.ops.some(({ kind }) => kind === 'strange');
+    // (A fault of the host's own is there wherever somebody gives up.)
+    const ofTheHost = mixedRooms.PLANTS[opts.plant]?.ofTheHost;
+    const like = (ofTheHost ? undefined : measured?.like)
+        ?? await runScenario(scenario, { ...opts, plant: ofTheHost ? opts.plant : undefined, as: 'like' });
+    const alone = quits ? measured?.alone && !ofTheHost ? measured.alone
+        : await runScenario(mixedRooms.withCuts(scenario, like.stats.cuts ?? []), { ...opts, plant: undefined, as: 'alone' }) : like;
     const mixed = await runScenario(scenario, { ...opts, as: 'mixed' });
-    const standard = [...new Map([...alone.failures, ...like.failures].map(f => [f.kind, f])).values()];
     // (A run that broke off or never began says nothing of the engines, and proves nothing.)
-    const known = new Set(standard.map(({ kind }) => kind).filter(kind => !/Threw$|^never|^joinFailed$/.test(kind)));
-    const failures = mixed.failures.filter(({ kind }) => !known.has(kind));
-    const fail = (kind, detail) => {
-        if (!failures.some(f => f.kind === kind)) { failures.push({ kind, detail: String(detail).slice(0, 600) }); }
+    const standard = alone.failures, excused = f => !/Threw$|^never|^joinFailed$/.test(f.kind)
+        && standard.some(({ kind, of, detail }) => kind === f.kind && (of ?? detail) === (f.of ?? f.detail));
+    const failures = [];
+    const fail = (kind, detail, of) => {
+        if (!failures.some(f => f.kind === kind && f.of === of)) { failures.push({ kind, detail: String(detail).slice(0, 600), of }); }
     };
+    for (const f of mixed.failures) { if (!excused(f)) { fail(f.kind, f.detail, f.of); } }
+    for (const f of like.failures) { if (!excused(f)) { fail(f.kind, `(as imitated on TypeScript) ${f.detail}`, f.of); } }
+    // (The TypeScript host does this whatever engine it has, and only where the script's lines fall so.)
+    const deadBack = [like, alone, mixed].flatMap(({ stats }) => mixedRooms.deadBack(stats.played ?? []));
+    for (const f of standard) { if (/Threw$|^never|^joinFailed$/.test(f.kind)) { fail(f.kind, `(with nobody giving up) ${f.detail}`, f.of); } }
     if (mixed.stats.played && like.stats.played && alone.stats.played) {
         const run = ({ logs, stats }) => ({ logs, played: stats.played });
         mixedRooms.compareRuns(run(like), run(mixed), fail);
-        mixed.stats.others = mixedRooms.othersResyncs(run(alone), run(mixed), mixed.stats.cuts);
+        mixed.stats.others = mixedRooms.heldAgainstAlone(run(alone), run(mixed), mixed.stats.cuts, fail);
+        for (const stay of mixed.stats.played) {
+            mixedRooms.judgeCost(stay, run(alone), fail);
+        }
     }
-    if (!mixed.stats.played?.length || !mixed.stats.moments['checkpoints compared']) {
-        fail('nothingPlayed', `${mixed.stats.played?.length ?? 0} stays, no checkpoint compared`);
+    // (Who is never in a system for long may come to no checkpoint.)
+    const { played = [], moments } = mixed.stats, heads = played.reduce((n, stay) => n + stay.heads.length, 0);
+    if (heads > 0) { moments['frames compared'] = heads; }
+    if (!moments?.['checkpoints compared']) {
+        if (heads > 0) { moments['rooms without a checkpoint'] = 1; } else { fail('nothingPlayed', `${played.length} stays, nothing compared`); }
     }
-    for (const { kind, detail } of standard) {
-        if (!known.has(kind)) { fail(kind, detail); }
-    }
-    return { ...mixed, failures, standard, measured: { like, alone } };
+    return { ...mixed, failures, standard: [...standard.filter(excused), ...deadBack.filter((f, i) => deadBack.findIndex(({ of }) => of === f.of) === i)], measured: { like, alone } };
 }
 const runAny = (scenario, opts) => scenario.engines
     ? runMixed(scenario, opts) : runScenario(scenario, opts);
@@ -1728,7 +2019,7 @@ const runAny = (scenario, opts) => scenario.engines
 function mixedSummary(seed, { failures, standard, stats: { played = [], moments = {} } }) {
     const sum = of => played.reduce((n, one) => n + (of(one) ?? 0), 0);
     return `seed ${seed} ${failures.length ? 'FAIL ' + failures.map(({ kind }) =>
-        `${kind}(${mixedRooms.POINT[kind] ?? '-'})`).join(',') : 'ok'} `
+        `${kind}(${mixedRooms.POINT[kind] ?? '-'})`).join(',') : standard.length ? 'FAILS WITH TYPESCRIPT ALONE TOO' : 'ok'} `
         + `${[...new Map(played.map(({ peer, engine }) => [peer, engine])).values()]} `
         + `${played.length} stays, ${sum(one => one.ticks)} ticks, `
         + `${sum(one => one.rollbacks?.count)} rollbacks to ${Math.max(0, ...played.map(one => one.depth))}, `
@@ -1804,7 +2095,7 @@ async function shrink(scenario, opts) {
     }
     // Fewer kinds of op.
     for (const kind of ['serverStall', 'insert', 'remove', 'resync', 'vote', 'hitch', 'stall',
-        'cutAt', 'cutNow', 'late', 'target', 'land', 'lift', 'tap', 'key', 'leave']) {
+        'cutAt', 'cutNow', 'late', 'deal', 'strange', 'target', 'land', 'lift', 'tap', 'key', 'leave']) {
         const candidate = { ...best, ops: best.ops.filter(op => op.kind !== kind) };
         if (candidate.ops.length < best.ops.length && await fails(candidate)) {
             best = candidate;
@@ -1912,16 +2203,21 @@ if (args.shrink) {
     let missed = 0;
     for (const plant of names) {
         let tried = 0, found;
-        for (let seed = Number(positional[0]); seed <= Number(positional[1]) && !found; seed++) {
+        const { point, kinds } = mixedRooms.PLANTS[plant];
+        const isIt = ({ kind }) => kinds ? kinds.includes(kind) : mixedRooms.POINT[kind] === point;
+        // (--every: in which of the seeds is it found?)
+        for (let seed = Number(positional[0]); seed <= Number(positional[1]) && (!found || args.every); seed++) {
             const scenario = makeScenario(seed);
             if (!mixedRooms.plantedIn(scenario, plant)) { continue; }
-            const { failures, measured } = await runMixed(scenario, { plant });
+            const { failures, measured, stats } = await runMixed(scenario, { plant });
             tried++;
-            if (failures.some(({ kind }) => mixedRooms.POINT[kind] === mixedRooms.PLANTS[plant].point)
-                && (await runMixed(scenario, {}, measured)).failures.length === 0) {
-                found = { seed, failures };
-            }
-            real.log(`   ${plant}: seed ${seed}${found ? ' finds it' : ' does not'}`);
+            const clean = failures.some(isIt) && await runMixed(scenario, {},
+                mixedRooms.PLANTS[plant].ofTheHost ? { alone: measured.alone } : measured);
+            const finds = clean && clean.failures.length === 0 && clean.standard.length === 0;
+            if (finds) { found ??= { seed, failures: failures.filter(isIt) }; }
+            real.log(`   ${plant}: seed ${seed}${finds ? ' finds it' : ' does not'}`
+                + `: ${[...new Set(failures.map(({ kind }) => kind))].join(', ') || 'nothing fails'}`
+                + ` (put in ${stats.moments?.PLANT ?? '?'} times; give-ups: ${(stats.played ?? []).flatMap(({ cost, kept }) => cost ? `${cost}${kept ? ', has all it had' : ''}` : []).join('; ') || 'none'})`);
         }
         missed += found ? 0 : 1;
         real.log(`plant ${plant}: ${found ? `found in seed ${found.seed}, the ${tried}. that has it: `
@@ -1932,7 +2228,7 @@ if (args.shrink) {
     process.exitCode = missed ? 1 : 0;
 } else {
     const from = Number(positional[0] ?? 1), to = Number(positional[1] ?? from);
-    let failed = 0;
+    let failed = 0, unproved = 0, listed = 0;
     for (let seed = from; seed <= to; seed++) {
         const scenario = makeScenario(seed);
         scenario.mode = MODE;
@@ -1947,7 +2243,13 @@ if (args.shrink) {
             fs.appendFileSync(args.report, JSON.stringify({ seed, mode: MODE, seconds,
                 plant: opts.plant, failures: result.failures, standard: result.standard,
                 peers: scenario.peers, errors: result.errors, ...result.stats },
-                (key, value) => key === 'world' ? undefined : value) + '\n');
+                (key, value) => ['world', 'heads', 'screen', 'told', 'books', 'given', 'deals', 'triggers', 'returned'].includes(key) ? undefined : value) + '\n');
+        }
+        if (result.failures.length === 0 && result.standard?.length > 0) {
+            unproved++;
+            const why = mixedRooms.KNOWN_ROOMS[`${MODE} ${seed}${args.draws === 'first' ? ' first' : ''}`];
+            if (why) { listed++; }
+            real.log(`   ${why ? `known: ${why}` : 'not known (KNOWN_ROOMS, lib/mixed_rooms.mjs)'}`);
         }
         for (const failure of result.standard ?? []) {
             real.log(`   TypeScript alone: ${failure.kind}: ${failure.detail}`);
@@ -1968,7 +2270,8 @@ if (args.shrink) {
                 ? '_' + opts.mutate : ''}.json`), JSON.stringify(scenario, null, 1));
         }
     }
-    real.log(`${to - from + 1} seeds, ${failed} failed`);
-    process.exitCode = failed ? 1 : 0;
+    real.log(`${to - from + 1} seeds, ${failed} failed${args.engines
+        ? `, ${unproved} that fail with TypeScript alone too (${listed} known)` : ''}`);
+    process.exitCode = failed || unproved > listed ? 1 : 0;
 }
 process.exit();

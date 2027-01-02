@@ -497,11 +497,16 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   players on TypeScript, on Rust and on both play live with the real relay, archive and
   hosts, on a clock of the script's own. They land, go to another system and back on the
   engine they kept, lose the line in the middle of it, stand still for seconds and give up at
-  a drawn call. Each room is played on TypeScript alone first, where the same players give
-  up at the same call, and the mixed one must come out the same: every record of the log,
-  every checkpoint told, every event of the hosts, every world at the end. What a room is
-  held against, what is forced in it and what it leaves out is at the head of
-  `scripts/lib/mixed_rooms.mjs`. `--plant=all` puts its faults in,
+  a drawn call, just behind a deal too. The same room is played on TypeScript, where the same
+  players give up at the same call on a core that imitates this one's way out, and the mixed
+  one must come out the same: every record of the log, every checkpoint told, what each
+  host counted, the state behind every frame of whoever is on Rust, the world of each who is
+  there at the end. And it is played on TypeScript with nobody giving up: who did must have what they
+  have there, money, cargo, missions, escorts and rounds, or the log of their room must say
+  why not (a pirate was there, a round was fired), and nobody else may take the room anew for
+  it. What a room is held against, what is forced in it and what it leaves out is at
+  the head of `scripts/lib/mixed_rooms.mjs`. A room that fails on TypeScript too proves
+  nothing and ends the run with an error. `--plant=all` puts its faults in,
   each of which must be found; `--shrink=<fail_..json>` makes a failed room small;
   `node scripts/mixed_rooms_totals.mjs <file>..` adds up what was met, and how often.
   What it has not: a page, a worker's channel, a jump that is flown. The browser
