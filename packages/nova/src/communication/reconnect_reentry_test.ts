@@ -42,7 +42,7 @@ import {
     PlayerEscortComponent,
 } from '../nova_plugin/player/index.js';
 import {
-    ArmorComponent, BayFighterComponent, BoardingComponent, CargoComponent, DeathEvent, DisabledComponent, FiringGroupComponent, FuelComponent, makeShip,
+    ArmorComponent, BayFighterComponent, BoardedComponent, BoardingComponent, CargoComponent, DeathEvent, DisabledComponent, FiringGroupComponent, FuelComponent, makeShip,
     OutfitsStateComponent, ShipComponent, SourceComponent, TargetComponent, WeaponsStateComponent,
 } from '../nova_plugin/ship/index.js';
 import { TimeResource } from 'nova_ecs/plugins/time_plugin';
@@ -331,6 +331,12 @@ describe('a socket reconnect mid-game (#354)', () => {
     let npcs: boolean;
     /** The seed the next room opens with (none: an unseeded room). */
     let roomSeed: number | undefined;
+    /** Whether `step` waits until what was sent has arrived, and the hosts take
+     * the relay's tick for the room's clock (off unless a spec counts on the
+     * ticks between what a player does and what comes of it). The relay's clock
+     * goes by `step` here, and a host's estimate of it by the computer's: on a
+     * busy machine the player's inputs are stamped many ticks ahead. */
+    let noLag: boolean;
 
     async function startServer(listenPort = 0) {
         httpServer = http.createServer();
@@ -391,6 +397,7 @@ describe('a socket reconnect mid-game (#354)', () => {
         pumps = [];
         npcs = false;
         roomSeed = undefined;
+        noLag = false;
         await startServer();
     }, HOOK_MS);
 
@@ -480,6 +487,10 @@ describe('a socket reconnect mid-game (#354)', () => {
         ofCore?.resources.set(CommunicatorResource, worker);
         const host = await newHost(world, gameData, { ...hostOptions,
             ...ofCore ? { makeCore: await core!(ofCore) } : {} });
+        if (noLag) {
+            const clock = host['roomClock'], estimated = clock.estimatedServerTick.bind(clock);
+            clock.estimatedServerTick = (...args) => estimated(...args) === undefined ? undefined : relay.tick;
+        }
         const serializer = world.resources.get(SerializerResource)!;
         const client = new SimulationBridgeClient(host, serializer);
         expect(await host.joinRoom()).toBeTrue();
@@ -497,12 +508,33 @@ describe('a socket reconnect mid-game (#354)', () => {
         return peer;
     }
 
+    /** All that is on its way, to the server and from it, has arrived: a ping
+     * comes after it, and its answer after what the client had sent. (A machine
+     * that is busy has the next tick's timer due before it looks at a socket.) */
+    async function delivered() {
+        await Promise.all([...channel.wss.clients].filter(({ readyState }) => readyState === WebSocket.OPEN)
+            .map(async client => {
+                await new Promise<void>(resolve => {
+                    const done = () => { clearTimeout(timer); client.off('pong', done); client.off('close', done); resolve(); };
+                    // (A line that is down answers nothing.)
+                    const timer = setTimeout(done, 1000);
+                    client.on('pong', done);
+                    client.on('close', done);
+                    client.ping();
+                });
+            }));
+        // (And is in the worlds: a ship is staged before its record is taken.)
+        for (let i = 0; i < 1000 && peers.some(({ host }) => host['stagingRecords'].size > 0); i++) { await sleep(1); }
+    }
+
     async function step(ticks: number) {
         for (let i = 0; i < ticks; i++) {
             for (const peer of peers) {
                 peer.host.step();
             }
+            if (noLag) { await delivered(); }
             relay.advanceTicks(1);
+            if (noLag) { await delivered(); }
             if (relay.tick % 30 === 0) {
                 await archive.update();
             }
@@ -3115,7 +3147,8 @@ describe('a socket reconnect mid-game (#354)', () => {
             const NPC = `${SYSTEM}:npc:`;
             const someNpc = (world: World) => {
                 const id = [...world.entities].find(([uuid, { components }]) => uuid.startsWith(NPC)
-                    && !components.has(PlayerEscortComponent))?.[0];
+                    // (Nobody boards a ship twice.)
+                    && !components.has(PlayerEscortComponent) && !components.has(BoardedComponent))?.[0];
                 expect(id).withContext('an NPC').toBeDefined();
                 return id!;
             };
@@ -3278,7 +3311,7 @@ describe('a socket reconnect mid-game (#354)', () => {
              * none: longer before than those are apart. */
             async function expectHad({ hull, ready, lasts = 0, flies = false }: Deed, how: How, rust: boolean, back?: number, lineHolds = false) {
                 await stopServer();
-                npcs = true;
+                npcs = noLag = true;
                 roomSeed = 1234;
                 await startServer();
                 const { at, core } = refusing(rust, how);
@@ -3346,7 +3379,7 @@ describe('a socket reconnect mid-game (#354)', () => {
             /** a has just taken a boarded ship's cargo, with an escort that it has captured. */
             async function plundered(rust: boolean, how: How) {
                 await stopServer();
-                npcs = true;
+                npcs = noLag = true;
                 roomSeed = 1234;
                 await startServer();
                 const { at, core } = refusing(rust, how);
