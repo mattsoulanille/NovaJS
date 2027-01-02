@@ -98,7 +98,10 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
 
         const makeBridge = (makeCore?: SimulationCoreFactory) =>
             new SimulationBridgeHost(world, simulationGameData, {
-                ...(makeCore ? { makeCore } : {}),
+                ...(makeCore ? {
+                    makeCore, convictions: this.engine?.convictions,
+                    onLeftConvicted: report => { void engineDifference?.(report); },
+                } : {}),
                 initialSpeedVote: args.initialSpeedVote,
                 packProjectiles: args.packProjectiles ?? true,
                 initialLeadMs: args.initialLeadMs,

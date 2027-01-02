@@ -157,6 +157,8 @@ stored. Open Pilot's Import takes that file, as bringing the copy back would.
 - on `?engine=both`: the file of the notice's "Save the report..." (both engines'
   hashes and all inputs since the room or the last baseline: rust/ts_harness
   replays it). The page has it only until it is closed or loaded again;
+- if the notice says that the engine "twice came to something else than the rest of the room":
+  its report, and the server's folder `desyncs`;
 - the pilot as a file: Open Pilot, Export;
 - the browser console's text, and the server's line about the engine.
 
@@ -353,6 +355,24 @@ played again too.
   plays on, and the error comes out of the step, as with TypeScript.
 - **On `?engine=both` TypeScript throws** beside Rust: that is a refusal with a sentence of its
   own, so that nobody looks for it in Rust.
+- **The room has something else, twice.** When the relay finds that a page's state is not the
+  room's, the page is rebuilt from the server's state (`handleDesync`). That helps if it
+  missed something. It doesn't if the engine itself plays wrong: then it differs again a few
+  seconds later, and the player would see another world than everybody else, for good. So
+  the first time the page is rebuilt on Rust, and at the second time within **ten minutes** the
+  same rebuilding goes back to TypeScript (`SimulationCore.giveUp`).
+  - Ten minutes, because a fault that lasts comes back within 15 to 25 seconds, one that needs
+    some weapon or a jump within minutes, and two that are hours apart are more likely two
+    accidents of the connection, which the standard engine has too.
+  - It counts from system to system, for as long as the worker lives. After a worker had to be
+    ended the count begins anew, and it takes one more.
+  - What comes before the ten seconds are over that a page waits between two rebuildings, or while
+    it is being rebuilt, or is said of a tick from before, doesn't count.
+  - The notice has a report: the systems and ticks of each time with both digests, and the digests
+    of all parts of the last state. It can't be played again (`replay_difference.mjs` says so);
+    the server's folder `desyncs` has the states to hold against it.
+  - On `both` nothing is given up: there TypeScript came to the same, so the cause is another.
+  - Pages on TypeScript are rebuilt each time, as ever.
 
 ### What the player reads
 
@@ -372,6 +392,7 @@ nothing there. If the engine should say something more exact to the player, its 
 | in any of these, what is not in the data | Something in this system needs something that is missing from this game's data |
 | what the engine itself has a sentence for, its own words in brackets after it | An escort carries an outfit that isn't in this game's data |
 | a weapon whose shot ends in a fighter | This game's data has the weapon "Heron Gun", which releases a fighter where its shot ends |
+| what the room has twice found to be otherwise | The Rust engine twice came to something else than the rest of the room |
 | a long chain of submunitions | This game's data has the weapon "Heron Gun", which releases weapons that release others, more than 8 kinds in a chain |
 | tables of another system order | The Rust engine was made for another version of this game |
 | a trap | The Rust engine broke down |
@@ -457,6 +478,8 @@ It costs what both cost together. `node scripts/rust_core_benchmark.mjs` (in
   checkpoint of each two compared and the times that each took the room anew.
   `scripts/rust_jumps_browser.mjs jump|gate` is the same for players who go to another system
   together with their fleets, on one tick and a few after it, where somebody is already.
+* A page that the room convicts: `rust_engine/convicted_test.ts`, and headless
+  `scripts/rust_convicted_browser.mjs` (an engine with a fault, and a sound one with one wrong state).
 * `scripts/rust_visits_browser.mjs`: many systems of any game, each in another ship, with all
   weapons firing, and the refusals counted by reason. `scripts/rust_long_browser.mjs`: one
   long session, and every ten minutes what the engine, the worker, the page and the server

@@ -46,7 +46,8 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
          * client/direct_connections.ts). Called only while
          * `setDirectOpen(true)` stands. */
         sendDirect?: (bytes: Uint8Array) => void | Promise<void>,
-        /** `engine` is 'both', and the two differed (comparing_core.ts). */
+        /** `engine` is 'both', and the two differed (comparing_core.ts), or the
+         * room convicted this page twice (convictions.ts). */
         engineDifference?: (difference: CoreDifference) => void | Promise<void>,
     ): Promise<{
         joinRefusal?: string,

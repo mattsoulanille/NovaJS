@@ -344,6 +344,10 @@ export class RustCore implements SimulationCore {
 
     // --------------------------------------------------------------- refusals
 
+    giveUp(reason: string) {
+        this.refusal ??= reason;
+    }
+
     /** Nothing is played any more. */
     private get stopped() {
         return this.refusal !== undefined || this.closed;

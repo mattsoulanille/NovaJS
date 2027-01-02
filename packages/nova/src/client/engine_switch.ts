@@ -316,7 +316,8 @@ export class EngineSwitch {
         }
     }
 
-    /** `both`: the engines differed. The refusal says so to the player. */
+    /** `both`, and the engines differed; or the room convicted this page twice
+     * (communication/convictions.ts). The refusal says so to the player. */
     difference(difference: CoreDifference): void {
         this.report = difference;
         if (this.notice !== undefined) {
