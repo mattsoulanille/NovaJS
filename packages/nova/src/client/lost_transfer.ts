@@ -41,7 +41,30 @@
  * ship is not removed), and a reconnect's re-entry (the ship comes back;
  * the watch also holds off while the connection is down and for
  * {@link CONNECTION_HOLD_MS} after it changes). A removal with no
- * evidence of any transfer is reported once and nothing is done.
+ * evidence of any transfer is reported once, and nothing is done but this:
+ *
+ * A SHIP THAT WAS BEING DESTROYED ("Respawn after death" off; the host's
+ * seenDestroyed) has most likely died in ticks that a resync swallowed,
+ * and there is nothing left to wait for. Nobody can say so for certain, so
+ * the pilot is not ended: once the simulation has run on without the ship
+ * for as long as a death holds the view, {@link shipGivenUp} takes the
+ * player to the title, where the pilot is as last saved (title/
+ * game_exit.ts exitLost). A ship that comes back before that flies on. So
+ * does the wait while the ship may be on its way: the connection is down or
+ * just back, or the simulation says that it is rebuilding its world or has
+ * the ship still to put back (SimulationFrame `reentering`). But nobody
+ * waits for longer than {@link SHIP_GIVEN_UP_MS}.
+ *
+ * WHY IT IS NOT CALLED A DEATH. It was tried (2027-01-01): the bridge host,
+ * which has the world from before the resync, told the DeathEvents that the
+ * resync had swallowed, for ships whose explosion had begun on a tick the
+ * room had settled. But what has settled is the room's LOG, not this page's
+ * world: one that has forked shows an explosion that the room never had,
+ * while the real ship jumps away, and the pilot would be dead for it. Most
+ * resyncs on a live connection come BECAUSE the page has forked, often
+ * before anything has said so. Neither the page nor its simulation has
+ * anything to tell such an explosion from a real one; only the room's own
+ * simulation could say it.
  *
  * Client-local: the ship goes back into a simulation only through the
  * ordinary system entry's insertion record.
@@ -53,6 +76,7 @@ import { Entity } from 'nova_ecs/entity';
 import { MovementStateComponent } from 'nova_ecs/plugins/movement_plugin';
 import type { Serializer } from 'nova_ecs/plugins/serializer_plugin';
 import { World } from 'nova_ecs/world';
+import { Subject } from 'rxjs';
 import { SimulationTimeResource } from '../display/simulation_time.js';
 import { SimulationGameDataResource, Stat } from '../nova_plugin/core/index.js';
 import { SIMULATION_STEP_MS } from '../nova_plugin/make_system.js';
@@ -75,6 +99,7 @@ import {
 } from '../nova_plugin/travel/index.js';
 import type { SimulationGameDataInterface } from './gamedata/simulation_game_data.js';
 import { departedShipPhysics } from './jump_days.js';
+import { PLAYER_KILLED_TITLE_DELAY_MS } from './player_death.js';
 import type { DepartingShip } from './transit.js';
 
 /**
@@ -104,6 +129,26 @@ export const PENDING_MOVE_MS = 30_000;
  * off the simulation's, and the ship was moving at under 20 px/s.
  */
 const WORMHOLE_WINDOW_SLACK = 1.25;
+
+/**
+ * The most that one step of the simulation's clock adds to the time it has
+ * run without the ship. A longer gap is a resync, a silent connection or a
+ * page in the background: the ship may be on its way back in the next
+ * frames, so no more of the gap counts than a slow machine's frame takes.
+ * (So too for the time between two checks, in which nobody waited.)
+ */
+const MAX_RUN_GAP_MS = 250;
+
+/**
+ * The longest the player waits for a destroyed ship that may be on its way
+ * back. More than any re-entry takes that still succeeds: the bridge host
+ * waits up to 90 s for a room to let go of the old connection's ships.
+ */
+export const SHIP_GIVEN_UP_MS = 120_000;
+
+/** Fires, each frame, while the player's destroyed ship is given up (see
+ * the module comment). */
+export const shipGivenUp = new Subject<void>();
 
 /** A record the client sent whose set string moves the player. */
 export interface PendingMove {
@@ -333,6 +378,10 @@ export interface LostTransferHost {
         move(data: DepartingShip
             & { systemId: string, keepCoordinates: boolean }): void;
     };
+    /** Whether the player's `ship`, last drawn at sim time `lastSeen`, was
+     * being destroyed for good (player_death.ts seenDestroyed). */
+    seenDestroyed(world: World, uuid: string, ship: Entity,
+        lastSeen: number): boolean;
     /** The wormhole draw (Math.random by default; a spec pins it). */
     draw?: () => number;
 }
@@ -345,6 +394,13 @@ interface MissingShip {
     readonly entity: Entity;
     readonly since: number;
     readonly verdict: LostShipVerdict;
+    /** Destroyed for good as it was last drawn, with no transfer to follow. */
+    readonly destroyed: boolean;
+    /** How long the simulation has run on without it since it could last
+     * be on its way back, in ms. */
+    ranWithout: number;
+    /** How long the player has been without it, in ms. */
+    waited: number;
     reported: boolean;
 }
 
@@ -356,6 +412,11 @@ export class LostTransferWatch {
     private missing: MissingShip | undefined;
     private recovering = false;
     private holdUntil = -Infinity;
+    /** The sim time of `world` at the last check, and when it got there. */
+    private clock: { world: World, simTime: number, at: number } | undefined;
+    private lastCheck = -Infinity;
+    /** The last frame said that the ship may be on its way back. */
+    private reentering = false;
 
     constructor(private readonly host: LostTransferHost) { }
 
@@ -363,6 +424,16 @@ export class LostTransferWatch {
     get missingShip(): { uuid: string, verdict: LostShipVerdict } | undefined {
         return this.missing
             && { uuid: this.missing.uuid, verdict: this.missing.verdict };
+    }
+
+    /**
+     * Whether the player's ship was being destroyed and is in no world now,
+     * with no event to say that it died (see the module comment).
+     */
+    get destroyedShipMissing(): boolean {
+        return this.missing !== undefined && this.missing.destroyed
+            && this.host.inSpaceIn(this.missing.world)
+            && !this.shipIsBack(this.missing);
     }
 
     /**
@@ -375,9 +446,11 @@ export class LostTransferWatch {
         this.explained.add(uuid);
     }
 
-    /** The frame has been applied: its explanations are spent. */
-    endFrame(): void {
+    /** The frame has been applied: its explanations are spent. `reentering`:
+     * the frame's own (simulation_frame.ts). */
+    endFrame(reentering = false): void {
         this.explained.clear();
+        this.reentering = reentering;
     }
 
     /**
@@ -422,7 +495,11 @@ export class LostTransferWatch {
         const decoded = serializer.decode(serializer.encode(entity));
         this.missing = {
             world, uuid, entity: isLeft(decoded) ? entity : decoded.right,
-            since: now, verdict, reported: false,
+            since: now, verdict, reported: false, ranWithout: 0, waited: 0,
+            destroyed: (verdict.kind === 'death' || verdict.kind === 'unknown')
+                && this.clock?.world === world
+                && this.host.seenDestroyed(world, uuid, entity,
+                    this.clock.simTime),
         };
         console.warn(`The player's ship ${uuid} left the world with no `
             + `event to say why (it looks like: ${verdict.kind}).`);
@@ -442,6 +519,9 @@ export class LostTransferWatch {
      * that has stayed missing (see the module comment).
      */
     check(world: World, now: number): void {
+        const ran = this.simulationRan(world, now);
+        const waited = Math.min(now - this.lastCheck, MAX_RUN_GAP_MS);
+        this.lastCheck = now;
         const missing = this.missing;
         if (!missing || this.recovering) {
             return;
@@ -449,6 +529,12 @@ export class LostTransferWatch {
         if (missing.world !== world || !this.host.inSpaceIn(world)
             || this.shipIsBack(missing)) {
             this.missing = undefined;
+            return;
+        }
+        missing.ranWithout = this.reentering ? 0 : missing.ranWithout + ran;
+        missing.waited += waited;
+        if (missing.destroyed && missing.waited >= SHIP_GIVEN_UP_MS) {
+            shipGivenUp.next();
             return;
         }
         if (now - missing.since < LOST_TRANSFER_GRACE_MS
@@ -465,6 +551,10 @@ export class LostTransferWatch {
                     + 'from the world and its last state names no transfer '
                     + `to follow (${missing.verdict.kind}).`);
             }
+            if (missing.destroyed
+                && missing.ranWithout >= PLAYER_KILLED_TITLE_DELAY_MS) {
+                shipGivenUp.next();
+            }
             return;
         }
         this.recovering = true;
@@ -473,6 +563,20 @@ export class LostTransferWatch {
         }).finally(() => {
             this.recovering = false;
         });
+    }
+
+    /** How long the simulation has been running since the last check that
+     * saw it move, in ms of the pump's clock; 0 while it stands still. */
+    private simulationRan(world: World, now: number): number {
+        const simTime = world.resources.get(SimulationTimeResource)?.time;
+        const last = this.clock;
+        if (simTime === undefined
+            || (last?.world === world && last.simTime === simTime)) {
+            return 0;
+        }
+        this.clock = { world, simTime, at: now };
+        const gap = last?.world === world ? now - last.at : 0;
+        return Math.min(gap, MAX_RUN_GAP_MS);
     }
 
     /** Whether the world holds the local player's ship again. */

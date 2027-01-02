@@ -3539,7 +3539,10 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             // the frame (and the queued events) until the resync
             // lands; the first post-resync snapshot diffs against
             // lastSent as usual.
-            return { added: [], changed: [], removed: [], events: [] };
+            return {
+                added: [], changed: [], removed: [], events: [],
+                reentering: true,
+            };
         }
         const events = this.queuedEvents;
         this.queuedEvents = [];
@@ -3580,7 +3583,15 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             ...(roomSpeed ? { roomSpeed } : {}),
             ...(this.roomTimeline !== undefined
                 ? { timeline: this.roomTimeline } : {}),
+            ...(this.ownShipWaits() ? { reentering: true } : {}),
         };
+    }
+
+    /** Whether the player's own ship waits to be put back (reenter). */
+    private ownShipWaits(): boolean {
+        return [...this.reinsertions.values()].some(({ entity }) =>
+            entity.components.some(([name]) =>
+                name === ControlledByComponent.name));
     }
 
     /**

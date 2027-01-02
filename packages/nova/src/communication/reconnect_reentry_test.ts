@@ -2650,6 +2650,35 @@ describe('a socket reconnect mid-game (#354)', () => {
             }
         }, SPEC_MS);
 
+        for (const docked of [false, true]) {
+            it('says with each frame whether the player\'s ship is still to be '
+                + `put back (${docked ? 'docked: an escort is' : 'in space'})`, async () => {
+                const a = await makePeer('a', 100);
+                await addEscort(a, 'escort a', 150);
+                await step(60);
+                const said = () => a.host.snapshot().reentering ?? false;
+                expect(said()).toBeFalse();
+                const close = await backBeside(a, () => {
+                    if (docked) {
+                        a.client.removeEntity(a.shipUuid);
+                        a.host.step(1);
+                    }
+                });
+                await until(() => !a.host['resyncing'], 'the room again');
+                await step(60);
+                expect(a.host['reinsertions'].size).toBe(docked ? 1 : 2);
+                expect(said()).toBe(!docked);
+                await close();
+                await settle();
+                expect(a.host['reinsertions'].size).toBe(0);
+                expect(said()).toBeFalse();
+                const rebuilt = a.host.resync(true);
+                expect(said()).withContext('mid-resync').toBeTrue();
+                await rebuilt;
+                expect(said()).toBeFalse();
+            }, SPEC_MS);
+        }
+
         it('waits as long for the old connection to go when the room is at 2x',
             async () => {
                 const a = await makePeer('a', 100);

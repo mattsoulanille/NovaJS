@@ -28,7 +28,7 @@ import {
 import { ControlBitsComponent } from '../nova_plugin/ncb/index.js';
 import {
     ControlledByComponent, CreditsComponent, MissionsComponent,
-    PlayerShipSelector,
+    NoRespawnComponent, PlayerShipSelector,
 } from '../nova_plugin/player/index.js';
 import {
     DeathEvent, ExplodingComponent, FUEL_PER_JUMP, FuelComponent, makeShip,
@@ -41,8 +41,14 @@ import {
     PlanetComponent, PlanetTargetComponent,
 } from '../nova_plugin/travel/index.js';
 import {
+    cancelPlayerKill, PLAYER_KILLED_TITLE_DELAY_MS, playerKilled, seenDestroyed,
+    watchPlayerDeath,
+} from './player_death.js';
+import type { PlayerPersistence } from './player_save.js';
+import {
     CONNECTION_HOLD_MS, LOST_TRANSFER_GRACE_MS, LostTransferHost,
-    LostTransferWatch, PENDING_MOVE_MS, wormholeEntered,
+    LostTransferWatch, PENDING_MOVE_MS, SHIP_GIVEN_UP_MS, shipGivenUp,
+    wormholeEntered,
 } from './lost_transfer.js';
 
 /**
@@ -85,6 +91,10 @@ describe('a transfer whose event never reaches the client (#342)', () => {
         /** The display world the frames are applied to. */
         display: World;
         watch: LostTransferWatch;
+        /** Takes any ship for one that was seen destroyed. */
+        seenDestroyed: boolean;
+        /** The player's ship is still to be put back, the frames say. */
+        reentering: boolean;
         /** What the client followed, by the event or by the watch. */
         followed: Followed;
         /** The transfer events the display received, by name. */
@@ -164,6 +174,8 @@ describe('a transfer whose event never reaches the client (#342)', () => {
                 gate: data => followed.gate.push(data),
                 move: data => followed.move.push(data),
             },
+            seenDestroyed: (...ship) =>
+                room.seenDestroyed || seenDestroyed(...ship),
             draw: () => DRAW,
         };
         const watch = new LostTransferWatch(watchHost);
@@ -187,6 +199,7 @@ describe('a transfer whose event never reaches the client (#342)', () => {
         });
         display.events.get(DeathEvent).subscribe(({ entities }) => {
             for (const target of entities ?? []) {
+                delivered.push('DeathEvent');
                 watch.explain(typeof target === 'string' ? target : target.uuid);
             }
         });
@@ -215,6 +228,7 @@ describe('a transfer whose event never reaches the client (#342)', () => {
             systemId, world, host, client, relay, archive, serializer, display,
             watch, followed, delivered, emitted,
             inSpace: true, connected: true, now: 100_000,
+            seenDestroyed: false, reentering: false,
             pump() {
                 // Cloned, as the worker boundary clones it: in one
                 // process a decoded component can be the simulation's
@@ -226,7 +240,7 @@ describe('a transfer whose event never reaches the client (#342)', () => {
                     onRemove: (uuid, entity) => watch.noteRemoved(display,
                         uuid, entity, serializer, room.now),
                 });
-                watch.endFrame();
+                watch.endFrame(room.reentering || frame.reentering);
                 watch.check(display, room.now);
                 return frame;
             },
@@ -701,6 +715,214 @@ describe('a transfer whose event never reaches the client (#342)', () => {
         await settle();
         expect(other.followed.hyper).toEqual([]);
     }, 120_000);
+
+    describe('a destroyed ship that nobody can say died', () => {
+        /** A ship of `hull` in the room, as the player's client puts it in. */
+        async function put(room: Room, uuid: string, hull: string,
+            position: Position, dress: (ship: Entity) => void) {
+            const gameData = await getSyntheticGameData();
+            const ship = makeShip(await gameData.data.Ship.get(hull));
+            ship.components.set(MovementStateComponent, {
+                accelerating: 0, position, rotation: new Angle(0),
+                turnBack: false, turning: 0, velocity: new Vector(0, 0),
+            });
+            await completeEntity(room.world, ship);
+            dress(ship);
+            await room.client.addEntity(uuid, ship);
+            await room.step(5);
+        }
+        /** The player in a hull that takes 140 ticks to explode, and the
+         * session's watch for the end of the game. */
+        async function inWarden({ respawn = false } = {}) {
+            const room = await makeRoom(SYNTHETIC.systems.thessaly);
+            await put(room, SHIP, SYNTHETIC.ships.warden, new Position(-2000, 0), ship => {
+                ship.components.set(ControlledByComponent, { peerId: PEER });
+                if (!respawn) { ship.components.set(NoRespawnComponent, {}); }
+            });
+            const game = { ended: 0, title: 0 };
+            watches.push(watchPlayerDeath(room.display, {
+                endGame: () => { game.ended++; },
+                holdSavesForDeath: () => undefined,
+            } as unknown as PlayerPersistence, 20));
+            const title = playerKilled.subscribe(() => { game.title++; });
+            watches.push(() => title.unsubscribe());
+            return { room, game };
+        }
+        const watches: (() => void)[] = [];
+        afterEach(() => {
+            watches.splice(0).forEach(stop => stop());
+            cancelPlayerKill();
+        });
+        const selfDestruct = (room: Room) =>
+            room.host.controlEvents(press('selfDestruct', 'start'));
+        let given: number;
+        beforeEach(() => {
+            given = 0;
+            const sub = shipGivenUp.subscribe(() => { given++; });
+            watches.push(() => sub.unsubscribe());
+        });
+        /** Steps (of 16 ms) in which a death holds the view. */
+        const HOLD = Math.ceil(PLAYER_KILLED_TITLE_DELAY_MS / 16);
+        /** The hit is seen, and the explosion ends in the silence. */
+        const lose = async (room: Room) => {
+            selfDestruct(room);
+            await room.step(60);
+            await room.stall(150);
+            await resync(room);
+            await room.step(1);
+        };
+        const putBack = (room: Room) => {
+            const ship = new Entity();
+            ship.components.set(PlayerShipSelector, undefined);
+            room.display.entities.set('back', ship);
+        };
+
+        it('gives the ship up once a death would have', async () => {
+            const { room, game } = await inWarden();
+            await lose(room);
+            expect(room.watch.destroyedShipMissing).toBeTrue();
+            await room.step(HOLD - 5);
+            expect(given).toBe(0);
+            await room.step(10);
+            expect(given).toBeGreaterThan(0);
+            expect(room.delivered).toEqual([]);
+            expect(game).toEqual({ ended: 0, title: 0 });
+        }, 120_000);
+
+        it('not while the simulation stands still: the ship may come '
+            + 'with its next frame', async () => {
+            const { room } = await inWarden();
+            await lose(room);
+            await room.wait(4 * PLAYER_KILLED_TITLE_DELAY_MS);
+            expect(given).toBe(0);
+            // A resync that lasts, and lands.
+            await resync(room);
+            await room.step(20);
+            expect(given).toBe(0);
+        }, 120_000);
+
+        it('not while the connection is down, or just back', async () => {
+            const { room } = await inWarden();
+            await lose(room);
+            room.connected = false;
+            await room.step(2 * HOLD);
+            expect(given).toBe(0);
+            room.connected = true;
+            room.watch.noteConnectionChange(room.now);
+            await room.step(Math.floor(CONNECTION_HOLD_MS / 16) - 5);
+            expect(given).toBe(0);
+            await room.step(10);
+            expect(given).toBeGreaterThan(0);
+        }, 120_000);
+
+        it('not while the ship may be on its way back, however long ago the '
+            + 'connection came', async () => {
+            const { room } = await inWarden();
+            await lose(room);
+            room.watch.noteConnectionChange(room.now);
+            room.reentering = true;
+            await room.step(Math.ceil(CONNECTION_HOLD_MS / 16) + 2 * HOLD);
+            expect(given).toBe(0);
+            // It is put back, or was not to be: some frames say which.
+            room.reentering = false;
+            await room.step(HOLD - 5);
+            expect(given).toBe(0);
+            await room.step(10);
+            expect(given).toBeGreaterThan(0);
+        }, 120_000);
+
+        for (const [what, happens] of [
+            ['a re-entry', room => { room.reentering = true; }],
+            ['a connection', room => { room.connected = false; }],
+            ['a simulation that stands still', () => undefined],
+        ] as [string, (room: Room) => void][]) {
+            it(`but nobody waits for ever for ${what}`, async () => {
+                const { room } = await inWarden();
+                await lose(room);
+                happens(room);
+                // (The page was in the background: nobody waited.)
+                room.now += 2 * SHIP_GIVEN_UP_MS;
+                await room.wait(SHIP_GIVEN_UP_MS - 1000);
+                expect(given).toBe(0);
+                await room.wait(1500);
+                expect(given).toBeGreaterThan(0);
+            }, 120_000);
+        }
+
+        for (const [verdict, goes] of [
+            ['hyper', jumping],
+            ['wormhole', () => atTheRift(0)],
+            ['move', async () => {
+                const room = await aboutToRefuse();
+                room.watch.noteRecordSent(room.display, refusal, room.now);
+                return room;
+            }],
+        ] as ['hyper' | 'wormhole' | 'move', () => Promise<Room>][]) {
+            it(`not a ship that went elsewhere (${verdict}), whatever was `
+                + 'seen before', async () => {
+                const room = await goes();
+                room.seenDestroyed = true;
+                applySimulationFrame({
+                    added: [], changed: [], removed: [SHIP], events: [],
+                }, room.serializer, room.display, {
+                    emitEvents: true,
+                    onRemove: (uuid, entity) => room.watch.noteRemoved(
+                        room.display, uuid, entity, room.serializer, room.now),
+                });
+                expect(room.watch.missingShip?.verdict.kind).toBe(verdict);
+                expect(room.watch.destroyedShipMissing).toBeFalse();
+            }, 120_000);
+        }
+
+        it('not when the ship turns up after all', async () => {
+            const { room } = await inWarden();
+            await lose(room);
+            await room.step(HOLD - 20);
+            putBack(room);
+            expect(room.watch.destroyedShipMissing).toBeFalse();
+            await room.step(2 * HOLD);
+            expect(given).toBe(0);
+        }, 120_000);
+
+        it('not once the player is docked or on the way elsewhere', async () => {
+            const { room } = await inWarden();
+            await lose(room);
+            room.inSpace = false;
+            expect(room.watch.destroyedShipMissing).toBeFalse();
+            await room.step(2 * HOLD);
+            expect(given).toBe(0);
+        }, 120_000);
+
+        it('not a ship that nobody saw destroyed', async () => {
+            const { room } = await inWarden();
+            await room.step(60);
+            await room.host.removeEntity(SHIP);
+            await room.step(2 * HOLD);
+            expect(room.watch.missingShip?.verdict.kind).toBe('unknown');
+            expect(given).toBe(0);
+        }, 120_000);
+
+        it('not with "Respawn after death" on: the ship is back',
+            async () => {
+                const { room } = await inWarden({ respawn: true });
+                await lose(room);
+                expect(room.display.entities.has(SHIP)).toBeTrue();
+                expect(room.watch.missingShip).toBeUndefined();
+                await room.step(2 * HOLD);
+                expect(given).toBe(0);
+            }, 120_000);
+
+        it('not for another player\'s ship', async () => {
+            const { room } = await inWarden();
+            await put(room, 'other', SYNTHETIC.ships.skiff,
+                new Position(2000, 0), ship => {
+                    ship.components.set(ControlledByComponent, { peerId: 'b' });
+                });
+            await room.host.removeEntity('other');
+            await room.step(2 * HOLD);
+            expect(given).toBe(0);
+        }, 120_000);
+    });
 
     it('a ship a correction puts straight back was never lost', async () => {
         const room = await jumping();

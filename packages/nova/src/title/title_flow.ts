@@ -23,6 +23,7 @@ import {
     openRollback, openTitleDialog, TitleDialog,
 } from '../client/client_state.js';
 import { displayPlayerJumping } from '../client/frame_pump.js';
+import { shipGivenUp } from '../client/lost_transfer.js';
 import { waitForPlayerShip } from '../client/ship_arrival.js';
 import {
     isLegalRecordsUnavailableError, LEGAL_RECORDS_UNAVAILABLE_NOTICE,
@@ -258,6 +259,12 @@ async function computeTitleStatus(runtime: ClientRuntime):
             : '—',
     };
 }
+
+/** Shown on the title when the game left a ship that was being destroyed and
+ * then was in no world, with nothing to say what became of it
+ * (client/lost_transfer.ts). */
+const SHIP_LOST_NOTICE = 'The connection stalled, and the game lost track of '
+    + 'your ship. Your pilot is as last saved.';
 
 export async function runTitle(runtime: ClientRuntime, host: TitleHost):
     Promise<void> {
@@ -730,10 +737,18 @@ export async function runTitle(runtime: ClientRuntime, host: TitleHost):
             unloadActivePilot();
             killedNotice = killedLine(name);
         },
+        shipLost: () => runtime.lostTransfers?.destroyedShipMissing ?? false,
+        tellShipLost: () => {
+            void withDialog('notice', async () => {
+                await showNotice(SHIP_LOST_NOTICE);
+                return false;
+            });
+        },
         escapeOwnedByUi: () => MenuControls.focused !== undefined
             || isTextEntryActive(),
     });
     playerKilled.subscribe(() => { void gameExit.exitKilled(); });
+    shipGivenUp.subscribe(() => { void gameExit.exitLost(); });
     document.addEventListener('keydown', event => gameExit.onKeyDown(event));
 
     /** Runs a title dialog as a state of the machine. */
