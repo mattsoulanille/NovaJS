@@ -102,6 +102,30 @@ export type WeaponState = t.TypeOf<typeof WeaponState>;
 
 export const WeaponsState = map(t.string /* weapon id */, WeaponState);
 export type WeaponsState = t.TypeOf<typeof WeaponsState>;
+
+/**
+ * What WeaponsState decodes `encoded` to, or undefined if that is for
+ * WeaponsState to refuse. Every shot of every ship sends its weapons to the
+ * page, and the codec makes several objects for each field. It has nothing to
+ * change in a weapon (all fields are plain), so one that it would take is its
+ * own decoded form.
+ */
+export function quickWeaponsState(encoded: unknown): WeaponsState | undefined {
+    if (!Array.isArray(encoded)) {
+        return undefined;
+    }
+    const weapons: WeaponsState = new Map();
+    for (let i = 0; i < encoded.length; i++) {
+        const entry: unknown = encoded[i];
+        if (!Array.isArray(entry) || typeof entry[0] !== 'string'
+            || !WeaponState.is(entry[1])) {
+            return undefined;
+        }
+        weapons.set(entry[0], entry[1]);
+    }
+    return weapons;
+}
+
 export const WeaponsStateComponent = new Component<WeaponsState>('WeaponsStateComponent');
 
 /**

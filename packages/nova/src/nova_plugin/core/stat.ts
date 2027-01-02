@@ -176,6 +176,22 @@ export const stat = new t.Type('Stat',
     }))
 );
 
+/**
+ * What `stat` decodes `encoded` to, or undefined if that is for `stat` to
+ * refuse. The page decodes the shield of every ship on every frame, and the
+ * codec makes some ten objects on the way to each Stat.
+ */
+export function quickStat(encoded: unknown): Stat | undefined {
+    if (typeof encoded !== 'object' || encoded === null) {
+        return undefined;
+    }
+    const contents = encoded as Record<string, unknown>;
+    const { current, recharge, max, min } = contents;
+    return typeof current === 'number' && typeof recharge === 'number'
+        && typeof max === 'number' && typeof min === 'number'
+        ? new Stat({ current, recharge, max, min }) : undefined;
+}
+
 export const PartialStat = t.partial(StatContents);
 export type PartialStat = t.TypeOf<typeof PartialStat>;
 

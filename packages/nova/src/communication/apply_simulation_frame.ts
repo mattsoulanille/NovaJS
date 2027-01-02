@@ -12,8 +12,10 @@ import { SimulationGameDataInterface } from "../client/gamedata/simulation_game_
 import type { FrameBudget } from "../client/frame_slice.js";
 import { SimulationTimeResource } from "../display/simulation_time.js";
 import {
-    GAME_DATA_REF_COMPONENTS, GameDataRefs, GameDataTable, stageGameDataRefs,
+    GAME_DATA_REF_COMPONENTS, GameDataRefs, GameDataTable, quickStat, stageGameDataRefs,
+    stat,
 } from "../nova_plugin/core/index.js";
+import { quickWeaponsState, WeaponsState } from "../nova_plugin/ship/index.js";
 import {
     PackedProjectilesPacket, ProjectileRenderStore, ProjectileRenderStoreResource,
 } from "./packed_render_frame.js";
@@ -248,71 +250,108 @@ function syncEntityToDisplay(uuid: string, encodedEntity: unknown, serializer: S
     syncedComponents.set(uuid, nextComponents);
 }
 
-function applyEntityDelta(uuid: string, delta: EntityDelta, serializer: Serializer, displayWorld: World) {
+/** The display entity that a delta is for, if the display world has it. */
+function changedEntity(uuid: string, displayWorld: World): Entity | undefined {
     const displayEntity = displayWorld.entities.get(uuid);
-    if (!displayEntity) {
-        if (!warnedUnsyncableEntities.has(uuid)) {
-            warnedUnsyncableEntities.add(uuid);
-            console.warn(`Received a delta for entity ${uuid}, which is not in the display world`);
-        }
-        return;
+    if (!displayEntity && !warnedUnsyncableEntities.has(uuid)) {
+        warnedUnsyncableEntities.add(uuid);
+        console.warn(`Received a delta for entity ${uuid}, which is not in the display world`);
     }
+    return displayEntity;
+}
 
-    if (delta.name !== undefined) {
-        displayEntity.name = delta.name;
-    }
-
+function syncedComponentsOf(uuid: string): Set<UnknownComponent> {
     let synced = syncedComponents.get(uuid);
     if (!synced) {
         synced = new Set<UnknownComponent>();
         syncedComponents.set(uuid, synced);
     }
-    const movementComp = MovementStateComponent as UnknownComponent;
-    for (let i = 0; i < delta.changed.length; i++) {
-        const [componentName, encoded] = delta.changed[i]!;
-        if (componentName === 'MovementState'
-            && serializer.componentsByName.get('MovementState') === movementComp
-            && serializer.componentTypes.get(movementComp) === MovementState
-            && tryApplyMovementStateFast(displayEntity, encoded)) {
-            synced.add(movementComp);
-            movementSyncedSinceStep.add(uuid);
-            continue;
+    return synced;
+}
+
+const movementComp = MovementStateComponent as UnknownComponent;
+
+/** Whether the serializer has the standard MovementState by that name, which
+ * is applied without its codec. */
+function hasStandardMovement(serializer: Serializer): boolean {
+    return serializer.componentsByName.get('MovementState') === movementComp
+        && serializer.componentTypes.get(movementComp) === MovementState;
+}
+
+/** What the page has to decode in nearly every frame of a fight, without all
+ * that the codec makes on the way. Undefined is for the codec to decide. */
+const QUICK_DECODERS = new Map<unknown, (encoded: unknown) => unknown>([
+    [stat, quickStat],
+    [WeaponsState, quickWeaponsState],
+]);
+
+function applyChangedComponent(uuid: string, displayEntity: Entity,
+    synced: Set<UnknownComponent>, componentName: string, encoded: unknown,
+    serializer: Serializer): void {
+    if (componentName === 'MovementState' && hasStandardMovement(serializer)
+        && tryApplyMovementStateFast(displayEntity, encoded)) {
+        synced.add(movementComp);
+        movementSyncedSinceStep.add(uuid);
+        return;
+    }
+    const known = serializer.componentsByName.get(componentName);
+    const quick = known
+        && QUICK_DECODERS.get(serializer.componentTypes.get(known))?.(encoded);
+    if (quick !== undefined) {
+        displayEntity.components.set(known!, quick);
+        synced.add(known!);
+        return;
+    }
+    const decoded = serializer.decodeComponent(componentName, encoded);
+    if (!decoded) {
+        return;
+    }
+    if (isLeft(decoded)) {
+        const warnKey = `${uuid} ${componentName}`;
+        if (!warnedUnsyncableEntities.has(warnKey)) {
+            warnedUnsyncableEntities.add(warnKey);
+            console.warn(`Skipping component ${componentName} of entity ${uuid} because decode failed`);
         }
-        const decoded = serializer.decodeComponent(componentName, encoded);
-        if (!decoded) {
-            continue;
-        }
-        if (isLeft(decoded)) {
-            const warnKey = `${uuid} ${componentName}`;
-            if (!warnedUnsyncableEntities.has(warnKey)) {
-                warnedUnsyncableEntities.add(warnKey);
-                console.warn(`Skipping component ${componentName} of entity ${uuid} because decode failed`);
-            }
-            continue;
-        }
-        const [component, data] = decoded.right;
-        if (component === movementComp) {
-            const existing = displayEntity.components.get(MovementStateComponent);
-            if (existing) {
-                applyMovementStateInPlace(existing, data as MovementState);
-            } else {
-                displayEntity.components.set(component, data);
-            }
-            synced.add(component);
-            movementSyncedSinceStep.add(uuid);
+        return;
+    }
+    const [component, data] = decoded.right;
+    if (component === movementComp) {
+        const existing = displayEntity.components.get(MovementStateComponent);
+        if (existing) {
+            applyMovementStateInPlace(existing, data as MovementState);
         } else {
             displayEntity.components.set(component, data);
-            synced.add(component);
         }
+        movementSyncedSinceStep.add(uuid);
+    } else {
+        displayEntity.components.set(component, data);
     }
-    for (let i = 0; i < delta.removed.length; i++) {
-        const componentName = delta.removed[i]!;
-        const component = serializer.componentsByName.get(componentName);
-        if (!component) {
-            continue;
-        }
+    synced.add(component);
+}
+
+function removeComponent(displayEntity: Entity, synced: Set<UnknownComponent>,
+    componentName: string, serializer: Serializer): void {
+    const component = serializer.componentsByName.get(componentName);
+    if (component) {
         displayEntity.components.delete(component);
         synced.delete(component);
+    }
+}
+
+function applyEntityDelta(uuid: string, delta: EntityDelta, serializer: Serializer, displayWorld: World) {
+    const displayEntity = changedEntity(uuid, displayWorld);
+    if (!displayEntity) {
+        return;
+    }
+    if (delta.name !== undefined) {
+        displayEntity.name = delta.name;
+    }
+    const synced = syncedComponentsOf(uuid);
+    for (const [componentName, encoded] of delta.changed) {
+        applyChangedComponent(uuid, displayEntity, synced, componentName, encoded, serializer);
+    }
+    for (const componentName of delta.removed) {
+        removeComponent(displayEntity, synced, componentName, serializer);
     }
 }
 
