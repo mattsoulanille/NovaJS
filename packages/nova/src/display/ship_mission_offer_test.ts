@@ -2,14 +2,15 @@ import 'jasmine';
 import { Entity } from 'nova_ecs/entity';
 import { World } from 'nova_ecs/world';
 import { BoardingState, DisabledComponent, TargetComponent } from '../nova_plugin/ship/index.js';
-import { GovtComponent } from '../nova_plugin/core/index.js';
+import { GovtComponent, SimulationGameDataResource } from '../nova_plugin/core/index.js';
+import { PersComponent } from '../nova_plugin/spawn/index.js';
 import { NpcComponent } from '../nova_plugin/npc/index.js';
 import { PlayerShipSelector } from '../nova_plugin/player/index.js';
 import { SYNTHETIC } from 'novaparse/synthetic/universe';
 import { getSyntheticGameData } from '../communication/simulation_test_fixture.js';
 import { showsHailQuote } from '../spaceport/ship_mission_offer.js';
 import { boardingDialogPhase } from './boarding_plugin.js';
-import { shipOfferGates } from './ship_mission_offer_plugin.js';
+import { HailQuoteStateResource, PersHailQuoteSystem, shipOfferGates } from './ship_mission_offer_plugin.js';
 import { AggressionComponent, AGGRESSION_WINDOW_MS } from '../nova_plugin/combat/index.js';
 import { SimulationTimeResource } from './simulation_time.js';
 
@@ -212,4 +213,28 @@ describe('shipOfferGates (what the world says about a përs)', () => {
             expect((await shipOfferGates(makeWorld(xeno), xeno, gameData))
                 .likesPlayer).toBeFalse();
         });
+});
+
+describe('PersHailQuoteSystem', () => {
+    it('looks at every person in the system that has not been looked at', async () => {
+        const asked: string[] = [];
+        const world = new World();
+        world.resources.set(SimulationGameDataResource, { data: { Pers: {
+            get: async (id: string) => {
+                asked.push(id);
+                return { id, hailQuote: '' };
+            },
+        } } } as never);
+        world.resources.set(HailQuoteStateResource, {
+            said: new Set(['silent']), resolving: new Set(), pers: new Map(), missionAvailable: new Map(),
+        });
+        world.addSystem(PersHailQuoteSystem);
+        world.entities.set('player', new Entity().addComponent(PlayerShipSelector, undefined));
+        for (const [uuid, id] of [['z', 'first'], ['m', 'silent'], ['a', 'second']] as const) {
+            world.entities.set(uuid, new Entity().addComponent(PersComponent, { id, name: id, subtitle: '' }));
+        }
+        world.step();
+        await Promise.resolve();
+        expect(asked).toEqual(['second', 'first']);
+    });
 });

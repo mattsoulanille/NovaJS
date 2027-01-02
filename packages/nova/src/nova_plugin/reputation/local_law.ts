@@ -59,6 +59,21 @@ function intersects(a: readonly number[], b: readonly number[]): boolean {
     return a.some(x => b.includes(x));
 }
 
+/** The law in `systemId`, with the governments out of `govts`. (Of its own, not
+ * a function: the display asks for each ship in each frame, and a function for
+ * every one was garbage, #537.) */
+function lawOf(systemId: string | undefined,
+    systemGovtId: string | null | undefined,
+    govts: { getCached(id: string): GovtData | undefined }): LocalLaw {
+    const recordGovtId = statusGovtOf(systemGovtId);
+    return {
+        systemId,
+        owner: systemGovtId ? govts.getCached(systemGovtId) : undefined,
+        recordGovtId,
+        recordGovt: govts.getCached(recordGovtId),
+    };
+}
+
 /**
  * The law in force in the system `systemId`, whose sÿst govt is
  * `systemGovtId` (null or undefined: independent).
@@ -66,9 +81,7 @@ function intersects(a: readonly number[], b: readonly number[]): boolean {
 export function localLaw(systemId: string | undefined,
     systemGovtId: string | null | undefined,
     getGovt: (id: string) => GovtData | undefined): LocalLaw {
-    const owner = systemGovtId ? getGovt(systemGovtId) : undefined;
-    const recordGovtId = statusGovtOf(systemGovtId);
-    return { systemId, owner, recordGovtId, recordGovt: getGovt(recordGovtId) };
+    return lawOf(systemId, systemGovtId, { getCached: getGovt });
 }
 
 /**
@@ -82,16 +95,7 @@ export function localLawIn(gameData: SimulationGameDataInterface,
     systemId: string | undefined): LocalLaw {
     const systemGovt = systemId
         ? gameData.data.System.getCached(systemId)?.govt : undefined;
-    // (localLaw, without a function for it: the display asks for each ship in
-    // each frame.)
-    const govts = gameData.data.Govt;
-    const recordGovtId = statusGovtOf(systemGovt);
-    return {
-        systemId,
-        owner: systemGovt ? govts.getCached(systemGovt) : undefined,
-        recordGovtId,
-        recordGovt: govts.getCached(recordGovtId),
-    };
+    return lawOf(systemId, systemGovt, gameData.data.Govt);
 }
 
 /**

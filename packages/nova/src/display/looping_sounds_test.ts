@@ -128,6 +128,17 @@ describe('wantedWeaponLoops', () => {
             { firing: true, lastFired: 1000 }]]));
         expect([...wantedWeaponLoops(ships, [], 1000,
             data({ [PULSE_LASER]: weapon() }))]).toEqual([PULSE_SOUND]);
+        expect([...wantedWeaponLoops(ships.slice(1), [], 1000,
+            data({ [PULSE_LASER]: weapon() }))]).toEqual([PULSE_SOUND]);
+    });
+
+    it('wants the loops of every ship, and of every weapon of each', () => {
+        const firing = { firing: true, lastFired: 1000 };
+        expect(wantedWeaponLoops([weapons([['a', firing]]),
+            weapons([['quiet', firing], ['b', firing], ['c', firing]])], [], 1000,
+            data({ a: weapon({ sound: 'nova:1' }), b: weapon({ sound: 'nova:2' }),
+                c: weapon({ sound: 'nova:3' }), quiet: weapon({ loopSound: false }) })))
+            .toEqual(new Set(['nova:1', 'nova:2', 'nova:3']));
     });
 
     it('keeps a beam\'s loop while the beam exists', () => {

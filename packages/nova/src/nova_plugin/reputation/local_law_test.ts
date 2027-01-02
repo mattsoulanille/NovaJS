@@ -245,10 +245,24 @@ describe('reference A14: whose record makes a ship attack (pure rule)', () => {
                 expect(law.systemId).toBe('nova:2110');
                 expect(law.owner?.id).toBe(OWNER);
                 expect(law.recordGovtId).toBe(OWNER);
+                expect(law.recordGovt?.id).toBe(OWNER);
+                expect(law).toEqual(lawFor('nova:2110'));
                 const nowhere = localLawIn(gameData as never, undefined);
                 expect(nowhere.owner).toBeUndefined();
                 expect(nowhere.recordGovtId).toBe('nova:128');
+                expect(nowhere.recordGovt).toBeUndefined();
             });
+    });
+
+    it('localLawIn has no owner in an independent system, and govt 128\'s record', async () => {
+        const gameData = new MockGameData();
+        gameData.data.Govt.map.set('nova:128', govt('nova:128', { initialRecord: -3 }));
+        gameData.data.System.map.set('nova:2117',
+            { ...getDefaultSystemData(), id: 'nova:2117', govt: null });
+        await Promise.all([gameData.data.System.get('nova:2117'), gameData.data.Govt.get('nova:128')]);
+        const law = localLawIn(gameData as never, 'nova:2117');
+        expect(law.owner).toBeUndefined();
+        expect(law.recordGovt?.initialRecord).toBe(-3);
     });
 });
 

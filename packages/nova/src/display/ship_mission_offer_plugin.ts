@@ -555,7 +555,8 @@ interface HailQuoteState {
      * Only populated for the përs that actually set that bit. */
     missionAvailable: Map<string, boolean>;
 }
-const HailQuoteStateResource =
+/** (Exported for its spec.) */
+export const HailQuoteStateResource =
     new Resource<HailQuoteState>('PersHailQuoteState');
 
 /**
