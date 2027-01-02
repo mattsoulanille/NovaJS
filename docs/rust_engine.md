@@ -66,6 +66,11 @@ bought there took up what came out.
 players in a room; an evening of more than two hours; a graphics card, a phone, Firefox and
 Safari. Your own game files (instead of the server's) are never played on Rust.
 
+**On a slow computer, at twice the speed, in a fight,** a few more pictures come late (more than 25 ms after
+the one before) than on the standard engine: with the made-up data and the processor slowed down four times about
+10 in 10,000 against 7. Rare on both, and at the edge of what the measurement can tell. What the page waits for the
+engine, it waits much less often on Rust.
+
 **What can be lost** if the engine breaks down AND your connection breaks off before the
 room is back (a second or so): up to 14 ticks (a quarter of a second) of flying. The ship is then where it
 was, a jump that you began in them is not begun, and fuel that was flowing in stops a little earlier.
