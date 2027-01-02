@@ -454,6 +454,15 @@ function applyPackedChanges({ numbers, others, strings }: PackedChanges,
     }
 }
 
+/** The entities that the display loses with this frame. */
+function removedBy({ removed, added, complete }: SimulationFrame): string[] {
+    if (!complete) {
+        return removed;
+    }
+    const there = new Set(added.map(([uuid]) => uuid));
+    return [...syncedComponents.keys()].filter(uuid => !there.has(uuid));
+}
+
 const ANIMATION_OWNER_TABLES: Record<string, GameDataTable> = {
     ship: 'Ship',
     planet: 'Planet',
@@ -602,7 +611,7 @@ export function applySimulationFrame(frame: SimulationFrame,
             emitSimulationBridgeEvent(event, serializer, displayWorld);
         }
     }
-    for (const uuid of frame.removed) {
+    for (const uuid of removedBy(frame)) {
         if (onRemove) {
             const entity = displayWorld.entities.get(uuid);
             if (entity) {
@@ -659,7 +668,7 @@ export async function applySimulationFrameSliced(
         // (A first snapshot has everything in `added`.)
         applyPackedChanges(frame.packedChanges, serializer, displayWorld);
     }
-    for (const uuid of frame.removed) {
+    for (const uuid of removedBy(frame)) {
         syncedComponents.delete(uuid);
         displayWorld.entities.delete(uuid);
     }

@@ -35,6 +35,10 @@ export interface PackedChanges {
      * has only the new ones, and ChangesReceiver puts in the whole table.
      */
     strings: string[];
+    /** How many strings were told before these, since the first frame. The
+     * receiver has seen as many, or it lacks a frame and its table is not the
+     * one that `numbers` refers to. */
+    before: number;
     /** The table begins anew with these strings. */
     fresh?: true;
 }
@@ -63,7 +67,8 @@ function isObject(value: unknown): value is Fields {
 }
 
 function isStat(value: unknown): value is Record<'current' | 'recharge' | 'max' | 'min', number> {
-    if (!isObject(value) || typeof value.current !== 'number'
+    if (!isObject(value) || Array.isArray(value)
+        || typeof value.current !== 'number'
         || typeof value.recharge !== 'number' || typeof value.max !== 'number'
         || typeof value.min !== 'number') {
         return false;
@@ -119,6 +124,13 @@ export class ChangesPacker {
     private length = 0;
     private readonly indices = new Map<string, number>();
     private told: string[] = [];
+    /** How many strings were told up to the frame before. */
+    private before = 0;
+
+    /** For a page that lacks a frame: the next one tells all its strings. */
+    beginAnew() {
+        this.indices.clear();
+    }
 
     /** Packs the frame's `changed`. (A frame without any stays as it is.) */
     pack(frame: SimulationFrame): SimulationFrame {
@@ -135,6 +147,8 @@ export class ChangesPacker {
         for (const [uuid, delta] of frame.changed) {
             this.entity(uuid, delta, others);
         }
+        const { before } = this;
+        this.before += this.told.length;
         return {
             ...frame,
             changed: [],
@@ -142,6 +156,7 @@ export class ChangesPacker {
                 numbers: this.scratch.slice(0, this.length),
                 others,
                 strings: this.told,
+                before,
                 ...(fresh ? { fresh } : {}),
             },
         };
@@ -229,20 +244,30 @@ export class ChangesPacker {
  */
 export class ChangesReceiver {
     private strings: string[] = [];
+    private told = 0;
 
-    receive(frame: SimulationFrame): SimulationFrame {
-        const packed = frame.packedChanges;
-        if (packed) {
-            if (packed.fresh) {
-                // (A frame that waits to be applied has the old one.)
-                this.strings = packed.strings;
-            } else {
-                for (const value of packed.strings) {
-                    this.strings.push(value);
-                }
-                packed.strings = this.strings;
+    /**
+     * Whether the frame can be applied. One whose strings do not follow on those
+     * that came before is not: a uuid in it would be another ship's.
+     */
+    receive({ packedChanges: packed }: SimulationFrame): boolean {
+        if (!packed || packed.strings === this.strings) {
+            // (The latter was here before.)
+            return true;
+        }
+        if (packed.fresh) {
+            // (A frame that waits to be applied has the old one.)
+            this.strings = packed.strings;
+        } else {
+            if (packed.before !== this.told) {
+                return false;
+            }
+            for (const value of packed.strings) {
+                this.strings.push(value);
             }
         }
-        return frame;
+        this.told = packed.before + packed.strings.length;
+        packed.strings = this.strings;
+        return true;
     }
 }

@@ -72,7 +72,29 @@ export class AsyncSimulationBridgeClient {
     }
 
     async snapshot(): Promise<SimulationFrame> {
-        return this.changes.receive(await this.guard(() => this.host.snapshot()));
+        return this.received(await this.guard(() => this.host.snapshot()));
+    }
+
+    /**
+     * The frame, or what stands in for one that cannot be read because one
+     * before it did not arrive: every entity in full, as it is now. Without
+     * that, each later frame would be refused too.
+     */
+    private async received(frame: SimulationFrame): Promise<SimulationFrame> {
+        if (this.changes.receive(frame)) {
+            return frame;
+        }
+        console.error('A frame of the simulation does not follow on the one '
+            + 'before it: it is not shown, and a complete one is asked for');
+        const host = this.host as AsyncSimulationBridgeHostApi & {
+            completeSnapshot?: () => Promise<SimulationFrame>;
+        };
+        if (typeof host.completeSnapshot !== 'function') {
+            throw new Error('The simulation has no complete frame to give');
+        }
+        const complete = await this.guard(() => host.completeSnapshot!());
+        // (What happened in the one that is refused names its entities in full.)
+        return { ...complete, events: [...frame.events, ...complete.events] };
     }
 
     /**
@@ -98,7 +120,7 @@ export class AsyncSimulationBridgeClient {
             const result = await this.guard(() => combinedHost.stepAndSnapshot!(count));
             return {
                 hostMs: typeof result.hostMs === 'number' ? result.hostMs : undefined,
-                frame: this.changes.receive(result.frame),
+                frame: await this.received(result.frame),
                 ...(result.leadMs !== undefined ? { leadMs: result.leadMs } : {}),
             };
         }

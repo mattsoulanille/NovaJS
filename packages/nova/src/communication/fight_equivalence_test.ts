@@ -254,7 +254,8 @@ describe('perf fast paths on a fight', () => {
         for (let i = 0; i < 180; i++) {
             step();
             const frame = { ...encoder.encode(world, serializer), events: [] };
-            const arrived = receiver.receive(structuredClone(packer.pack(frame)));
+            const arrived = structuredClone(packer.pack(frame));
+            expect(receiver.receive(arrived)).toBeTrue();
             numbers += arrived.packedChanges?.numbers.length ?? 0;
             others += arrived.packedChanges?.others.length ?? 0;
             applySimulationFrame(structuredClone(frame), serializer, plain);

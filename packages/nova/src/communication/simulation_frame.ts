@@ -97,6 +97,12 @@ export interface SimulationFrame {
      * browser's worker to the page: see packed_changes.ts.
      */
     packedChanges?: PackedChanges;
+    /**
+     * `added` has every entity there is, after a reset (DeltaFrameEncoder
+     * .reset): one that the display still has from before and that is not
+     * among them has gone. Worker to page only, like `packedProjectiles`.
+     */
+    complete?: true;
     time?: Time;
     events: EncodedSimulationBridgeEvent[];
     pacing?: SimulationPacing;
@@ -131,7 +137,7 @@ export interface SimulationFrame {
 }
 
 /** The entity part of a frame: everything but time, events and pacing. */
-export type EntityFrame = Pick<SimulationFrame, 'added' | 'changed' | 'removed' | 'packedProjectiles'>;
+export type EntityFrame = Pick<SimulationFrame, 'added' | 'changed' | 'removed' | 'packedProjectiles' | 'complete'>;
 
 /**
  * Codecs for the frame shapes above. The frame crosses the worker
@@ -535,6 +541,7 @@ const INITIAL_PACKED_CAPACITY = 256;
 export class DeltaFrameEncoder {
     private lastSent = new Map<string, SentEntityRecord>();
     private epoch = 0;
+    private wasReset = false;
     private readonly packProjectiles: boolean;
     private packedScratch = new Float32Array(INITIAL_PACKED_CAPACITY * PACKED_PROJECTILE_STRIDE);
     private readonly weaponIndexMap = new Map<string, number>();
@@ -549,6 +556,8 @@ export class DeltaFrameEncoder {
         const added: [string, EncodedEntity][] = [];
         const changed: [string, EntityDelta][] = [];
         const epoch = ++this.epoch;
+        const complete = this.wasReset ? { complete: true } as const : undefined;
+        this.wasReset = false;
 
         const packProjectiles = this.packProjectiles;
         const simTimeMs = packProjectiles ? (world.resources.get(TimeResource)?.time ?? 0) : 0;
@@ -791,17 +800,19 @@ export class DeltaFrameEncoder {
                     weaponIds: weaponIds!,
                     missileCount,
                 },
+                ...complete,
             };
         }
 
-        return { added, changed, removed };
+        return { added, changed, removed, ...complete };
     }
 
     /**
      * Forgets all previously sent state so the next frame resends
-     * every entity in full.
+     * every entity in full, and says so (`complete`).
      */
     reset() {
+        this.wasReset = true;
         this.lastSent.clear();
     }
 }

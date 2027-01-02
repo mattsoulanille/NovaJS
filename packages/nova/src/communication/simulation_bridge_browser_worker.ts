@@ -2,6 +2,7 @@ import * as Comlink from "comlink";
 import { Serializer } from "nova_ecs/plugins/serializer_plugin";
 import { AsyncSimulationBridgeClient } from "./async_simulation_bridge_client.js";
 import { AsyncSimulationBridgeHostApi, StepResult } from "./simulation_bridge_api.js";
+import { SimulationFrame } from "./simulation_frame.js";
 import type { WorkerRoomState } from "./worker_room_communicator.js";
 import type { GameDataSeed } from "../client/gamedata/simulation_game_data.js";
 import type { DataDeclaration } from "./rollback_protocol.js";
@@ -51,6 +52,9 @@ export interface BrowserSimulationBridgeWorkerApi extends AsyncSimulationBridgeH
     /** Whether any direct connection is open. */
     setDirectOpen(open: boolean): Promise<void>;
     stepAndSnapshot(count?: number): Promise<StepResult>;
+    /** A snapshot with every entity in full (SimulationFrame.complete), for a
+     * page that lacks a frame. */
+    completeSnapshot(): Promise<SimulationFrame>;
 }
 
 export function makeBrowserSimulationBridgeClient(worker: Worker, serializer: Serializer) {

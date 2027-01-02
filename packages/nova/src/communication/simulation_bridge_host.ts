@@ -3621,7 +3621,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
         // for — a tick it did not belong to.
         this.eventsForwardedThrough = this.rollback.tick;
         this.steppingTick = undefined;
-        const { added, changed, removed, packedProjectiles } =
+        const { added, changed, removed, packedProjectiles, complete } =
             this.frameEncoder.encode(this.world, this.serializer);
         for (const [old, uuid] of this.renamed) {
             if (this.world.entities.has(uuid)) {
@@ -3645,6 +3645,7 @@ export class SimulationBridgeHost implements SimulationBridgeHostApi {
             changed,
             removed,
             ...(packedProjectiles ? { packedProjectiles } : {}),
+            ...(complete ? { complete } : {}),
             time: this.world.resources.get(TimeResource),
             events,
             pacing: this.roomClock.pacing(this.rollback.tick),

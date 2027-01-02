@@ -57,6 +57,7 @@ function makeFakeSimulationData() {
 
 describe('SimulationBridge', () => {
     let world: World;
+    let host: SimulationBridgeHost;
     let client: SimulationBridgeClient;
 
     beforeEach(() => {
@@ -77,7 +78,7 @@ describe('SimulationBridge', () => {
         serializer.addEvent(FinishJumpEvent, FinishJumpEventType(serializer));
         serializer.addEvent(ProjectileCollisionEvent, ProjectileCollisionEventType);
 
-        const host = new SimulationBridgeHost(world, makeFakeSimulationData());
+        host = new SimulationBridgeHost(world, makeFakeSimulationData());
         client = new SimulationBridgeClient(host, serializer);
     });
 
@@ -215,6 +216,20 @@ describe('SimulationBridge', () => {
         ]);
         // And an unchanged tick sends nothing.
         expect(client.snapshot().changed).toEqual([]);
+    });
+
+    it('sends everything once more after a reset, and says that it is all there is', async () => {
+        for (const uuid of ['stays', 'goes']) {
+            await client.addEntity(uuid, new Entity(uuid).addComponent(FooComponent, { x: 3 }));
+        }
+        client.step();
+        expect(client.snapshot().complete).toBeUndefined();
+        world.entities.delete('goes');
+        host.resetSync();
+        const whole = client.snapshot();
+        expect(whole.complete).toBeTrue();
+        expect(whole.added.map(([uuid]) => uuid)).toEqual(['stays']);
+        expect(client.snapshot().complete).toBeUndefined();
     });
 
     it('sends the same deltas the JSON string comparison did', async () => {

@@ -234,6 +234,12 @@ class BrowserSimulationBridgeHost implements BrowserSimulationBridgeWorkerApi {
         return Comlink.transfer(frame, frameBuffers(frame));
     }
 
+    async completeSnapshot(): Promise<SimulationFrame> {
+        this.requireBridge().resetSync();
+        this.changes.beginAnew();
+        return this.snapshot();
+    }
+
     async addEntity(uuid: string, entity: EncodedEntity) {
         await this.requireBridge().addEntity(uuid, entity);
     }
